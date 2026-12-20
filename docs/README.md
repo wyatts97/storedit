@@ -8,8 +8,7 @@
 
 ## Results of each phase
 
-What was built, how it works, and what was measured, in the order it was built. Speeds were measured on a 2017 laptop
-(Intel i5-8350U, 4 cores).
+What was built, how it works, and what was measured, in the order it was built. Each page says what it was measured on.
 
 | Phase | |
 | --- | --- |

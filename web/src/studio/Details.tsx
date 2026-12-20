@@ -13,7 +13,7 @@ interface Props { h: History; p: Project; picked: ReadonlySet<string>; media: Re
 export function Details({ h, p, picked, media, writing, onShape, onDelete }: Props) {
   const c = picked.size === 1 ? find(p, [...picked][0]) : undefined;
   if (c) return <One key={c.id} {...{ h, p, c, writing }} m={c.file ? media.get(c.file) : undefined} />;
-  if (picked.size) return <><h2>{picked.size} clips</h2><p className="hint">Drag one of them to move all of them along the timeline.</p></>;
+  if (picked.size) return <><h2>{picked.size} clips</h2><p className="hint">Drag one to move them all.</p></>;
   const shape = shapes.find((s) => s[2] === p.w && s[3] === p.h);
   return (
     <>
@@ -21,7 +21,7 @@ export function Details({ h, p, picked, media, writing, onShape, onDelete }: Pro
       <Choice label="Format" value={shape?.[0] ?? ""} items={[...shapes.map((s): [string, string] => [s[0], s[1]]), ...(shape ? [] : [["", `${p.w} × ${p.h}`] as [string, string]])]}
         onChange={(v) => { const s = shapes.find((x) => x[0] === v); if (s) { onShape(); h.set((q) => ({ ...q, w: s[2], h: s[3] })); } }} />
       <Choice label="Frames per second" value={`${p.fps}`} items={[...new Set([24, 25, 30, 50, 60, p.fps])].sort((a, b) => a - b).map((n) => [`${n}`, `${n}`])} onChange={(v) => h.set((q) => rate(q, Number(v)))} />
-      <p className="hint">Length {timecode(length(p), p.fps)}. Choose a clip to change how it looks and sounds.</p>
+      <p className="hint">Length {timecode(length(p), p.fps)}</p>
       <dl className="keys">
         {[["Space", "Play or pause"], ["S", "Split"], ["Del", "Delete"], ["Shift Del", "Delete and close the gap"], ["← →", "One frame"], ["Ctrl D", "Duplicate"], ["Alt drag", "Copy a clip"], ["Ctrl wheel", "Zoom"]].map(([k, t]) => <div key={k}><dt>{k}</dt><dd>{t}</dd></div>)}
       </dl>
@@ -48,7 +48,7 @@ function One({ h, p, c, m, writing }: { h: History; p: Project; c: Clip; m?: Med
   return (
     <>
       <h2 title={c.name}>{c.kind === "text" ? "Text" : c.name}</h2>
-      {m?.making && <p className="hint">A lighter copy is being made, so that this plays smoothly. The finished video uses the original.</p>}
+      {m?.making && <p className="hint">Making a preview copy…</p>}
       {m?.missing && <p className="hint error">This file is no longer in the library.</p>}
       {tabs.length > 0 && <Switch label="Change" value={tab} items={tabs} onChange={setTab} />}
       {tab === "words" && <Writing words={c.words!} writing={writing} onWords={(w) => setWords(h, c.id, w)} />}
@@ -100,7 +100,7 @@ export function Colour({ look, onLook }: { look?: Recipe; onLook: (r: Recipe | u
 /** How a clip takes over from the one that touches it. */
 function Takeover({ p, c, set }: { p: Project; c: Clip; set: Set }) {
   const l = p.tracks[trackOf(p, c.id)]?.clips ?? [], before = l[l.indexOf(c) - 1], joins = !!before && end(before) === c.at;
-  if (!joins) return <Part title="Transition"><p className="hint">Put a clip right before this one to have them blend.</p></Part>;
+  if (!joins) return <Part title="Transition"><p className="hint">Needs a clip right before this one.</p></Part>;
   const most = Math.min(3, Math.min(c.len, before.len) / p.fps);
   const items: [string, string][] = c.kind === "sound" ? [["", "None"], ["fade", "Cross over"]] : [["", "None"], ["fade", "Cross-fade"], ["black", "Through black"], ["slide", "Slide over"], ["push", "Push"]];
   return (

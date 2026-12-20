@@ -22,8 +22,8 @@ export default function Tray({ u }: { u: Uploads }) {
           <Progress.Track><Progress.Range /></Progress.Track>
         </Progress.Root>
       )}
-      {u.active && <p>{u.waiting ? "The connection dropped. Trying again, nothing is lost." : `${bytes(u.sent)} of ${bytes(u.bytes)}`}</p>}
-      {!u.active && u.duplicates > 0 && <p>{files(u.duplicates)} {u.duplicates === 1 ? "was" : "were"} already in your library.</p>}
+      {u.active && <p>{u.waiting ? "Reconnecting…" : `${bytes(u.sent)} of ${bytes(u.bytes)}`}</p>}
+      {!u.active && u.duplicates > 0 && <p>{files(u.duplicates)} already in your library</p>}
       {n > 0 && (
         <Collapsible.Root lazyMount>
           <Collapsible.Trigger>{files(n)} could not be uploaded<ChevronDownIcon /></Collapsible.Trigger>

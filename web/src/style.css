@@ -13,6 +13,7 @@
   --on-accent: #190d07;
   --ink: light-dark(#a8431f, #e58a6b); /* the accent as text */
   --bad: light-dark(#b3261e, #ff8f86);
+  --good: light-dark(#1e7a3c, #6fd68f);
   --lift: 0 12px 32px light-dark(rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.5));
   --font: "Hanken Grotesk Variable", system-ui, sans-serif;
 }
@@ -176,6 +177,14 @@ img, svg, video { display: block; }
 /* What can be done with a file: a right click on it, or More under a selection. */
 [data-scope="menu"][data-part="content"] { min-width: 232px; max-width: 300px; max-height: calc(100dvh - 16px); overflow: auto; padding: 6px; border-radius: 18px; outline: 0; }
 [data-scope="menu"][data-part="positioner"] { z-index: 60 !important; }
+[data-scope="tooltip"][data-part="positioner"] { z-index: 70 !important; }
+[data-scope="tooltip"][data-part="content"] { max-width: 260px; padding: 7px 11px; border-radius: 10px; background: var(--text); color: var(--bg); font-size: 13px; line-height: 1.35; box-shadow: var(--lift); }
+[data-scope="tooltip"][data-part="content"][data-state="open"] { animation: fade 0.1s ease-out; }
+.secure { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border-radius: 12px; font-size: 12px; font-weight: 650; letter-spacing: 0.02em;
+  color: var(--good); background: color-mix(in srgb, var(--good) 14%, transparent); cursor: help; }
+.secure[data-off] { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.secure svg { width: 13px; height: 13px; }
+.linked-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 [data-scope="menu"][data-part="content"][data-state="open"] { animation: grow 0.1s ease-out; }
 [data-scope="menu"][data-part="content"][data-state="closed"] { animation: fade 0.08s reverse both; }
 [data-scope="menu"] .item { min-height: 36px; outline: 0; user-select: none; }
@@ -427,6 +436,7 @@ dd { overflow-wrap: anywhere; }
 .settings .people, .settings [data-scope="collapsible"][data-part="root"] { width: 100%; }
 .people li { display: flex; align-items: center; justify-content: space-between; min-height: 42px; }
 .people small { color: var(--dim); }
+.settings code { padding: 2px 7px; border-radius: 6px; background: var(--raise); color: var(--text); font: 13px ui-monospace, SFMono-Regular, Consolas, monospace; }
 .settings .imported { display: grid; gap: 8px; width: 100%; }
 .imported ul { display: grid; gap: 4px; padding-left: 18px; list-style: disc; color: var(--dim); }
 .imported .missing { list-style: none; padding: 0; font-size: 12px; overflow-wrap: anywhere; }

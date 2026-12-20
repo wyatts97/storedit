@@ -104,7 +104,7 @@ export function Files({ lib, onCarry, onAdd, photos }: FilesProps) {
             );
           })}
         </div>
-        {lib && !order.length && <p className="hint">{query || album !== "0" || (kind !== "0" && !photos) ? "Nothing matches" : photos ? "There are no photos in your library yet. Upload one to begin." : "Your library is empty. Upload a video or photo to begin."}</p>}
+        {lib && !order.length && <p className="hint">{query || album !== "0" || (kind !== "0" && !photos) ? "Nothing matches" : photos ? "No photos yet" : "No files yet"}</p>}
       </div>
     </>
   );
@@ -140,7 +140,7 @@ function Sounds({ list, onChange, fps, onCarry, onAdd }: Props & { list: Medium[
             </div>
           );
         })}
-        {list && !l.length && <p className="hint">{query ? "Nothing matches" : "Upload music or other sounds to use them here. They stay out of your photo library."}</p>}
+        {list && !l.length && <p className="hint">{query ? "Nothing matches" : "Upload music to use it here"}</p>}
       </div>
     </>
   );

@@ -40,7 +40,7 @@ export default function Save({ d, name, media, open, onClose }: { d: Design; nam
         <Dialog.Positioner>
           <Dialog.Content className="float pop">
             <Dialog.Title>Save {name || "the design"} as a picture</Dialog.Title>
-            <Dialog.Description>{problem || "It is drawn here at full size from your original photos. The design stays as it is, to change later."}</Dialog.Description>
+            <Dialog.Description>{problem || "Full size, from the original photos."}</Dialog.Description>
             <div className="body ways">
               <Choice label="Size" value={times} items={scales.map((k): [string, string] => [`${k}`, `${Math.round(d.w * Math.min(k, most))} × ${Math.round(d.h * Math.min(k, most))}${k === 1 ? "" : k < 1 ? ", half" : `, ${k} times`}`])} onChange={setTimes} />
               <Choice label="Kind of picture" value={format} items={[...(d.bg ? [["jpg", "JPEG, small files"] as [string, string]] : []), ["png", d.bg ? "PNG, sharpest" : "PNG, keeps what is see-through"], ["webp", "WebP, smallest"]]} onChange={(v) => setFormat(v as Format)} />

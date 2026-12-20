@@ -14,9 +14,9 @@ const MB = 1e6;
 const formats = {
   h264: ["MP4, H.264", "Plays everywhere."],
   hevc: ["MP4, HEVC", "Smaller. Older devices may not play it."],
-  av1: ["MP4, AV1", "Smallest, and the slowest to make. Older devices may not play it."],
-  same: ["MP4, same picture", "Only another kind of file. No quality is lost, and it takes seconds."],
-  gif: ["GIF", "Without sound, for videos of up to 60 seconds."],
+  av1: ["MP4, AV1", "Smallest and slowest. Older devices may not play it."],
+  same: ["MP4, same picture", "Fast, with no quality lost."],
+  gif: ["GIF", "No sound, up to 60 seconds."],
 } as const;
 const levels: [string, string][] = [["1", "High"], ["2", "Good"], ["3", "Small file"]];
 
@@ -35,7 +35,7 @@ function VideoWish({ value, onChange, short }: { value: Want; onChange: (w: Want
           <Button look="soft" aria-pressed={own} onClick={() => setOwn(true)}>Other</Button>
         </div>
         {own && <TextField label="Largest size in MB" type="number" inputMode="decimal" min={1} max={100000} step="any" required autoFocus defaultValue={mb} onChange={(e) => onChange({ ...value, fit: Math.round(Number(e.target.value) * MB) })} />}
-        <p className="hint">{!own && mb === 20 ? "Discord takes files of up to 20 MB on a free account. " : !own && mb === 50 ? "Discord takes files of up to 50 MB with Nitro Basic. " : ""}Storedit picks the best picture that fits.</p>
+        {!own && (mb === 20 || mb === 50) && <p className="hint">{mb === 20 ? "Discord's free limit" : "Discord Nitro Basic's limit"}</p>}
       </> : <>
         <Choice label="Format" value={format} items={Object.entries(formats).map(([k, v]) => [k, v[0]])} onChange={(f) => onChange(f === "same" ? { format: f } : { format: f, level: 2, side: f === "gif" ? 360 : undefined })} />
         {format !== "same" && (
@@ -59,7 +59,7 @@ function PhotoWish({ value, onChange, long }: { value: Want; onChange: (w: Want)
         <Choice label="Size" value={String(value.side ?? 0)} items={[["0", "As it is"], ...[4000, 2000, 1000, 500].filter((n) => n < long).map((n): [string, string] => [String(n), `${n} pixels`])]} onChange={(v) => onChange({ ...value, side: Number(v) || undefined })} />
         {value.format !== "png" && <Choice label="Quality" value={String(value.level ?? 2)} items={levels} onChange={(v) => onChange({ ...value, level: Number(v) })} />}
       </div>
-      <p className="hint">{{ jpeg: "Opens everywhere.", webp: "Smaller than JPEG. Opens in every browser.", png: "No quality is lost, and files are large." }[value.format]}</p>
+      <p className="hint">{{ jpeg: "Opens everywhere.", webp: "Smaller than JPEG.", png: "Lossless, and large." }[value.format]}</p>
     </div>
   );
 }
@@ -82,7 +82,7 @@ export default function Convert({ ids, lib, status, onClose }: { ids: number[]; 
       <Dialog.Title>Convert {one ? (videos ? "video" : "photo") : files(ids.length)}</Dialog.Title>
       <Dialog.Description>{item ? `${item.name} is ${item.edit ? "" : `${bytes(item.size)}${item.w ? ", " : ""}`}${item.w ? `${item.w} by ${item.h}` : ""}.` : one ? "\u00a0" : "Each file gets its own copy."} {one ? "It stays" : "Your files stay"} as {one ? "it is" : "they are"}.</Dialog.Description>
       <div className="body stack">
-        {videos > 0 && (!can ? <p className="error">Videos cannot be converted, because ffmpeg is not installed on the server.</p> : <>
+        {videos > 0 && (!can ? <p className="error">Videos cannot be converted: ffmpeg is not installed.</p> : <>
           {photos > 0 && <h2>Videos</h2>}
           <VideoWish value={video} onChange={setVideo} short={Math.min(w, h)} />
         </>)}

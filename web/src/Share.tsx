@@ -1,14 +1,14 @@
 import { Checkbox } from "@ark-ui/react/checkbox";
 import { Dialog } from "@ark-ui/react/dialog";
 import { Progress } from "@ark-ui/react/progress";
-import { CheckIcon, CopyIcon, ExternalLinkIcon, SendIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, ExternalLinkIcon, LockIcon, LockOpenIcon, SendIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, dayShort, files, type Share, type Terms } from "./api.ts";
 import { Choice } from "./Choice.tsx";
 import { PasswordField, TextField } from "./fields.tsx";
 import { Fold, useAction } from "./forms.tsx";
 import { follow, quiet, useJobs } from "./jobs.ts";
-import { Button, say } from "./ui.tsx";
+import { Button, say, Tip } from "./ui.tsx";
 
 const DAY = 86400;
 
@@ -30,9 +30,9 @@ export default function ShareWindow({ ids, album, name, link, onClose }: { ids?:
   return (
     <form onSubmit={submit}>
       <Dialog.Title>Share {what}</Dialog.Title>
-      <Dialog.Description>Anyone with the link can look, without an account. {album ? "It always shows what is in the album." : ids?.length === 1 ? "It shows nothing else of your library." : "It shows only these files."}</Dialog.Description>
+      <Dialog.Description>Anyone with the link can view{album ? " the album, as it changes" : ""}.</Dialog.Description>
       <div className="body stack">
-        <Fold title="Title, password and end date"><div className="stack fields"><Fields /></div></Fold>
+        <Fold title="Options"><div className="stack fields"><Fields /></div></Fold>
         {error}
         <Button type="submit" look="solid" busy={busy} autoFocus>Create link</Button>
       </div>
@@ -58,8 +58,19 @@ function Fields({ x }: { x?: Share }) {
       <PasswordField label={x?.locked ? "New password" : "Password"} name="password" minLength={4} placeholder={x?.locked ? "Stays as it is" : "None"} autoComplete="new-password" />
       {x?.locked && <Tick name="open">Take the password off</Tick>}
       <Choice label="Ends" name="ends" items={[...(x?.ends ? [["keep", `On ${dayShort(x.ends)}`] as [string, string]] : []), ["0", "Never"], ["1", "In 1 day"], ["7", "In 7 days"], ["30", "In 30 days"]]} />
-      <Tick name="originals" on={x?.originals}>Let people download the originals<small>An original can say where and with what it was taken. Everything else on the page does not.</small></Tick>
+      <Tick name="originals" on={x?.originals}>Allow downloading originals</Tick>
     </>
+  );
+}
+
+/** Green for an https link, which opens anywhere and plays in Discord; red otherwise. */
+function Secure({ url }: { url: string }) {
+  const on = url.startsWith("https:");
+  return (
+    <Tip tip={on ? "Secure. Opens anywhere and previews in Discord."
+      : "Not https: Discord will not play videos, and only people who can reach this address can open it."}>
+      <button type="button" className="secure" data-off={on ? undefined : ""}>{on ? <LockIcon /> : <LockOpenIcon />}{on ? "HTTPS" : "HTTP"}</button>
+    </Tip>
   );
 }
 
@@ -106,24 +117,23 @@ function Link({ x, fresh, onChange, onClose }: { x: Share; fresh: boolean; onCha
   return (
     <>
       <Dialog.Title>{fresh ? "Your link" : x.title || "Shared link"}</Dialog.Title>
-      <Dialog.Description>{files(x.count)}{x.locked && ", with a password"}{x.ends ? `, until ${dayShort(x.ends)}` : ""}. {!fresh && (x.views === 1 ? "Opened once." : x.views ? `Opened ${x.views.toLocaleString("en")} times.` : "Not opened yet.")}</Dialog.Description>
+      {(x.locked || x.ends > 0) && <Dialog.Description>{[x.locked && "Password", x.ends && `Until ${dayShort(x.ends)}`].filter(Boolean).join(", ")}</Dialog.Description>}
       <div className="body stack">
+        <div className="linked-head">
+          <span className="hint">{files(x.count)}{x.views ? `, opened ${x.views === 1 ? "once" : `${x.views.toLocaleString("en")} times`}` : ""}</span>
+          <Secure url={url} />
+        </div>
         <div className="linked">
           <input ref={field} className="input" readOnly value={url} aria-label="Link" onFocus={(e) => e.currentTarget.select()} />
           <Button look="solid" onClick={() => void copy()}>{copied ? <CheckIcon /> : <CopyIcon />}{copied ? "Copied" : "Copy"}</Button>
         </div>
         {failed ? <p className="error" role="alert">A video could not be made ready. {failed}</p> : left > 0 && (
           <Progress.Root value={done} aria-label="Getting ready">
-            <p role="status">{paused ? "The queue is paused, so the video is not ready yet." : `Getting the ${most.current === 1 ? "video" : "videos"} ready, ${done}%`}</p>
+            <p role="status">{paused ? "Waiting: the queue is paused" : `Preparing ${most.current === 1 ? "video" : "videos"}, ${done}%`}</p>
             <Progress.Track><Progress.Range /></Progress.Track>
           </Progress.Root>
         )}
-        <p className="hint" role={left ? undefined : "status"}>
-          {left > 0 ? "Post it on Discord once this is done. Discord keeps the first preview it finds."
-            : !url.startsWith("https:") ? `${x.url.startsWith("/") ? "This works for people who can open Storedit at this address. " : ""}Discord plays videos only from an https address. The README shows how to set one up.`
-            : most.current || fresh ? "Ready to post. Discord and others show a preview." : "Discord and others show a preview."}
-        </p>
-        <Fold title="Title, password and end date">
+        <Fold title="Options">
           <form className="stack" key={`${x.name}${x.locked}${x.ends}${x.originals}`} onSubmit={(e) => {
             e.preventDefault();
             const t = terms(new FormData(e.currentTarget));
@@ -135,7 +145,7 @@ function Link({ x, fresh, onChange, onClose }: { x: Share; fresh: boolean; onCha
         </Fold>
         {error}
         <div className="row2">
-          {sure ? <Button look="danger" onClick={() => void run(async () => { await api.removeShare(x.id); say("Link removed. It no longer opens."); onClose(); })}>Remove it for everyone</Button>
+          {sure ? <Button look="danger" onClick={() => void run(async () => { await api.removeShare(x.id); say("Link removed"); onClose(); })}>Remove it for everyone</Button>
             : <Button onClick={() => setSure(true)}>Remove link</Button>}
           {"share" in navigator && matchMedia("(pointer: coarse)").matches && <Button look="soft" onClick={() => void navigator.share({ url }).catch(() => {})}><SendIcon />Send</Button>}
           <Button asChild look="soft"><a href={url} target="_blank"><ExternalLinkIcon />Open</a></Button>

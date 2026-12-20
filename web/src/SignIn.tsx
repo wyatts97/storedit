@@ -27,8 +27,7 @@ export default function SignIn({ setup, onDone }: { setup: boolean; onDone: (u: 
       <form onSubmit={submit}>
         <strong className="brand"><Mark />Storedit</strong>
         <h1>{setup ? "Create your account" : "Sign in"}</h1>
-        {setup && <p>This first account runs Storedit and can add other people.</p>}
-        {setup && !given && <TextField label="Setup code" help="Storedit printed it in the server log when it started." name="code" required autoComplete="off" />}
+        {setup && !given && <TextField label="Setup code" help="It is in the server log." name="code" required autoComplete="off" />}
         <TextField label="Name" name="name" required autoComplete="username" autoCapitalize="none" autoFocus maxLength={60} />
         <PasswordField label="Password" help={setup ? "At least 10 characters." : undefined} name="password" required minLength={setup ? 10 : undefined} autoComplete={setup ? "new-password" : "current-password"} />
         {error && <p className="error" role="alert">{error}</p>}

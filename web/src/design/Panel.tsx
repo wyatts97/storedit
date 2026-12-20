@@ -40,7 +40,7 @@ export function Layers({ h, d, picked, media, onPick }: { h: H; d: Design; picke
     el.addEventListener("pointerup", stop);
     el.addEventListener("pointercancel", stop);
   };
-  if (!d.items.length) return <p className="hint">Add photos, text and shapes from the left. Each one becomes a layer here.</p>;
+  if (!d.items.length) return <p className="hint">No layers yet</p>;
   return (
     <ol className="layers" aria-label="Layers" style={{ height: d.items.length * ROW }}>
       {d.items.map((i, n) => {
@@ -77,7 +77,7 @@ export function Details({ h, d, picked, writing, onStep, onTwin, onDrop, onDelet
     </div>
   );
   if (i) return <>{acts}<One key={i.id} {...{ h, d, i, writing }} /></>;
-  if (picked.size) return <>{acts}<p className="hint">{picked.size} layers chosen. Drag one of them on the design to move them all.</p></>;
+  if (picked.size) return <>{acts}<p className="hint">{picked.size} layers chosen</p></>;
   return <Whole {...{ h, d, onDelete }} />;
 }
 

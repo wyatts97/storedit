@@ -137,12 +137,12 @@ export function VideoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindP
               <Button look="soft" title="s" onClick={cut}><ScissorsIcon />Split</Button>
               <Button look="soft" title="Delete" disabled={parts.length < 2} onClick={remove}><Trash2Icon />Delete part</Button>
             </div>
-            <p className="hint">To cut out the middle, split before and after it, then delete that part.</p>
+            <p className="hint">Split twice and delete the middle to cut it out.</p>
             {cuts && (r.exact || fast) && <>
               <h3>Where it cuts</h3>
               <Switch label="Where it cuts" value={r.exact ? "exact" : "fast"} items={[["fast", "Nearest"], ["exact", "Exact"]]}
                 onChange={(v) => { set({ ...r, exact: v === "exact" }); if (v === "fast") for (const k of parts.keys()) setTimeout(() => void settle(k)); }} />
-              <p className="hint">{r.exact ? "Cuts on the exact frame. The video has to be encoded again, which takes a while." : "Starts move back to the nearest point where the video can be cut without encoding it again."}</p>
+              <p className="hint">{r.exact ? "Exact frame. Saving takes longer." : "Starts snap to the nearest keyframe. Saving is instant and lossless."}</p>
             </>}
           </div>
         )}
@@ -162,7 +162,7 @@ export function VideoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindP
         )}
         {cropping && <CropPanel video r={r} w={w} h={h} lock={lock} onLock={setLock} onChange={(x) => set(x, "crop")} />}
       </div>
-      {edits.changed && <p className="hint outcome"><strong>{tenths(lasts(r, length))} long.</strong> {fast ? "Saves quickly, with no loss of quality." : "Has to be encoded again, so saving takes a while."}</p>}
+      {edits.changed && <p className="hint outcome"><strong>{tenths(lasts(r, length))} long.</strong> {fast ? "Saves instantly, lossless." : "Saving takes a while."}</p>}
     </>
   );
   return (

@@ -1,5 +1,19 @@
 import { ark } from "@ark-ui/react/factory";
+import { Portal } from "@ark-ui/react/portal";
+import { Tooltip } from "@ark-ui/react/tooltip";
 import type { ComponentProps, ReactNode } from "react";
+
+/** A short explanation that shows on hover or focus, in place of text on the page. The child is one button. */
+export function Tip({ tip, children }: { tip: ReactNode; children: ReactNode }) {
+  return (
+    <Tooltip.Root openDelay={150} closeDelay={50} positioning={{ placement: "top" }}>
+      <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
+      <Portal>
+        <Tooltip.Positioner><Tooltip.Content>{tip}</Tooltip.Content></Tooltip.Positioner>
+      </Portal>
+    </Tooltip.Root>
+  );
+}
 
 /** A button, or a link that looks like one: <Button asChild><a href="…" /></Button>. Looks: "solid", "soft" or "danger", with "icon" and "small". */
 export function Button({ look = "", busy, className = "", children, ...p }: ComponentProps<typeof ark.button> & { look?: string; busy?: boolean }) {
@@ -16,8 +30,8 @@ export const Mark = () => (
   </svg>
 );
 
-export function Note({ title, children }: { title: string; children: ReactNode }) {
-  return <div className="note" role="status"><strong>{title}</strong><p>{children}</p></div>;
+export function Note({ title, children }: { title: string; children?: ReactNode }) {
+  return <div className="note" role="status"><strong>{title}</strong>{children && <p>{children}</p>}</div>;
 }
 
 export interface Message { title: string; description?: string; type?: "error"; duration?: number; action?: { label: string; onClick: () => void } }

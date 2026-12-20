@@ -61,7 +61,7 @@ function Join({ ask, lib, onClose }: Props & { ask: Extract<Ask, { do: "join" }>
   return (
     <>
       <Dialog.Title>Join {l.length} videos</Dialog.Title>
-      <Dialog.Description>They become one new video, played in this order. The ones you chose stay as they are.</Dialog.Description>
+      <Dialog.Description>Joined in this order into a new video.</Dialog.Description>
       <div className="body stack">
         <ol className="order">
           {l.map((i, k) => (
@@ -134,7 +134,7 @@ function Sure({ ask, onClose, onChanged, onRenamed, onRemoved, onErased }: Props
       } else {
         const { deleted } = await api.erase(ask.ids);
         const kept = ask.ids.length - deleted.length;
-        say({ title: `Deleted ${files(deleted.length)}`, description: kept ? `${files(kept)} in your media folder stayed. Storedit never deletes those.` : undefined });
+        say({ title: `Deleted ${files(deleted.length)}`, description: kept ? `${files(kept)} in the media folder kept` : undefined });
         onErased(deleted);
       }
       onClose();
@@ -142,7 +142,7 @@ function Sure({ ask, onClose, onChanged, onRenamed, onRemoved, onErased }: Props
   };
   const text = ask.do === "name" ? { title: "Rename file", yes: "Rename" } : ask.do === "rename" ? { title: `Rename ${word[ask.kind]}`, yes: "Rename" }
     : ask.do === "remove" ? { title: `Delete “${ask.name}”?`, about: "The files in it stay in your library.", yes: `Delete ${word[ask.kind]}` }
-    : { title: `Delete ${files(ask.ids.length)} forever?`, about: "Files uploaded to Storedit are deleted from the server and cannot be brought back. Files in your media folder are left where they are.", yes: "Delete forever" };
+    : { title: `Delete ${files(ask.ids.length)} forever?`, about: "This cannot be undone. Files in your media folder are kept.", yes: "Delete forever" };
   return (
     <form onSubmit={submit}>
       <Dialog.Title>{text.title}</Dialog.Title>
@@ -172,7 +172,7 @@ function Settings({ user, status: was, onScanned }: Props) {
       <div className="body settings">
         <section>
           <h2>Library</h2>
-          <p>{status ? `${files(status.files)}${status.unreadable ? `, ${status.unreadable} that could not be read` : ""}.` : ""} Storedit looks for new files by itself from time to time.</p>
+          <p>{status ? `${files(status.files)}${status.unreadable ? `, ${status.unreadable} unreadable` : ""}` : ""}</p>
           {scan.error}
           <Button look="soft" busy={scan.busy} onClick={() => void scan.run(async () => {
             const s = await api.scan();
@@ -184,7 +184,7 @@ function Settings({ user, status: was, onScanned }: Props) {
         {user.admin && status && (
           <section>
             <h2>Folders for new files</h2>
-            <p>Uploads and imports are filed by the date they were taken, such as {({ month: "2024/05", year: "2024", day: "2024/05/06", none: "all in one folder" } as const)[status.layout]}. Files already filed stay where they are.</p>
+            <p><code>{({ month: "2024/05/", year: "2024/", day: "2024/05/06/", none: "" } as const)[status.layout]}IMG_1234.jpg</code></p>
             <Switch label="Folders for new files" value={status.layout} items={[["month", "Year and month"], ["year", "Year"], ["day", "Day"], ["none", "One folder"]]}
               onChange={(v) => { const was = status.layout; setStatus({ ...status, layout: v as Layout }); void api.layout(v as Layout).catch((e) => { setStatus((s) => s && { ...s, layout: was }); say((e as Error).message); }); }} />
           </section>
@@ -195,7 +195,7 @@ function Settings({ user, status: was, onScanned }: Props) {
         </section>
         <section>
           <h2>Converting</h2>
-          <p>{status?.convert ? <>{status.encoder ? `The graphics card makes your videos: ${status.encoder}.` : "The processor makes your videos."} A rule can make a smaller copy of every large file.</> : "Videos cannot be converted, because ffmpeg is not installed on the server."}</p>
+          <p>{status?.convert ? `Encoder: ${status.encoder || "processor"}` : "Not available: ffmpeg is not installed."}</p>
           {user.admin && <Rules status={status} />}
         </section>
         {user.admin && <People user={user} />}
@@ -258,7 +258,7 @@ function FromImmich({ onDone }: { onDone: () => void }) {
   return (
     <section>
       <h2>Import from Immich</h2>
-      <p>Copies every photo and video from Immich into the folder immich-import, filed like your uploads, with its albums, tags, favourites, archive and trash. Immich is only read, and keeps its own copies.</p>
+      <p>Copies photos, videos, albums and tags into <code>immich-import</code>. Immich is left as it is.</p>
       {at?.running ? (
         <div className="stack" style={{ width: "100%" }}>
           <Progress.Root value={copying ? Math.round((100 * at.bytes) / at.totalBytes) : at.total ? Math.round((100 * at.done) / at.total) : null} aria-label="Import">
@@ -282,13 +282,12 @@ function FromImmich({ onDone }: { onDone: () => void }) {
               {r.warnings.map((w) => <p key={w} className="error">{w}</p>)}
               {r.failed.length > 0 && (
                 <Fold title={`${count(r.failed.length, "file")} could not be copied`}>
-                  <p>Importing again tries these again.</p>
                   <ul className="missing">{r.failed.map((m) => <li key={m}>{m}</li>)}</ul>
                 </Fold>
               )}
               {r.skipped.length > 0 && (
                 <Fold title={`${count(r.skipped.length, "file")} left in Immich`}>
-                  <p>Storedit does not show these kinds of file yet.</p>
+                  <p>Not supported yet.</p>
                   <ul className="missing">{r.skipped.map((m) => <li key={m}>{m}</li>)}</ul>
                 </Fold>
               )}
@@ -303,9 +302,8 @@ function FromImmich({ onDone }: { onDone: () => void }) {
                 setAt({ running: true, step: "Starting", done: 0, total: 0, bytes: 0, totalBytes: 0 });
               });
             }}>
-              <TextField label="Immich address" help="As you open it in a browser, such as http://192.168.1.20:2283." name="url" type="url" required autoComplete="off" />
-              <PasswordField label="API key" help="In Immich: Account settings, API keys. Each key belongs to one person, so import once for everyone with photos. Favourites go to you." name="key" required autoComplete="new-password" />
-              <p className="hint">Importing again copies only what is new in Immich since. Make sure the uploads folder has room for the whole library.</p>
+              <TextField label="Immich address" name="url" type="url" required autoComplete="off" placeholder="http://192.168.1.20:2283" />
+              <PasswordField label="API key" help="Immich: Account settings, API keys. One import per person." name="key" required autoComplete="new-password" />
               {error}
               <div><Button type="submit" look="soft" busy={busy}>Import from Immich</Button></div>
             </form>
@@ -325,7 +323,6 @@ function People({ user }: { user: User }) {
   return (
     <section>
       <h2>People</h2>
-      <p>Everyone sees the same library. Favourites are each person's own.</p>
       {error}
       <ul className="people">
         {people.map((p) => (
@@ -348,7 +345,7 @@ function People({ user }: { user: User }) {
       <Fold title="Add a person">
         <Form button="Add person" act={async (v) => { await api.addPerson(v("name"), v("password"), v("admin") === "on"); say(`Added ${v("name")}`); await load(); }}>
           <TextField label="Name" name="name" required maxLength={60} autoComplete="off" />
-          <PasswordField label="Password" help="At least 10 characters. They can change it later." name="password" required minLength={10} autoComplete="new-password" />
+          <PasswordField label="Password" help="At least 10 characters." name="password" required minLength={10} autoComplete="new-password" />
           <Checkbox.Root name="admin">
             <Checkbox.Control><Checkbox.Indicator><CheckIcon /></Checkbox.Indicator></Checkbox.Control>
             <Checkbox.Label>Admin: can manage people and delete uploads forever</Checkbox.Label>

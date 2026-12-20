@@ -36,7 +36,7 @@ export default function Make({ p, name, media, open, onClose }: { p: Project; na
     try {
       await make(p, name, Number(side) === own ? 0 : Number(side), codec);
       follow();
-      say({ title: "Your video is being made", description: "It will be in your library, in the folder Studio. You can close this page." });
+      say({ title: "Your video is being made", description: "It goes in the Studio folder." });
       onClose();
     } catch (e) { fail(e); }
     setBusy(false);

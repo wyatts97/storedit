@@ -347,13 +347,13 @@ export function App({ user }: { user: User }) {
 
   const empty = within === undefined || !shown ? null
     : searching ? <Note title="Nothing matches">Try part of a file name, a folder or a tag.</Note>
-    : lib?.id.length === 0 && status?.scanning ? <Note title="Looking through your folder for the first time">{status.found.toLocaleString("en")} files so far</Note>
-    : view.at === "trash" && !trash?.id.length ? <Note title="The trash is empty">Files you delete in Storedit wait here.</Note>
+    : lib?.id.length === 0 && status?.scanning ? <Note title="Scanning your folder">{status.found.toLocaleString("en")} files so far</Note>
+    : view.at === "trash" && !trash?.id.length ? <Note title="The trash is empty" />
     : lib?.id.length === 0 ? <Note title="No photos or videos yet">Drop some here, or put them in your media folder.</Note>
     : kind !== "0" ? <Note title={kind === "1" ? "No photos here" : "No videos here"}>Choose All to see everything.</Note>
-    : view.at === "favourites" ? <Note title="No favourites yet">Open or select a file and press the heart.</Note>
-    : view.at === "albums" ? <Note title="This album is empty">Select some files and choose Album, or upload files while you are here.</Note>
-    : <Note title="Nothing here">This part of your library has no files.</Note>;
+    : view.at === "favourites" ? <Note title="No favourites yet">Press the heart on a file.</Note>
+    : view.at === "albums" ? <Note title="This album is empty">Select files and choose Album.</Note>
+    : <Note title="Nothing here" />;
 
   const lists = { view, groups, lib, projects, onGo: go, onLink: (link: Share) => setAsk({ do: "share", link }) };
   const tab = (label: string, icon: ReactNode, v: "all" | "favourites" | "trash") => (
