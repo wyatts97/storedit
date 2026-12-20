@@ -45,5 +45,5 @@ were left out on purpose, and so was HEIC, which belongs with RAW.
 ## Not there yet
 
 - RAW files, healing and HEIC.
-- Templates, brand colours, and one design resized to many formats at once: phase 6.
+- Templates, brand colours, and one design resized to many formats at once: a later phase.
 - Undo starts fresh each time a design is opened.

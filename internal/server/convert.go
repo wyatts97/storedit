@@ -331,7 +331,9 @@ func (s *Server) renameFile(w http.ResponseWriter, r *http.Request) {
 	name += ext
 	disk, shown := i.disk, name
 	ctx := context.WithoutCancel(r.Context())
-	if i.Root == store.Uploads && s.scanMu.TryLock() { // a scan would take it for another file; then only the shown name changes
+	// Files in the media folder are renamed on disk only in live mode. While a scan
+	// runs it would take the file for another one, so then only the shown name changes.
+	if (i.Root == store.Uploads || s.Live) && s.scanMu.TryLock() {
 		defer s.scanMu.Unlock()
 		if disk, err = s.renameOnDisk(i, cleanName(name)); err != nil {
 			refuse(w, problem("The file cannot be renamed while it is in use. Try again in a moment."))

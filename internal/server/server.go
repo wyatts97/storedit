@@ -33,8 +33,12 @@ import (
 type Server struct {
 	Store   *store.Store
 	Thumbs  *thumb.Maker
-	Root    string // media folder, only ever read
-	Uploads string // Storedit's own folder for uploads and finished videos
+	Root    string // media folder, changed only in live mode
+	Uploads string // Storedit's own folder: uploads in sandboxed mode, and its working files
+	// Live lets Storedit change the media folder: deleting and renaming change the
+	// files there, and new files are put there. Otherwise it is sandboxed and only reads it.
+	Live     bool
+	ReadOnly bool // live mode was asked for, but the media folder cannot be written to
 	Web     fs.FS
 	Clips   clip.Tool
 	URLs    []string // public addresses from ParseURLs
@@ -299,6 +303,7 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"POST /api/import/immich":       a(s.startImport),
 		"DELETE /api/import/immich":     a(s.stopImport),
 		"PUT /api/layout":               a(s.setLayout),
+		"PUT /api/save-to":              a(s.setSaveTo),
 		"GET /api/people":               a(s.listPeople),
 		"POST /api/people":              a(s.addPerson),
 		"DELETE /api/people/{id}":       a(s.removePerson),
@@ -395,13 +400,17 @@ func (s *Server) getLibrary(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
-	layout := "month"
+	layout, saveTo := "month", "data"
 	s.Store.R.QueryRowContext(r.Context(), `SELECT value FROM settings WHERE name = 'layout'`).Scan(&layout)
+	if s.Live {
+		saveTo = s.saveTo(r.Context())
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	reply(w, map[string]any{"layout": layout, "files": s.last.Files, "added": s.last.Added, "changed": s.last.Changed, "removed": s.last.Removed,
 		"unreadable": s.last.Unreadable, "ms": s.last.Took.Milliseconds(), "scanning": s.busy.Load(), "found": s.found.Load(),
-		"convert": s.Clips.Ready(), "encoder": s.Clips.Engine().String(), "public": len(s.URLs) > 0})
+		"convert": s.Clips.Ready(), "encoder": s.Clips.Engine().String(), "public": len(s.URLs) > 0,
+		"mode": map[bool]string{false: "sandboxed", true: "live"}[s.Live], "readOnly": s.ReadOnly, "saveTo": saveTo})
 }
 
 func (s *Server) search(w http.ResponseWriter, r *http.Request) {
@@ -479,6 +488,40 @@ func (s *Server) load(r *http.Request) (Item, error) {
 		i.Edit = 0
 	}
 	return i, err
+}
+
+// home is where new files go: Storedit's own folder, or the media folder when it
+// is live and an admin chose it.
+func (s *Server) home(ctx context.Context) (string, int) {
+	if s.Live && s.saveTo(ctx) == "media" {
+		return s.Root, store.Media
+	}
+	return s.Uploads, store.Uploads
+}
+
+func (s *Server) homeDir(ctx context.Context) string { d, _ := s.home(ctx); return d }
+
+// saveTo is the folder an admin chose for new files: data (the first choice) or media.
+func (s *Server) saveTo(ctx context.Context) string {
+	v := "data"
+	s.Store.R.QueryRowContext(ctx, `SELECT value FROM settings WHERE name = 'saveTo'`).Scan(&v)
+	return v
+}
+
+func (s *Server) setSaveTo(w http.ResponseWriter, r *http.Request) {
+	var in struct{ SaveTo string }
+	if !read(w, r, &in) {
+		return
+	}
+	if in.SaveTo != "data" && in.SaveTo != "media" {
+		refuse(w, problem("Pick data or media."))
+		return
+	}
+	if in.SaveTo == "media" && !s.Live {
+		refuse(w, problem("New files can go in the media folder only in live mode."))
+		return
+	}
+	s.exec(w, r, `INSERT INTO settings (name, value) VALUES ('saveTo', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value`, in.SaveTo)
 }
 
 func (s *Server) path(i Item) string {

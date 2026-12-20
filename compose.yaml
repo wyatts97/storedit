@@ -11,12 +11,17 @@ services:
     ports:
       - "8420:8420"
     volumes:
-      - /path/to/your/media:/media:ro # your photos and videos, only ever read
+      # Your photos and videos. Pick a mode, and set STOREDIT_MODE below to match:
+      #   Sandboxed (the default): Storedit never changes these files. Keep ":ro".
+      #   Live: deleting and renaming in Storedit change the files here too, and
+      #         Settings can save new uploads here. Remove ":ro".
+      - /path/to/your/media:/media:ro
       - ./data:/data # the index, accounts, uploads and edits: back this up
     devices:
       - /dev/dri:/dev/dri # the graphics card; remove these two lines if there is none
     environment:
+      STOREDIT_MODE: sandboxed # or live; see your media folder above
       STOREDIT_URL: "" # your https address, such as https://media.example.com
-      STOREDIT_USER: "1000:1000" # who owns the data folder; "id" shows your numbers
+      STOREDIT_USER: "1000:1000" # owns the data folder, and can write to the media in live mode; "id" shows yours
     security_opt:
       - no-new-privileges:true

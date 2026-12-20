@@ -29,7 +29,9 @@ docker compose up -d
 docker compose logs storedit   # shows the link to create your account
 ```
 
-Open the link on port 8420. Storedit only reads your media folder; everything it makes goes in `./data`.
+Open the link on port 8420. By default Storedit is **sandboxed**: it never changes your media folder, and everything it
+makes goes in `./data`. In **live** mode, deleting and renaming change your files too, and an admin can choose to save
+new files there. [Sandboxed or live](docs/install.md#sandboxed-or-live) explains the switch.
 
 For access from outside your network, put it behind your own https proxy (Caddy, nginx or cloudflared).
 [Install](docs/install.md) covers that, every option, running without Docker, and backups.

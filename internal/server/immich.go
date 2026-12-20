@@ -449,7 +449,7 @@ func (s *Server) runImport(ctx context.Context, im *immich, user int64) (*import
 	if err := os.MkdirAll(partial, 0o755); err != nil {
 		return nil, err
 	}
-	if free, err := freeSpace(s.Uploads); err == nil && free < uint64(need)+512<<20 {
+	if free, err := freeSpace(s.homeDir(ctx)); err == nil && free < uint64(need)+512<<20 {
 		return nil, fmt.Errorf("Copying needs %s, and the uploads folder has %s free. Make room, then import again.", sizeName(need+512<<20), sizeName(int64(free)))
 	}
 	s.importStep(func(st *importStatus) {

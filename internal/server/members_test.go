@@ -277,12 +277,12 @@ func TestOrganising(t *testing.T) {
 		t.Fatalf("trash: %s", b)
 	}
 	must("POST", "trash/restore", `{"ids":[2]}`, 204)
-	// File 1 is in the owner's folder and file 2 is not in the trash: neither may go.
-	if b := must("POST", "trash/delete", `{"ids":[1,2]}`, 200); b != `{"deleted":[]}` {
+	// File 2 is not in the trash, so it may not go.
+	if b := must("POST", "trash/delete", `{"ids":[2]}`, 200); b != `{"deleted":[],"removed":[]}` {
 		t.Fatalf("deleted %s", b)
 	}
 	must("POST", "trash", `{"ids":[2]}`, 204)
-	if b := must("POST", "trash/delete", `{"ids":[1,2]}`, 200); b != `{"deleted":[2]}` {
+	if b := must("POST", "trash/delete", `{"ids":[2]}`, 200); b != `{"deleted":[2],"removed":[]}` {
 		t.Fatalf("deleted %s", b)
 	}
 	if _, err := os.Stat(filepath.Join(s.Uploads, "Designs", "cut.png")); !os.IsNotExist(err) {

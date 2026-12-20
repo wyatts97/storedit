@@ -246,13 +246,19 @@ func (s *Server) erase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	found, err := collect(r.Context(), s.Store.R, scanPlace,
-		`SELECT id, root, dir, name FROM files WHERE trashed > 0 AND root = ? AND id IN (SELECT value FROM json_each(?))`, store.Uploads, l)
+		`SELECT id, root, dir, name FROM files WHERE trashed > 0 AND id IN (SELECT value FROM json_each(?))`, l)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	done := []int64{}
+	// Sandboxed, a file in the media folder stays there and is only hidden, so a
+	// scan does not bring it back.
+	done, removed := []int64{}, []int64{}
 	for _, i := range found {
+		if i.Root == store.Media && !s.Live {
+			removed = append(removed, i.ID)
+			continue
+		}
 		if err := os.Remove(s.path(i)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			log.Printf("deleting %s: %v", s.path(i), err)
 			continue
@@ -263,9 +269,13 @@ func (s *Server) erase(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
+	if _, err := s.Store.W.ExecContext(context.WithoutCancel(r.Context()), `UPDATE files SET hidden = 1 WHERE id IN (SELECT value FROM json_each(?))`, pack(removed)); err != nil {
+		fail(w, err)
+		return
+	}
 	s.dropEdited(done)
 	s.stale.Store(true)
-	reply(w, map[string]any{"deleted": done})
+	reply(w, map[string]any{"deleted": done, "removed": removed})
 }
 
 func scanPlace(rows *sql.Rows) (i Item, err error) {

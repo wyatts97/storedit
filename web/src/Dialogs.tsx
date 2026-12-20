@@ -3,9 +3,9 @@ import { Dialog } from "@ark-ui/react/dialog";
 import { createListCollection, Listbox } from "@ark-ui/react/listbox";
 import { Portal } from "@ark-ui/react/portal";
 import { Progress } from "@ark-ui/react/progress";
-import { ArrowDownIcon, ArrowUpIcon, CheckIcon, FolderStarIcon, PlusIcon, TagIcon, XIcon } from "./icons.tsx";
+import { ArrowDownIcon, ArrowUpIcon, CheckIcon, FolderStarIcon, LockIcon, PencilSimpleIcon, PlusIcon, TagIcon, XIcon } from "./icons.tsx";
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { api, bytes, clock, dayShort, files, thumb, type Group, type Importing, type Kind, type Layout, type Library, type Status, type User } from "./api.ts";
+import { api, bytes, clock, dayShort, files, thumb, type Group, type Importing, type Kind, type Layout, type Library, type SaveTo, type Status, type User } from "./api.ts";
 import type { Ask } from "./App.tsx";
 import { Choice } from "./Choice.tsx";
 import Convert, { Rules } from "./Convert.tsx";
@@ -14,7 +14,7 @@ import { Fold, useAction } from "./forms.tsx";
 import { follow } from "./jobs.ts";
 import ShareWindow from "./Share.tsx";
 import { Switch } from "./Switch.tsx";
-import { Button, say, setTheme, theme, type Theme } from "./ui.tsx";
+import { Button, say, setTheme, theme, Tip, type Theme } from "./ui.tsx";
 
 interface Props {
   ask: Ask;
@@ -115,7 +115,7 @@ function Pick({ ask, groups, onClose, onChanged }: Props & { ask: Extract<Ask, {
   );
 }
 
-function Sure({ ask, onClose, onChanged, onRenamed, onRemoved, onErased }: Props & { ask: Extract<Ask, { do: "rename" | "remove" | "erase" | "name" }> }) {
+function Sure({ ask, status, onClose, onChanged, onRenamed, onRemoved, onErased }: Props & { ask: Extract<Ask, { do: "rename" | "remove" | "erase" | "name" }> }) {
   const { busy, run, error } = useAction();
   const dot = ask.do === "name" ? ask.name.lastIndexOf(".") : 0, names = ask.do === "rename" || ask.do === "name";
   const submit = (e: FormEvent<HTMLFormElement>) => {
@@ -132,17 +132,18 @@ function Sure({ ask, onClose, onChanged, onRenamed, onRemoved, onErased }: Props
         await api.remove(ask.kind, ask.id);
         onRemoved();
       } else {
-        const { deleted } = await api.erase(ask.ids);
-        const kept = ask.ids.length - deleted.length;
-        say({ title: `Deleted ${files(deleted.length)}`, description: kept ? `${files(kept)} in the media folder kept` : undefined });
-        onErased(deleted);
+        const { deleted, removed } = await api.erase(ask.ids);
+        say(deleted.length ? { title: `Deleted ${files(deleted.length)}`, description: removed.length ? `${files(removed.length)} removed from Storedit, still in the media folder` : undefined }
+          : { title: `Removed ${files(removed.length)} from Storedit`, description: "Still in the media folder" });
+        onErased([...deleted, ...removed]);
       }
       onClose();
     });
   };
   const text = ask.do === "name" ? { title: "Rename file", yes: "Rename" } : ask.do === "rename" ? { title: `Rename ${word[ask.kind]}`, yes: "Rename" }
     : ask.do === "remove" ? { title: `Delete “${ask.name}”?`, about: "The files in it stay in your library.", yes: `Delete ${word[ask.kind]}` }
-    : { title: `Delete ${files(ask.ids.length)} forever?`, about: "This cannot be undone. Files in your media folder are kept.", yes: "Delete forever" };
+    : { title: `Delete ${files(ask.ids.length)} forever?`, about: status?.mode === "live" ? "This cannot be undone. Files in your media folder are deleted there too."
+      : "This cannot be undone. Files in your media folder are only removed from Storedit.", yes: "Delete forever" };
   return (
     <form onSubmit={submit}>
       <Dialog.Title>{text.title}</Dialog.Title>
@@ -161,6 +162,17 @@ function Sure({ ask, onClose, onChanged, onRenamed, onRemoved, onErased }: Props
   );
 }
 
+function Mode({ status }: { status: Status }) {
+  const live = status.mode === "live";
+  return (
+    <Tip tip={live ? "Live: deleting and renaming here change the files in your media folder, and new files go there."
+      : status.readOnly ? "Sandboxed: live mode is set, but the media folder is mounted read-only. Storedit never changes your files."
+      : "Sandboxed: Storedit never changes the files in your media folder."}>
+      <button type="button" className="secure" data-live={live || undefined}>{live ? <PencilSimpleIcon /> : <LockIcon />}{live ? "Live" : "Sandboxed"}</button>
+    </Tip>
+  );
+}
+
 function Settings({ user, status: was, onScanned }: Props) {
   const [status, setStatus] = useState(was);
   useEffect(() => { void api.status().then(setStatus, () => {}); }, []);
@@ -171,7 +183,7 @@ function Settings({ user, status: was, onScanned }: Props) {
       <Dialog.Title>Settings</Dialog.Title>
       <div className="body settings">
         <section>
-          <h2>Library</h2>
+          <div className="linked-head"><h2>Library</h2>{status && <Mode status={status} />}</div>
           <p>{status ? `${files(status.files)}${status.unreadable ? `, ${status.unreadable} unreadable` : ""}` : ""}</p>
           {scan.error}
           <Button look="soft" busy={scan.busy} onClick={() => void scan.run(async () => {
@@ -187,6 +199,10 @@ function Settings({ user, status: was, onScanned }: Props) {
             <p><code>{({ month: "2024/05/", year: "2024/", day: "2024/05/06/", none: "" } as const)[status.layout]}IMG_1234.jpg</code></p>
             <Switch label="Folders for new files" value={status.layout} items={[["month", "Year and month"], ["year", "Year"], ["day", "Day"], ["none", "One folder"]]}
               onChange={(v) => { const was = status.layout; setStatus({ ...status, layout: v as Layout }); void api.layout(v as Layout).catch((e) => { setStatus((s) => s && { ...s, layout: was }); say((e as Error).message); }); }} />
+            <h3>Save new files in</h3>
+            <Switch label="Save new files in" value={status.saveTo} disabled={status.mode !== "live"} items={[["data", "Data folder"], ["media", "Media folder"]]}
+              onChange={(v) => { const was = status.saveTo; setStatus({ ...status, saveTo: v as SaveTo }); void api.saveTo(v as SaveTo).catch((e) => { setStatus((s) => s && { ...s, saveTo: was }); say((e as Error).message); }); }} />
+            {status.mode !== "live" && <p className="hint">The media folder needs live mode.</p>}
           </section>
         )}
         <section>

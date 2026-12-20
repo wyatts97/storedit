@@ -19,7 +19,6 @@ import (
 
 	"storedit/internal/meta"
 	"storedit/internal/scan"
-	"storedit/internal/store"
 )
 
 // An upload is sent in pieces. What has arrived is kept, so picking the same
@@ -272,10 +271,11 @@ func (s *Server) setLayout(w http.ResponseWriter, r *http.Request) {
 	s.exec(w, r, `INSERT INTO settings (name, value) VALUES ('layout', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value`, in.Layout)
 }
 
-// keep moves a finished file into Storedit's own folder and indexes it. It
-// never replaces a file: a name that is taken gets a number.
+// keep moves a finished file into its home folder and indexes it. It never
+// replaces a file: a name that is taken gets a number.
 func (s *Server) keep(ctx context.Context, tmp, dir, name string, info meta.Info) (int64, error) {
-	folder := filepath.Join(s.Uploads, filepath.FromSlash(dir))
+	base, root := s.home(ctx)
+	folder := filepath.Join(base, filepath.FromSlash(dir))
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return 0, err
 	}
@@ -296,7 +296,7 @@ func (s *Server) keep(ctx context.Context, tmp, dir, name string, info meta.Info
 			return 0, err
 		}
 		c.Close()
-		if err := os.Rename(tmp, to); err != nil {
+		if err := move(tmp, to); err != nil {
 			os.Remove(to)
 			return 0, err
 		}
@@ -304,11 +304,44 @@ func (s *Server) keep(ctx context.Context, tmp, dir, name string, info meta.Info
 		if err != nil {
 			return 0, err
 		}
-		id, err := scan.Add(ctx, s.Store, store.Uploads, dir, try, fi.Size(), fi.ModTime().UnixNano(), info)
+		id, err := scan.Add(ctx, s.Store, root, dir, try, fi.Size(), fi.ModTime().UnixNano(), info)
 		s.stale.Store(true)
 		return id, err
 	}
 	return 0, errors.New("too many files share that name")
+}
+
+// move puts a file in place of to. When the two are on different disks, as the
+// media folder and the data folder often are, it is copied and then removed.
+func move(from, to string) error {
+	if os.Rename(from, to) == nil {
+		return nil
+	}
+	return copyOver(from, to)
+}
+
+// copyOver copies a file over to, which already exists, then removes it.
+func copyOver(from, to string) error {
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	fi, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	out, err := os.OpenFile(to, os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if err = errors.Join(err, out.Sync(), out.Close()); err != nil {
+		return err
+	}
+	os.Chtimes(to, fi.ModTime(), fi.ModTime())
+	in.Close()
+	return os.Remove(from)
 }
 
 // tidy drops uploads nobody came back for, and old sign-ins.

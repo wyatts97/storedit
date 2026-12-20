@@ -25,7 +25,8 @@ import (
 )
 
 func main() {
-	media := flag.String("media", "", "folder with your photos and videos (only ever read)")
+	media := flag.String("media", "", "folder with your photos and videos")
+	mode := flag.String("mode", "sandboxed", "sandboxed: the media folder is never changed; live: deleting and renaming change the files there too, and new files are put there")
 	data := flag.String("data", "data", "folder for the index, accounts and thumbnails")
 	uploads := flag.String("uploads", "", "folder where uploads and finished videos are stored (default: uploads, inside the data folder)")
 	addr := flag.String("addr", "127.0.0.1:8420", "address to listen on; use 0.0.0.0:8420 to reach it from other computers")
@@ -48,12 +49,15 @@ func main() {
 	if err := become(*user, *data, *uploads); err != nil {
 		log.Fatal(err)
 	}
-	if err := run(*media, *data, *uploads, *addr, *urls, *gpu, *reset, *every, *scanOnly); err != nil {
+	if *mode != "sandboxed" && *mode != "live" {
+		log.Fatalf("the mode must be sandboxed or live, not %q", *mode)
+	}
+	if err := run(*media, *data, *uploads, *addr, *urls, *gpu, *reset, *mode, *every, *scanOnly); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(media, data, uploads, addr, urls, gpu, reset string, every time.Duration, scanOnly bool) error {
+func run(media, data, uploads, addr, urls, gpu, reset, mode string, every time.Duration, scanOnly bool) error {
 	public, err := server.ParseURLs(urls)
 	if err != nil {
 		return err
@@ -118,6 +122,17 @@ func run(media, data, uploads, addr, urls, gpu, reset string, every time.Duratio
 	}
 	s := &server.Server{Store: st, Thumbs: thumb.New(filepath.Join(data, "thumbs"), clips.FFmpeg), Clips: clips, Root: media,
 		Uploads: uploads, Web: web.Files(), URLs: public}
+	if mode == "live" {
+		if f, err := os.CreateTemp(media, ".storedit-try-*"); err != nil {
+			s.ReadOnly = true
+			log.Printf("Live mode needs a media folder that can be written to, so Storedit runs sandboxed: %v", err)
+		} else {
+			f.Close()
+			os.Remove(f.Name())
+			s.Live = true
+		}
+	}
+	log.Printf("Mode: %s", map[bool]string{false: "sandboxed, the media folder is never changed", true: "live, changes in Storedit change the media folder"}[s.Live])
 	if err := s.Reload(ctx); err != nil { // show the last known library at once
 		return err
 	}

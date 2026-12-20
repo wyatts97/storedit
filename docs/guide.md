@@ -99,7 +99,8 @@ at least 900 pixels wide. RAW files and healing are not there yet.
 ## Where new files go
 
 Uploads and imports go in Storedit's uploads folder, filed by the date they were taken. An admin picks the layout in
-Settings, under Folders for new files:
+Settings, under Folders for new files. In [live mode](install.md#sandboxed-or-live), **Save new files in** there can put
+them in your media folder instead. That changes where new files go; files already saved stay where they are.
 
 | Layout | A photo from 6 May 2024 |
 | --- | --- |
@@ -123,7 +124,7 @@ keep both for as long as you like.
 3. Leave the page open or not: the copying goes on in the server. Settings shows how far it has got, and Stop ends it.
    What was copied by then is kept.
 
-Make sure the uploads folder has room for the whole library: Storedit checks before it starts. Each copy is checked
+Make sure the folder new files are saved in has room for the whole library: Storedit checks before it starts. Each copy is checked
 against Immich's checksum.
 
 What comes over:

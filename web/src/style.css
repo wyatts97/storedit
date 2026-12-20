@@ -187,6 +187,7 @@ svg .on, [data-liked] svg .off { display: none; }
 [data-scope="tooltip"][data-part="content"][data-state="open"] { animation: fade 0.1s ease-out; }
 .secure { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border-radius: 12px; font-size: 12px; font-weight: 650; letter-spacing: 0.02em;
   color: var(--good); background: color-mix(in srgb, var(--good) 14%, transparent); cursor: help; }
+.secure[data-live] { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .secure[data-off] { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
 .secure svg { width: 13px; height: 13px; }
 .linked-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -437,6 +438,8 @@ dd { overflow-wrap: anywhere; }
 .settings { display: grid; gap: 28px; }
 .settings section { display: grid; gap: 10px; justify-items: start; }
 .settings h2 { font-size: 16px; }
+.settings h3 { margin-top: 6px; font-size: 14px; font-weight: 600; }
+[data-scope="segment-group"][data-part="root"][data-disabled] { opacity: 0.5; pointer-events: none; }
 .settings p { color: var(--dim); text-wrap: pretty; }
 .settings .people, .settings [data-scope="collapsible"][data-part="root"] { width: 100%; }
 .people li { display: flex; align-items: center; justify-content: space-between; min-height: 42px; }

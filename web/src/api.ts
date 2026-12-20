@@ -46,7 +46,8 @@ export interface Item {
   source: Related | null; copies: Related[];
 }
 export interface Project { id: string; name: string; updated: number; kind: "video" | "design" }
-export interface Status { layout: Layout; files: number; added: number; removed: number; unreadable: number; ms: number; convert: boolean; encoder: string; scanning: boolean; found: number }
+export interface Status { layout: Layout; files: number; added: number; removed: number; unreadable: number; ms: number; convert: boolean; encoder: string; scanning: boolean; found: number; mode: "sandboxed" | "live"; readOnly: boolean; saveTo: SaveTo }
+export type SaveTo = "data" | "media";
 export interface User { id: number; name: string; admin: boolean }
 export interface Imported {
   version: string; listed: number; copied: number; already: number; before: number; bytes: number; albums: number; inAlbums: number;
@@ -93,6 +94,7 @@ export const api = {
   importImmich: (url: string, key: string) => run("POST", "/api/import/immich", { url, key }),
   stopImport: () => run("DELETE", "/api/import/immich"),
   layout: (layout: Layout) => run("PUT", "/api/layout", { layout }),
+  saveTo: (saveTo: SaveTo) => run("PUT", "/api/save-to", { saveTo }),
 
   library: async () => {
     // index.html asks for this early. An answer from before signing in is thrown away.
@@ -146,7 +148,7 @@ export const api = {
   favourite: (ids: number[], on: boolean) => run("POST", `/api/favourites/${on ? "add" : "remove"}`, { ids }),
   trash: (ids: number[]) => run("POST", "/api/trash", { ids }),
   restore: (ids: number[]) => run("POST", "/api/trash/restore", { ids }),
-  erase: (ids: number[]) => post<{ deleted: number[] }>("/api/trash/delete", { ids }),
+  erase: (ids: number[]) => post<{ deleted: number[]; removed: number[] }>("/api/trash/delete", { ids }),
 };
 
 export const thumb = (lib: Library, i: number) => `/api/thumb/${lib.id[i]}?v=${lib.v[i]}`;

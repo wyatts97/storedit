@@ -18,3 +18,4 @@ What was built, how it works, and what was measured, in the order it was built. 
 | [3. Convert and share](phase-3.md) | Converting, graphics cards, the queue, share links, Docker |
 | [4. Video studio](phase-4.md) | The multi-track timeline and exports on the server |
 | [5. Designs](phase-5.md) | Layers of photos, text and shapes in one picture |
+| [6. Phone backup](phase-6.md) | Planned: backing up a camera roll that survives a broken connection |

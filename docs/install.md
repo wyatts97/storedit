@@ -2,14 +2,32 @@
 
 Storedit is one program, with ffmpeg beside it. Run it in Docker, which brings everything, or build it yourself.
 
-**Your media folder is only ever read.** Uploads, edits, thumbnails, accounts and the index go in the data folder.
-
+- [Sandboxed or live](#sandboxed-or-live)
 - [Run it with Docker](#run-it-with-docker)
 - [Run it without Docker](#run-it-without-docker)
 - [Options](#options)
 - [Back up](#back-up)
 - [Coming from Immich](#coming-from-immich)
 - [Open it from another computer](#open-it-from-another-computer)
+
+## Sandboxed or live
+
+Storedit has two modes for your media folder.
+
+| | Sandboxed (the default) | Live |
+| --- | --- | --- |
+| Your files | Never changed | Changed by what you do in Storedit |
+| Delete forever | Removes the file from Storedit; it stays in the folder | Deletes the file from the folder |
+| Rename | Changes the name shown in Storedit | Renames the file |
+| Uploads, imports and exports | Saved in Storedit's uploads folder | The uploads folder, or the media folder if an admin picks it in Settings |
+| Edits | Kept beside the file; the original never changes | The same |
+
+To go live with Docker, remove `:ro` from the media folder in `compose.yaml` and set `STOREDIT_MODE: live`. Without
+Docker, start it with `-mode live`. Storedit checks that it can write to the folder when it starts. If it cannot, it
+stays sandboxed and says so in its log and in Settings, where a badge shows the mode.
+
+Both are needed on purpose, so that a folder mounted writable by mistake does not let Storedit delete anything. Edits
+never overwrite an original in either mode.
 
 ## Run it with Docker
 
@@ -30,7 +48,7 @@ drivers. The choices are in `compose.yaml`:
   Settings shows which one it is. `GPU: amd` or `GPU: intel` leaves out the other driver, and `none` leaves out both.
   Remove the `devices` lines if the computer has no `/dev/dri`. NVIDIA cards are not supported in this image.
 - **Who owns the files.** The container gives up root as soon as it starts, and runs as `STOREDIT_USER`. That user needs to
-  be able to read your media folder.
+  be able to read your media folder, and to write to it in live mode.
 
 Every option below can be set under `environment` as `STOREDIT_` and its name, such as `STOREDIT_EVERY: 15m`.
 
@@ -52,8 +70,9 @@ Storedit prints a link in the terminal for creating your account. Open that.
 | Option | What it does |
 | --- | --- |
 | `-media` | Your folder of photos and videos |
+| `-mode` | `sandboxed` (default) never changes the media folder; `live` lets Storedit delete and rename files there, and save new ones there if an admin picks it. See [Sandboxed or live](#sandboxed-or-live) |
 | `-data` | Where the index, accounts and thumbnails go. Default: `data` |
-| `-uploads` | Where uploads and finished videos go. Default: `uploads` inside the data folder. Keep it outside the media folder |
+| `-uploads` | Where uploads and finished videos go when sandboxed, and Storedit's working files in both modes. Default: `uploads` inside the data folder. Keep it outside the media folder |
 | `-addr` | Address to listen on. Default: only this computer, port 8420 |
 | `-url` | The address people open, if it is behind a proxy |
 | `-gpu` | What encodes videos: `auto` (default), `off`, `vaapi` (AMD and Intel on Linux), `qsv` (Intel), `nvenc` (NVIDIA, not tested yet) or `amf` (AMD on Windows, not tested yet) |
@@ -75,8 +94,8 @@ do; browsers are given a JPEG, and downloads are the original file.
 ## Coming from Immich
 
 Storedit copies your photos and videos out of Immich through Immich's own API, so nothing needs mounting: see
-[Coming from Immich](guide.md#coming-from-immich). The copies go in the uploads folder, which needs room for the whole
-library. Back it up like the rest of the uploads folder.
+[Coming from Immich](guide.md#coming-from-immich). The copies go where new files are saved (the uploads folder, unless you
+picked the media folder in live mode), which needs room for the whole library.
 
 ## Open it from another computer
 
