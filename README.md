@@ -1,246 +1,160 @@
+<div align="center">
+
 # Storedit
 
-Store your photos and videos, and edit them in the same place. Self-hosted, built for speed.
+**A self-hosted library for your photos and videos, with the editing built in.**
 
-Browse a large library quickly, make quick edits, shrink and convert videos, share links that play in Discord, and put
-videos together on a timeline in the studio, and lay photos, text and shapes into one picture in designs. What was built
-and measured is in [docs](docs).
+Browse a large library quickly, fix a photo or cut a clip in seconds, shrink a video to fit Discord, share a link, put
+videos together on a timeline, and lay photos and text into a thumbnail, all in one place on your own server.
 
-**Your media folder is only ever read.** Uploads, edits, thumbnails, accounts and the index go in the data folder.
+![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
+![React 19](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-built%20in-003B57?logo=sqlite&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-one%20container-2496ED?logo=docker&logoColor=white)
+[![Licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-d97757)](LICENSE)
 
-## Run it with Docker
+[Quick start](#quick-start) · [Features](#features) · [Compared with others](#compared-with-other-self-hosted-apps) ·
+[Tech stack](#tech-stack) · [Roadmap](#roadmap) · [Docs](docs)
 
-You need Docker with Compose, and this folder. Open `compose.yaml`, put in your media folder, then:
+</div>
+
+## Why Storedit
+
+Most self-hosted photo apps are built to back up a phone and find faces. Storedit is built for people who **make
+things** with their media: it is a fast library first, with quick edits, conversion, sharing, a video studio and a design
+editor on top.
+
+- **Fast.** The library shows 50,000 files in about 0.15 seconds and scrolls at 60 frames a second, even on a 2017 laptop.
+- **Your folders stay yours.** Storedit reads your media folder where it is and never writes to it. Edits are a list of
+  changes kept beside the file, so the original is always one click away.
+- **Lean.** One container of about 162 MB, using 17 MB of memory after starting. No separate database, cache or machine
+  learning server to run.
+- **Uses your graphics card.** AMD and Intel cards encode videos when they can, and the processor takes over when they
+  cannot.
+
+## Features
+
+**Library**
+- Reads your existing folders in place, and finds new files by itself
+- Smooth grid, full-screen viewer with zoom and swiping, videos that play when the mouse rests on them
+- Albums, tags, favourites, search and a trash with undo
+- Uploads by button or drag and drop, in pieces that carry on after a broken connection
+- Right-click menus, renaming with a double click, several accounts with admins
+- Installable on a phone's home screen
+
+**Quick edits**
+- Photos: exposure, contrast, highlights, shadows, warmth, colour, filters, crop, straighten, turn and mirror
+- Videos: cut the ends or the middle, crop, turn, change speed, remove the sound, save a frame as a photo, join clips
+- Cutting an MP4 takes seconds and loses no quality
+- Copy one photo's edits onto many, keep every saved version, and go back to the original at any time
+
+**Convert and share**
+- Fit a video under a size, such as Discord's upload limit, or convert to MP4 (H.264, HEVC, AV1), GIF, JPEG, PNG or WebP
+- A queue with progress, pause and cancel that carries on after a restart
+- Rules, such as a smaller copy of every video over 500 MB
+- Share links for files and albums, with a password, end date and download choice, that play inside Discord
+
+**Video studio**
+- A timeline with any number of tracks for video, photos, music and text, filled from your library
+- Move, size and turn clips on the picture; transitions, fades, speed, volume, colour and filters
+- Exports on the server from the originals, up to 4K, so you can close the page
+- Light stand-in copies make 4K and HEVC smooth to edit
+
+**Designs**
+- Layers of photos, text and shapes in one picture, such as a video thumbnail or a post
+- Crops, rounded and soft edges, fades, colour and filters on each photo
+- Sizes for thumbnails, posts, stories, banners and print, or your own
+- Saved as JPEG, PNG or WebP into your library, and reopened later to change the words
+
+## Quick start
+
+You need Docker with Compose. Get this repository, then open `compose.yaml` and put the path of your media folder in place
+of `/path/to/your/media`.
 
 ```
 docker compose up -d
 docker compose logs storedit
 ```
 
-The log has a link for creating your account. Put your server's address in place of `ADDRESS-OF-THIS-SERVER`. To update,
-get the new version of this folder and run `docker compose up -d --build`.
+The log has a link for creating your account. Open it with your server's address in place of `ADDRESS-OF-THIS-SERVER`,
+on port 8420.
 
-It is one container. The image is about 162 MB compressed and 427 MB on disk, or 65 MB compressed without graphics
-drivers. The choices are in `compose.yaml`:
+To use it from other computers, put it behind https with Caddy, nginx or cloudflared: Storedit does not include https on
+purpose, so it fits whatever you already run. [Install](docs/install.md) has examples for all three, every option,
+running without Docker, and what to back up.
 
-- **Graphics card.** Storedit tries an AMD or Intel card when it starts, and uses the processor if it does not work.
-  Settings shows which one it is. `GPU: amd` or `GPU: intel` leaves out the other driver, and `none` leaves out both.
-  Remove the `devices` lines if the computer has no `/dev/dri`. NVIDIA cards are not supported in this image.
-- **Who owns the files.** The container gives up root as soon as it starts, and runs as `STOREDIT_USER`. That user needs to
-  be able to read your media folder.
+To update, get the new version of this repository and run `docker compose up -d --build`.
 
-Every option below can be set under `environment` as `STOREDIT_` and its name, such as `STOREDIT_EVERY: 15m`.
+## Compared with other self-hosted apps
 
-## Run it without Docker
+Checked in December 2026. Corrections are welcome.
 
-You need Go 1.27, Node 26 and ffmpeg, which includes ffprobe. Without ffmpeg the library runs, but videos have no
-thumbnails and cannot be edited, converted or shared.
+| | Storedit | Immich | PhotoPrism | Ente | Nextcloud Memories | Fireshare |
+| --- | --- | --- | --- | --- | --- | --- |
+| Made for | Storing and editing together | Phone backup and finding photos | Sorting large photo archives | Encrypted photo backup | Photos inside Nextcloud | Sharing game clips |
+| Uses your folders in place | Yes, read only | Yes, as external libraries | Yes | No, it keeps encrypted copies | Yes, Nextcloud folders | Yes |
+| Photo editing | Light, colour, filters, crop, copy to many | Crop, rotate, mirror | Rotate | Not checked | A basic editor | None found |
+| Video editing | Cuts, joins, crop, speed, and a multi-track studio | None yet | None found | Trim, crop, rotate, on phones | None found | Trim |
+| Layered designs | Yes | None found | None found | None found | None found | None found |
+| Face recognition and smart search | No | Yes | Yes | Yes | Yes, with Recognize | No |
+| Phone app with backup | No, the web app installs on phones | Yes | No | Yes | Yes, Nextcloud's app | No |
+| Written in | Go and React | TypeScript | Go | Go and Dart | PHP and Vue | Python and React |
+| Licence | AGPL-3.0 | AGPL-3.0 | AGPL-based | AGPL-3.0 | AGPL-3.0 | GPL-3.0 |
 
-```
-cd web && npm ci && npm run build && cd ..
-go build -o bin/ ./cmd/storedit
-bin/storedit -media /path/to/your/media
-```
+**Pick another app** if you want automatic backup from your phone or searching by faces and things in the picture
+(Immich), end-to-end encryption (Ente), or a large archive sorted for you (PhotoPrism). Storedit is for keeping a library
+you also edit, convert and share from.
 
-Storedit prints a link in the terminal for creating your account. Open that.
+## Tech stack
 
-| Option | What it does |
+| Part | Built with |
 | --- | --- |
-| `-media` | Your folder of photos and videos |
-| `-data` | Where the index, accounts and thumbnails go. Default: `data` |
-| `-uploads` | Where uploads and finished videos go. Default: `uploads` inside the data folder. Keep it outside the media folder |
-| `-addr` | Address to listen on. Default: only this computer, port 8420 |
-| `-url` | The address people open, if it is behind a proxy |
-| `-gpu` | What encodes videos: `auto` (default), `off`, `vaapi` (AMD and Intel on Linux), `qsv` (Intel), `nvenc` (NVIDIA, not tested yet) or `amf` (AMD on Windows, not tested yet) |
-| `-every` | How often to look for new files. Default: `1h` |
-| `-user` | User and group to run as when started by root, such as `1000:1000`. Not on Windows |
-| `-reset-password NAME` | Gives an account a new password, prints it and stops |
+| Server | Go, as one program with the interface inside it |
+| Database | SQLite, through [modernc.org/sqlite](https://modernc.org/sqlite), in pure Go |
+| Video and thumbnails | ffmpeg and ffprobe, with VAAPI and Quick Sync for AMD and Intel graphics |
+| Photos | Go's own decoders, and a JPEG reader that decodes at a fraction of the size for thumbnails |
+| Interface | React 19, TypeScript and Vite, with [Ark UI](https://ark-ui.com) controls and [Lucide](https://lucide.dev) icons |
+| Studio and designs | WebGL 2 and Web Audio in the browser; video exports by ffmpeg on the server |
+| Container | Alpine Linux, ffmpeg and the graphics drivers you choose: 162 MB compressed, or 65 MB without drivers |
 
-In Docker: `docker compose exec storedit storedit -reset-password NAME`.
+## Speed
 
-**Back up** the data folder and the uploads folder. The `thumbs` folder can be left out; it is made again. Edits are in
-the database in the data folder. The edited videos in `.edited`, inside the uploads folder, are best kept in the backup:
-Storedit only makes one again when you choose that version.
+Measured on a 2017 laptop with an Intel i5-8350U. How each was measured is in the [results of each phase](docs).
 
-JPEG, PNG, GIF and WebP photos and MP4, MOV, M4V, MKV and WebM videos are shown. HEIC is not supported yet.
-
-## Edit
-
-Open a photo or video and press **Edit** (or `e`). Saving never changes the file: Storedit keeps a list of what you did,
-and every saved version stays in the file's details, with the original.
-
-- **Photos:** light and colour, filters, crop, straighten, turn and mirror. "Copy edits" puts the same light and colour on
-  as many other photos as you select.
-- **Videos:** cut the ends or the middle, crop, turn, change speed, remove the sound, or save a frame as a photo. Select
-  several videos to join them.
-- **Cutting an MP4 or MOV takes seconds** and loses no quality, because the video is copied. Each kept part then starts at
-  the nearest earlier point where that is possible. "Exact", cropping, mirroring and speed encode the video again, which
-  is slower. Videos are made one at a time, and go on after a restart.
-- **Edited videos take space.** Each version is a file of its own. Versions no longer shown are removed after a day, and
-  made again if you go back to them.
-
-Keys while cutting: space plays, `s` splits, `i` and `o` set the start and end, Delete removes a part, and the arrows
-move one frame, or a second with Shift.
-
-## Put videos together in the studio
-
-Press **Open in studio** on a file, select several and press **Studio**, or start an empty project from the list of projects.
-
-- **Drag** videos, photos, music and text to the timeline, or press `+` on them. Every track lies over the ones below it,
-  and a clip without room gets a track of its own, so nothing is ever overwritten.
-- **On the picture**, drag a clip to move it, a corner to change its size and the top dot to turn it. Everything else is on
-  the right: colour, filters, speed, volume, fades and transitions.
-- **Music** is uploaded or read from your media folder: MP3, M4A, AAC, WAV, FLAC, OGG and Opus. It shows only in the studio.
-- **Projects save by themselves**, and never change or copy your files.
-- **Export** runs on the server, so you can close the page. The video lands in your library, in the folder Studio.
-- **Heavy videos**, such as 4K or HEVC, get a lighter copy to work with the first time you use them. Exports always use the
-  original. Copies nobody used for a month are deleted.
-
-Keys: space plays, `s` splits, Delete removes a clip, and with Shift also closes the gap. The arrows move one frame, or a
-second with Shift. `n` switches snapping, Ctrl and the wheel zooms, and dragging with Alt makes a copy. The studio needs a
-window at least 900 pixels wide, so it does not open on phones.
-
-## Make pictures in designs
-
-A design lays photos, text and shapes on top of each other in one picture, such as a video thumbnail or a post. Press
-**Design** on a photo, **Use in a design** in the menu of several, or **New design** in the list of projects. With several
-photos, the first fills the background and the others go along the bottom.
-
-- **Drag** photos, text and shapes onto the design, or press `+` on them. Each one is a layer, listed top first on the
-  right, where you drag them higher or lower, hide them and pick them.
-- **On the picture**, drag a layer to move it, a corner to change its size and the top dot to turn it. Dragging a side
-  crops a photo or stretches a shape. Layers hold on to the middle and edges of the design and of each other.
-- **Edges** of photos and shapes can be rounded, made into an ellipse, softened, or faded out towards one side.
-- **Sizes** for video thumbnails, posts, stories, banners and print, or your own up to 8000 pixels. Changing the size keeps
-  every layer in place. The background is a colour, or see-through.
-- **Designs save by themselves**, and never change your photos. Reopen one from the list of projects to change the words.
-- **Save picture** draws it in the browser at full size from the original photos, as JPEG, PNG or WebP, from half the size
-  up to three times. It lands in your library, in the folder Designs, or is downloaded.
-
-Keys: Delete removes, Ctrl+D duplicates, Ctrl+C, X and V copy, cut and paste, Ctrl+A picks all. The arrows move a pixel, or
-ten with Shift. `[` and `]` move a layer down or up, Enter types in a text layer and Escape lets go. Designs need a window
-at least 900 pixels wide. RAW files, healing and HEIC photos are not there yet.
-
-## Organise
-
-- **Right-click a picture** for everything you can do with it. With several selected, the menu acts on all of them. On a
-  phone, hold a picture to select it and press More.
-- **Double-click a name** in the details to change it, or press `F2`. Files in your media folder keep their name on disk: the
-  new name is kept in Storedit, and downloads use it.
-
-## Convert
-
-**Convert** always makes a new file and leaves the old one as it is.
-
-- **Fit a size** makes the best video that stays under a number of megabytes, such as Discord's limit of 20 MB.
-- **Choose a format** makes MP4 (H.264, HEVC or AV1) or a GIF from a video, and JPEG, PNG or WebP from a photo.
-- **Rules**, in Settings, do it by themselves, such as a smaller copy of every video over 500 MB.
-
-The list at the bottom shows what is being made. You can pause it, cancel one or cancel all.
-
-## Share
-
-**Share** makes a link for one file, several files or an album. Whoever has it needs no account. You can add a title, a
-password and an end date, allow downloads of the original files, and see how often it was opened. "Shared links" lists
-them all, and removing one stops it at once.
-
-Videos that browsers or phones may not play are shared as a lighter copy, up to 1080p. The details of your photos, such as
-the place, are not in shared pictures unless you allow the originals.
-
-**Discord** plays the video in the chat if the link is an https address that Discord can reach, so set `-url` first. It
-remembers a link for about half an hour, so a new title can take that long to show. For a link with
-a password it shows neither the title nor a picture.
-
-## Open it from another computer
-
-**You need https for this.** Without it:
-
-- Passwords and files cross the network unprotected.
-- Phones cannot install Storedit on the home screen.
-
-Storedit does not include https. Put it behind a reverse proxy you run, such as Caddy, nginx or cloudflared, and tell
-it the address people will open:
-
-```
-bin/storedit -media /path/to/your/media -url https://media.example.com
-```
-
-You can set `STOREDIT_URL` instead of `-url`. Separate several addresses with commas. With it set, saving works from
-that address whatever host name the proxy passes on.
-
-- **Use a whole domain or subdomain**, not a folder such as `example.com/storedit`.
-- **With Docker**, set `STOREDIT_URL` in `compose.yaml`. If the proxy runs on the same computer, change the port to
-  `"127.0.0.1:8420:8420"`, so that nobody can go around it. If the proxy is a container too, put both on one Docker
-  network, use `http://storedit:8420`, and remove `ports`.
-- **Without Docker**, Storedit only listens to its own computer by default. If the proxy is somewhere else, add
-  `-addr 0.0.0.0:8420`, and make sure only the proxy can reach that port.
-- **Allow large requests.** Uploads are sent in pieces of 16 MB, and Nginx refuses anything over 1 MB unless told otherwise.
-- **Pass on the visitor's address** in `X-Forwarded-For`, as Caddy and cloudflared do by themselves. Storedit slows down
-  password guessing by address; without it, one person's wrong guesses lock out everybody for ten minutes.
-
-Caddy gets the certificate itself:
-
-```
-media.example.com {
-	reverse_proxy 127.0.0.1:8420
-}
-```
-
-Nginx, inside a `server` block that already has your certificate:
-
-```
-location / {
-    proxy_pass http://127.0.0.1:8420;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    client_max_body_size 0;
-    proxy_request_buffering off;
-}
-```
-
-Cloudflared, in `config.yml`:
-
-```
-ingress:
-  - hostname: media.example.com
-    service: http://127.0.0.1:8420
-  - service: http_status:404
-```
-
-## What is where
-
-| Folder | What it holds |
+| | |
 | --- | --- |
-| `cmd/storedit` | The server program |
-| `internal/meta` | Reads size, date and length from file headers |
-| `internal/scan` | Keeps the index in line with the media folder |
-| `internal/thumb` | Makes and caches thumbnails |
-| `internal/edit` | Draws edited photos. The browser does the same sums in `web/src/edit/recipe.ts` |
-| `internal/clip` | Cuts, converts and joins videos with ffmpeg, makes studio exports in `timeline.go`, and finds the graphics card |
-| `internal/jpegscale` | Reads photos at a fraction of their size, adapted from Go's own decoder (BSD) |
-| `internal/server` | Web addresses, accounts, uploads, albums, tags, edits, sharing and projects |
-| `internal/store` | The SQLite database |
-| `web` | The library interface (React and [Ark UI](https://ark-ui.com)) |
-| `web/src/studio` | The studio. `project.ts` has the rules of the timeline, which `timeline.go` follows on the server |
-| `web/src/design` | Designs. `design.ts` has the layers, `draw.ts` the finished picture, drawn by the same `studio/stage.ts` |
-| `cmd/mklib` | Writes a large pretend library for speed tests |
+| First paint with 50,000 files | 0.15 seconds, or 0.3 the first time |
+| Scrolling 50,000 files | 60 frames a second |
+| Memory with 50,000 files | 97 MB; the container uses 17 MB after starting |
+| Cutting the middle out of a 400 MB 4K video | 1.7 seconds, without losing quality |
+| A one-minute vertical video with music and a title, on Intel graphics | 32 seconds |
+| The interface | about 100 KB of compressed script; the editors load only when opened |
 
-## Change the interface
+## Roadmap
 
-Menus, dialogs, switches, inputs and other controls are [Ark UI](https://ark-ui.com) components (MIT). Ark brings the
-behaviour and no looks: `web/src/style.css` styles each part by its `data-scope` and `data-part`, with the colours at the
-top. Import each one by itself, as in `@ark-ui/react/popover`.
+- [x] **Phase 0, prove it:** scanning and scrolling 50,000 files, and matching an export to its preview
+- [x] **Phase 1, the library:** grid, viewer, uploads, accounts, albums, tags and search
+- [x] **Phase 2, quick edits:** photo and video edits that never change the original
+- [x] **Phase 3, convert and share:** conversion, graphics card encoding, the queue, share links, Docker
+- [x] **Phase 4, video studio:** a multi-track timeline with exports on the server
+- [x] **Phase 5, designs:** layers of photos, text and shapes
+- [ ] **Phase 6, design studio:** templates, brand colours, fonts and logos, one design resized to many formats, comments
+  and review links
+- [ ] **Phase 7, reach:** a phone app with automatic backup, optional local AI for captions and background removal,
+  plugins, editing together
 
-Load larger ones only when they are first needed, as `Dialogs.tsx` and `Viewer.tsx` are. The photo grid is
-custom: never put a component inside each tile, because thousands of them scroll past.
+Also not there yet: RAW files, healing, HEIC photos, and NVIDIA cards in the container.
 
-## Test it
+## Documentation
 
-```
-go test ./...
-cd web && npm test
-```
+- [Install](docs/install.md): Docker, building it yourself, options, backups, https
+- [Using Storedit](docs/guide.md): every part of the app and its keys
+- [Working on Storedit](docs/development.md): the code, the interface and the tests
+- [Results of each phase](docs): what was built and measured
 
-The browser shows an edit and the server makes it, so both have to calculate the same colours. Both are tested against
-`internal/edit/testdata/looks.json`. After changing the sums on purpose, write it again with
-`go test ./internal/edit -run TestLooks -update` and change the other side to match.
+## Licence
+
+Storedit is free software under the [GNU Affero General Public License, version 3](LICENSE). You can use, change and share
+it. If you change it and let other people use it over a network, you have to offer them your changed source code too.
+
+`internal/jpegscale` is adapted from Go's JPEG decoder and keeps its BSD licence, in that folder.

@@ -1,0 +1,43 @@
+# Working on Storedit
+
+How the code is laid out, and how to change and test it. To build it, see [Run it without Docker](install.md#run-it-without-docker).
+`npm run dev` in `web` starts the interface with live reloading, and passes `/api` on to a Storedit already running on
+port 8420.
+
+## What is where
+
+| Folder | What it holds |
+| --- | --- |
+| `cmd/storedit` | The server program |
+| `internal/meta` | Reads size, date and length from file headers |
+| `internal/scan` | Keeps the index in line with the media folder |
+| `internal/thumb` | Makes and caches thumbnails |
+| `internal/edit` | Draws edited photos. The browser does the same sums in `web/src/edit/recipe.ts` |
+| `internal/clip` | Cuts, converts and joins videos with ffmpeg, makes studio exports in `timeline.go`, and finds the graphics card |
+| `internal/jpegscale` | Reads photos at a fraction of their size, adapted from Go's own decoder (BSD) |
+| `internal/server` | Web addresses, accounts, uploads, albums, tags, edits, sharing and projects |
+| `internal/store` | The SQLite database |
+| `web` | The library interface (React and [Ark UI](https://ark-ui.com)) |
+| `web/src/studio` | The studio. `project.ts` has the rules of the timeline, which `timeline.go` follows on the server |
+| `web/src/design` | Designs. `design.ts` has the layers, `draw.ts` the finished picture, drawn by the same `studio/stage.ts` |
+| `cmd/mklib` | Writes a large pretend library for speed tests |
+
+## Change the interface
+
+Menus, dialogs, switches, inputs and other controls are [Ark UI](https://ark-ui.com) components (MIT). Ark brings the
+behaviour and no looks: `web/src/style.css` styles each part by its `data-scope` and `data-part`, with the colours at the
+top. Import each one by itself, as in `@ark-ui/react/popover`.
+
+Load larger ones only when they are first needed, as `Dialogs.tsx` and `Viewer.tsx` are. The photo grid is
+custom: never put a component inside each tile, because thousands of them scroll past.
+
+## Test it
+
+```
+go test ./...
+cd web && npm test
+```
+
+The browser shows an edit and the server makes it, so both have to calculate the same colours. Both are tested against
+`internal/edit/testdata/looks.json`. After changing the sums on purpose, write it again with
+`go test ./internal/edit -run TestLooks -update` and change the other side to match.

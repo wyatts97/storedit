@@ -1,0 +1,127 @@
+# Install Storedit
+
+Storedit is one program, with ffmpeg beside it. Run it in Docker, which brings everything, or build it yourself.
+
+**Your media folder is only ever read.** Uploads, edits, thumbnails, accounts and the index go in the data folder.
+
+- [Run it with Docker](#run-it-with-docker)
+- [Run it without Docker](#run-it-without-docker)
+- [Options](#options)
+- [Back up](#back-up)
+- [Open it from another computer](#open-it-from-another-computer)
+
+## Run it with Docker
+
+You need Docker with Compose, and this folder. Open `compose.yaml`, put in your media folder, then:
+
+```
+docker compose up -d
+docker compose logs storedit
+```
+
+The log has a link for creating your account. Put your server's address in place of `ADDRESS-OF-THIS-SERVER`. To update,
+get the new version of this folder and run `docker compose up -d --build`.
+
+It is one container. The image is about 162 MB compressed and 427 MB on disk, or 65 MB compressed without graphics
+drivers. The choices are in `compose.yaml`:
+
+- **Graphics card.** Storedit tries an AMD or Intel card when it starts, and uses the processor if it does not work.
+  Settings shows which one it is. `GPU: amd` or `GPU: intel` leaves out the other driver, and `none` leaves out both.
+  Remove the `devices` lines if the computer has no `/dev/dri`. NVIDIA cards are not supported in this image.
+- **Who owns the files.** The container gives up root as soon as it starts, and runs as `STOREDIT_USER`. That user needs to
+  be able to read your media folder.
+
+Every option below can be set under `environment` as `STOREDIT_` and its name, such as `STOREDIT_EVERY: 15m`.
+
+## Run it without Docker
+
+You need Go 1.27, Node 26 and ffmpeg, which includes ffprobe. Without ffmpeg the library runs, but videos have no
+thumbnails and cannot be edited, converted or shared.
+
+```
+cd web && npm ci && npm run build && cd ..
+go build -o bin/ ./cmd/storedit
+bin/storedit -media /path/to/your/media
+```
+
+Storedit prints a link in the terminal for creating your account. Open that.
+
+## Options
+
+| Option | What it does |
+| --- | --- |
+| `-media` | Your folder of photos and videos |
+| `-data` | Where the index, accounts and thumbnails go. Default: `data` |
+| `-uploads` | Where uploads and finished videos go. Default: `uploads` inside the data folder. Keep it outside the media folder |
+| `-addr` | Address to listen on. Default: only this computer, port 8420 |
+| `-url` | The address people open, if it is behind a proxy |
+| `-gpu` | What encodes videos: `auto` (default), `off`, `vaapi` (AMD and Intel on Linux), `qsv` (Intel), `nvenc` (NVIDIA, not tested yet) or `amf` (AMD on Windows, not tested yet) |
+| `-every` | How often to look for new files. Default: `1h` |
+| `-user` | User and group to run as when started by root, such as `1000:1000`. Not on Windows |
+| `-reset-password NAME` | Gives an account a new password, prints it and stops |
+
+In Docker: `docker compose exec storedit storedit -reset-password NAME`.
+
+## Back up
+
+Back up the data folder and the uploads folder. The `thumbs` folder can be left out; it is made again. Edits are in
+the database in the data folder. The edited videos in `.edited`, inside the uploads folder, are best kept in the backup:
+Storedit only makes one again when you choose that version.
+
+JPEG, PNG, GIF and WebP photos and MP4, MOV, M4V, MKV and WebM videos are shown. HEIC is not supported yet.
+
+## Open it from another computer
+
+**You need https for this.** Without it:
+
+- Passwords and files cross the network unprotected.
+- Phones cannot install Storedit on the home screen.
+
+Storedit does not include https. Put it behind a reverse proxy you run, such as Caddy, nginx or cloudflared, and tell
+it the address people will open:
+
+```
+bin/storedit -media /path/to/your/media -url https://media.example.com
+```
+
+You can set `STOREDIT_URL` instead of `-url`. Separate several addresses with commas. With it set, saving works from
+that address whatever host name the proxy passes on.
+
+- **Use a whole domain or subdomain**, not a folder such as `example.com/storedit`.
+- **With Docker**, set `STOREDIT_URL` in `compose.yaml`. If the proxy runs on the same computer, change the port to
+  `"127.0.0.1:8420:8420"`, so that nobody can go around it. If the proxy is a container too, put both on one Docker
+  network, use `http://storedit:8420`, and remove `ports`.
+- **Without Docker**, Storedit only listens to its own computer by default. If the proxy is somewhere else, add
+  `-addr 0.0.0.0:8420`, and make sure only the proxy can reach that port.
+- **Allow large requests.** Uploads are sent in pieces of 16 MB, and Nginx refuses anything over 1 MB unless told otherwise.
+- **Pass on the visitor's address** in `X-Forwarded-For`, as Caddy and cloudflared do by themselves. Storedit slows down
+  password guessing by address; without it, one person's wrong guesses lock out everybody for ten minutes.
+
+Caddy gets the certificate itself:
+
+```
+media.example.com {
+	reverse_proxy 127.0.0.1:8420
+}
+```
+
+Nginx, inside a `server` block that already has your certificate:
+
+```
+location / {
+    proxy_pass http://127.0.0.1:8420;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    client_max_body_size 0;
+    proxy_request_buffering off;
+}
+```
+
+Cloudflared, in `config.yml`:
+
+```
+ingress:
+  - hostname: media.example.com
+    service: http://127.0.0.1:8420
+  - service: http_status:404
+```

@@ -1,0 +1,95 @@
+# Using Storedit
+
+- [Organise](#organise)
+- [Edit](#edit)
+- [Convert](#convert)
+- [Share](#share)
+- [Put videos together in the studio](#put-videos-together-in-the-studio)
+- [Make pictures in designs](#make-pictures-in-designs)
+
+## Organise
+
+- **Right-click a picture** for everything you can do with it. With several selected, the menu acts on all of them. On a
+  phone, hold a picture to select it and press More.
+- **Double-click a name** in the details to change it, or press `F2`. Files in your media folder keep their name on disk: the
+  new name is kept in Storedit, and downloads use it.
+
+## Edit
+
+Open a photo or video and press **Edit** (or `e`). Saving never changes the file: Storedit keeps a list of what you did,
+and every saved version stays in the file's details, with the original.
+
+- **Photos:** light and colour, filters, crop, straighten, turn and mirror. "Copy edits" puts the same light and colour on
+  as many other photos as you select.
+- **Videos:** cut the ends or the middle, crop, turn, change speed, remove the sound, or save a frame as a photo. Select
+  several videos to join them.
+- **Cutting an MP4 or MOV takes seconds** and loses no quality, because the video is copied. Each kept part then starts at
+  the nearest earlier point where that is possible. "Exact", cropping, mirroring and speed encode the video again, which
+  is slower. Videos are made one at a time, and go on after a restart.
+- **Edited videos take space.** Each version is a file of its own. Versions no longer shown are removed after a day, and
+  made again if you go back to them.
+
+Keys while cutting: space plays, `s` splits, `i` and `o` set the start and end, Delete removes a part, and the arrows
+move one frame, or a second with Shift.
+
+## Convert
+
+**Convert** always makes a new file and leaves the old one as it is.
+
+- **Fit a size** makes the best video that stays under a number of megabytes, such as Discord's limit of 20 MB.
+- **Choose a format** makes MP4 (H.264, HEVC or AV1) or a GIF from a video, and JPEG, PNG or WebP from a photo.
+- **Rules**, in Settings, do it by themselves, such as a smaller copy of every video over 500 MB.
+
+The list at the bottom shows what is being made. You can pause it, cancel one or cancel all.
+
+## Share
+
+**Share** makes a link for one file, several files or an album. Whoever has it needs no account. You can add a title, a
+password and an end date, allow downloads of the original files, and see how often it was opened. "Shared links" lists
+them all, and removing one stops it at once.
+
+Videos that browsers or phones may not play are shared as a lighter copy, up to 1080p. The details of your photos, such as
+the place, are not in shared pictures unless you allow the originals.
+
+**Discord** plays the video in the chat if the link is an https address that Discord can reach, so set `-url` first. It
+remembers a link for about half an hour, so a new title can take that long to show. For a link with
+a password it shows neither the title nor a picture.
+
+## Put videos together in the studio
+
+Press **Open in studio** on a file, select several and press **Studio**, or start an empty project from the list of projects.
+
+- **Drag** videos, photos, music and text to the timeline, or press `+` on them. Every track lies over the ones below it,
+  and a clip without room gets a track of its own, so nothing is ever overwritten.
+- **On the picture**, drag a clip to move it, a corner to change its size and the top dot to turn it. Everything else is on
+  the right: colour, filters, speed, volume, fades and transitions.
+- **Music** is uploaded or read from your media folder: MP3, M4A, AAC, WAV, FLAC, OGG and Opus. It shows only in the studio.
+- **Projects save by themselves**, and never change or copy your files.
+- **Export** runs on the server, so you can close the page. The video lands in your library, in the folder Studio.
+- **Heavy videos**, such as 4K or HEVC, get a lighter copy to work with the first time you use them. Exports always use the
+  original. Copies nobody used for a month are deleted.
+
+Keys: space plays, `s` splits, Delete removes a clip, and with Shift also closes the gap. The arrows move one frame, or a
+second with Shift. `n` switches snapping, Ctrl and the wheel zooms, and dragging with Alt makes a copy. The studio needs a
+window at least 900 pixels wide, so it does not open on phones.
+
+## Make pictures in designs
+
+A design lays photos, text and shapes on top of each other in one picture, such as a video thumbnail or a post. Press
+**Design** on a photo, **Use in a design** in the menu of several, or **New design** in the list of projects. With several
+photos, the first fills the background and the others go along the bottom.
+
+- **Drag** photos, text and shapes onto the design, or press `+` on them. Each one is a layer, listed top first on the
+  right, where you drag them higher or lower, hide them and pick them.
+- **On the picture**, drag a layer to move it, a corner to change its size and the top dot to turn it. Dragging a side
+  crops a photo or stretches a shape. Layers hold on to the middle and edges of the design and of each other.
+- **Edges** of photos and shapes can be rounded, made into an ellipse, softened, or faded out towards one side.
+- **Sizes** for video thumbnails, posts, stories, banners and print, or your own up to 8000 pixels. Changing the size keeps
+  every layer in place. The background is a colour, or see-through.
+- **Designs save by themselves**, and never change your photos. Reopen one from the list of projects to change the words.
+- **Save picture** draws it in the browser at full size from the original photos, as JPEG, PNG or WebP, from half the size
+  up to three times. It lands in your library, in the folder Designs, or is downloaded.
+
+Keys: Delete removes, Ctrl+D duplicates, Ctrl+C, X and V copy, cut and paste, Ctrl+A picks all. The arrows move a pixel, or
+ten with Shift. `[` and `]` move a layer down or up, Enter types in a text layer and Escape lets go. Designs need a window
+at least 900 pixels wide. RAW files, healing and HEIC photos are not there yet.

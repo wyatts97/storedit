@@ -6,4 +6,3 @@ web/dist/*
 /bin/
 /.claude/launch.json
 *.exe
-/docs
