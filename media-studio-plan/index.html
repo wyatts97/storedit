@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Media studio plan</title>
+<meta name="claude:search" content="Product plan for a self-hosted photo and video library with built-in editing: phased roadmap, tech stack, three interface designs, working photo and trim demos, a comparison with Immich, Ente, PhotoPrism and others, and name ideas. Readers browse it, try the demos, pick a design and name, and copy their answers. Film-box yellow with product mock-ups. Also called a product roadmap or project proposal.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1b1a18);--soft:light-dark(#f0f0ee,#272522);--ink:light-dark(#1a1712,#f2efe9);--mute:light-dark(#5b564d,#b9b3a7);--line:light-dark(#d3d1cb,#45413a);--red:light-dark(#c2201a,#ff8273);--y:light-dark(#ffc91f,#edb715);--on:#1a1712}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+.band{padding:clamp(36px,5vw,72px) max(5vw,16px)}
+.band>*{max-width:1240px;margin-inline:auto}
+.soft{background:var(--soft)}
+.yel{background:var(--y);color:var(--on)}
+h1,h2,h3{font-stretch:116%;line-height:1.08;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,4.6vw,52px);font-weight:750;max-width:20ch}
+h2{font-size:clamp(26px,3.2vw,38px);font-weight:720;margin-bottom:12px}
+h3{font-size:20px;font-weight:700;line-height:1.2}
+p{margin:0 0 12px;max-width:68ch}
+.lead{font-size:18px;margin-bottom:28px}
+a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+small,.small{font-size:14px;color:var(--mute)}
+.yel small{color:#3d3313}
+ul{margin:0;padding-left:1.1em}li{margin-bottom:5px}
+.scroll{overflow-x:auto}.scroll a{flex:none}
+nav{background:var(--on);color:#fff;padding:0 max(5vw,16px)}
+nav>div{scrollbar-width:none;display:flex;gap:4px;max-width:1240px;margin:auto}
+nav a{padding:12px 12px;min-height:44px;text-decoration:none;font-size:15px;font-weight:560}
+nav a:hover{background:#3a352c}
+@media(min-width:900px){nav{position:sticky;top:0;z-index:5}}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.hero{display:grid;grid-template-columns:3fr 2fr;gap:20px 48px;align-items:end;margin-bottom:28px}
+.hero p{font-size:18px;margin:0}
+@media(max-width:800px){.hero{grid-template-columns:1fr}}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:28px 36px}
+.fig{font-size:44px;font-weight:760;font-stretch:120%;line-height:1;display:block;margin-bottom:10px}
+/* tables */
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:start;vertical-align:top;padding:12px 14px 12px 0;border-bottom:1px solid var(--line)}
+th{font-weight:680;font-size:14px;color:var(--mute)}
+td:first-child{font-weight:680}
+tr.us td{background:var(--y);color:var(--on)}tr.us td:first-child{padding-left:10px}
+.pip{display:block;width:64px;height:10px;border:1.5px solid currentColor;margin:6px 0;position:relative}
+.pip::after{content:"";position:absolute;inset:0 auto 0 0;width:var(--w);background:currentColor}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;font-weight:400;color:var(--mute)}.stack tr.us td::before{color:inherit}.stack tr.us td{padding-left:8.6em}.stack tr.us td:first-child{padding-left:8.6em}}
+/* roadmap */
+.ph{display:grid;grid-template-columns:230px 1.5fr 1fr;gap:12px 36px;padding:26px 0;border-top:2px solid var(--ink)}
+.ph h3{font-size:22px}.ph b.k{display:block;margin-bottom:6px}
+.sz{height:12px;background:var(--line);margin:12px 0 6px}.sz i{display:block;height:100%;background:var(--red)}
+.mile{background:var(--y);color:var(--on);padding:14px 18px;font-weight:650}
+@media(max-width:860px){.ph{grid-template-columns:1fr}}
+/* app mock */
+.app{--p:#24262a;--p2:#2f3237;--t:#eceef0;--m:#a4a9b0;--a:#ffc91f;min-width:700px;background:var(--p);color:var(--t);font-size:13px;line-height:1.35;border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px #0003,0 18px 40px -18px #0008;color-scheme:dark}
+.app.lt{--p:#fff;--p2:#eff0f1;--t:#1c1e21;--m:#5d636b;--a:#1a1712;color-scheme:light}
+.app svg.t{display:block;width:100%;height:100%}
+.bar{display:flex;align-items:center;gap:14px;padding:9px 14px;border-bottom:1px solid color-mix(in srgb,var(--t) 14%,transparent)}
+.bar b{font-stretch:116%;font-size:14px}.bar .sp{flex:1}
+.q{background:var(--p2);border-radius:6px;padding:6px 12px;color:var(--m);width:230px}
+.btn{background:var(--a);color:#1a1712;border-radius:6px;padding:6px 12px;font-weight:650;white-space:nowrap}
+.lt .btn{color:#fff}
+.gh{background:var(--p2);border-radius:6px;padding:6px 10px;white-space:nowrap}
+.on{box-shadow:inset 0 0 0 2px var(--a)}
+.m{color:var(--m)}
+.side{padding:12px;display:flex;flex-direction:column;gap:3px;border-right:1px solid color-mix(in srgb,var(--t) 12%,transparent)}
+.side span{padding:6px 8px;border-radius:5px}.side .s{background:var(--p2);font-weight:650}
+.im{position:relative;overflow:hidden;border-radius:3px}
+.im em{position:absolute;right:5px;bottom:5px;background:#000b;color:#fff;font-style:normal;font-size:13px;padding:0 5px;border-radius:3px}
+.im u{position:absolute;left:5px;top:5px;background:#ffc91f;color:#1a1712;text-decoration:none;font-size:13px;font-weight:650;padding:0 6px;border-radius:3px}
+.studio{display:grid;grid-template-columns:190px 1fr 190px;height:300px}
+.tl{border-top:1px solid #fff2;padding:8px 14px 14px;position:relative}
+.trk{display:grid;grid-template-columns:60px 1fr;gap:8px;align-items:center;margin-top:6px}
+.trk>div{display:flex;gap:3px;height:34px}
+.clip{border-radius:4px;overflow:hidden;position:relative;height:100%}
+.clip span{position:absolute;inset:auto 0 0 0;background:#0009;color:#fff;padding:0 6px;font-size:13px;white-space:nowrap;overflow:hidden}
+.clip.x{background:#b9472f;color:#fff;padding:7px 8px;white-space:nowrap}.clip.a{background:#2f7a74}
+.gap{flex:none}
+.prop{padding:12px;border-left:1px solid #fff2}.prop div{display:flex;justify-content:space-between;margin-bottom:5px}
+.sl{height:4px;background:var(--p2);border-radius:2px;margin-bottom:13px}.sl i{display:block;height:100%;background:var(--a);border-radius:2px}
+.des{display:grid;grid-template-columns:1fr 2.1fr;gap:28px 44px;align-items:center;margin-bottom:56px}
+@media(max-width:960px){.des{grid-template-columns:1fr}}
+.des dl{margin:14px 0 0;font-size:15px}.des dt{font-weight:680}.des dd{margin:0 0 8px}
+.tag{display:inline-block;background:var(--red);color:light-dark(#fff,#1a1712);font-size:14px;font-weight:650;padding:2px 10px;margin-bottom:10px}
+/* live demos */
+.demo{display:grid;grid-template-columns:1.7fr 1fr;gap:24px 32px;margin-top:22px}
+@media(max-width:820px){.demo{grid-template-columns:1fr}}
+.view{aspect-ratio:16/10;background:#111;display:grid;place-items:center;overflow:hidden;border-radius:6px}
+#ph{overflow:hidden;width:100%;height:100%;transition:width .2s,height .2s}#ph svg{width:100%;height:100%;display:block}
+label{display:block;font-size:15px;font-weight:600}
+label output{float:right;font-weight:500;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:32px;accent-color:var(--red);margin:0}
+select,button{font:inherit;font-size:16px;min-height:44px;border-radius:6px;border:1.5px solid var(--ink);background:var(--bg);color:var(--ink);padding:6px 14px;cursor:pointer}
+button.go{background:var(--ink);color:var(--bg);font-weight:650}
+button:hover{border-color:var(--red)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}
+pre{overflow:auto;margin:0;background:#1a1712;color:#f2efe9;padding:14px;font:14px/1.5 ui-monospace,Consolas,monospace;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere}
+.strip{display:flex;height:84px;position:relative;border-radius:4px;overflow:hidden}
+.strip svg{flex:1;height:100%}
+.strip i{position:absolute;inset:0 auto 0 0;background:#000b}.strip i+i{inset:0 0 0 auto}
+.strip b{position:absolute;inset:0;border:4px solid #ffc91f}
+.res{font-size:26px;font-weight:720;font-stretch:112%;line-height:1.2}
+/* stack */
+.lay{display:grid;gap:10px;margin:22px 0 40px}
+.lay section{display:grid;grid-template-columns:170px 1fr;gap:14px 24px;padding:20px;background:var(--soft)}
+.soft .lay section{background:var(--bg)}
+.lay section:nth-child(2){background:var(--y);color:var(--on)}
+.lay section:nth-child(2) span{border-color:#1a171255}
+.lay div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px}
+.lay span{border:1.5px solid var(--line);padding:10px 12px;font-size:14.5px;line-height:1.4}.lay span b{display:block;font-size:16px}
+@media(max-width:700px){.lay section{grid-template-columns:1fr}}
+.bars{display:grid;gap:10px;margin:18px 0 10px}.bars div{display:grid;grid-template-columns:70px 1fr 58px;gap:12px;align-items:center}
+.bars i{height:22px;background:var(--ink);display:block}.bars .lo i{background:var(--red)}.bars b{font-variant-numeric:tabular-nums}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:32px 56px}@media(max-width:820px){.two{grid-template-columns:1fr}}
+/* names + picks */
+.names{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr));gap:0 40px}
+.nmrow{border-top:1.5px solid #1a171266;padding:18px 0}
+.nmrow strong{font-size:28px;font-stretch:120%;font-weight:740;display:block;line-height:1.1;margin-bottom:6px}
+.nmrow p{margin-bottom:6px;font-size:15.5px}
+fieldset{border:0;padding:0;margin:0 0 24px}legend{font-weight:700;font-size:18px;padding:0;margin-bottom:4px}
+.op{display:flex;gap:10px;align-items:flex-start;padding:9px 0;min-height:44px;font-weight:500;cursor:pointer}
+.op input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--red);flex:none}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="a0" x2="0" y2="1"><stop stop-color="#3b4f8f"/><stop offset="1" stop-color="#f4a77c"/></linearGradient>
+<linearGradient id="a1" x2="0" y2="1"><stop stop-color="#8fd0e6"/><stop offset="1" stop-color="#e9f4ea"/></linearGradient>
+<linearGradient id="a2" x2="0" y2="1"><stop stop-color="#141c48"/><stop offset="1" stop-color="#7b3f8c"/></linearGradient>
+<linearGradient id="a3" x2="0" y2="1"><stop stop-color="#54a6cf"/><stop offset="1" stop-color="#fbe0b0"/></linearGradient>
+<linearGradient id="a4" x2="0" y2="1"><stop stop-color="#bfe0dd"/><stop offset="1" stop-color="#f1f5e2"/></linearGradient>
+<linearGradient id="a5" x2="0" y2="1"><stop stop-color="#2a0f45"/><stop offset="1" stop-color="#c22d73"/></linearGradient>
+<g id="s0"><path fill="url(#a0)" d="M0 0h160v100H0z"/><circle cx="112" cy="50" r="11" fill="#ffe3b0"/><path fill="#8b6c93" d="M0 66l30-26 22 18 26-32 34 38 20-16 28 22v30H0z"/><path fill="#fbe9dc" d="M78 26l-9 11 7 2 4-3 6 4 2-4z"/><path fill="#50456f" d="M0 78l36-18 34 18 40-22 50 26v18H0z"/><path fill="#27264a" d="M0 90q40-14 84-4t76-6v20H0z"/></g>
+<g id="s1"><path fill="url(#a1)" d="M0 0h160v100H0z"/><path fill="#2b86a4" d="M0 52h160v48H0z"/><path fill="#1f6b8b" d="M0 66q40-6 80 0t80 0v34H0z"/><path fill="#fff" d="M84 20v34H62zM88 28v26h14z"/><path fill="#b23a2c" d="M58 57h50l-8 9H66z"/><path stroke="#bfe6ee" stroke-width="1.6" fill="none" d="M10 74h24M118 80h30M40 88h34"/></g>
+<g id="s2"><path fill="url(#a2)" d="M0 0h160v100H0z"/><circle cx="130" cy="20" r="8" fill="#f6ecd2"/><path fill="#262a5e" d="M0 50h18V34h16v22h14V26h20v30h16V40h22v18h16V30h18v24h20v46H0z"/><path fill="#12142f" d="M0 70h24V56h20v20h22V50h24v26h26V60h22v14h22v26H0z"/><path stroke="#ffd36a" stroke-width="2" stroke-dasharray="2 4" d="M30 62v26M36 62v26M72 56v36M80 56v36M122 66v28M130 66v28M54 32v18M140 36v16"/></g>
+<g id="s3"><path fill="url(#a3)" d="M0 0h160v100H0z"/><path fill="#c9774a" d="M0 52h22l6-16h26l6 16h44l5-10h22l6 10h23v10H0z"/><path fill="#e0a060" d="M0 58h160v42H0z"/><path fill="#4d4a52" d="M76 58h8l34 42H42z"/><path stroke="#ffe28a" stroke-width="2.4" stroke-dasharray="6 6" d="M80 62v38"/></g>
+<g id="s4"><path fill="url(#a4)" d="M0 0h160v100H0z"/><path fill="#7fae9c" d="M0 44q40-18 80-4t80-8v40H0z"/><path fill="#23563f" d="M8 64l10-34 10 34zM26 66l12-44 12 44zM104 66l12-46 12 46zM126 66l11-36 11 36zM144 66l9-28 9 28z"/><path fill="#5d9aa0" d="M0 64h160v36H0z"/><path fill="#3e7473" d="M26 64h24l-12 24zM104 64h24l-12 28z" opacity=".6"/><path fill="#7a3b22" d="M70 76h30l-6 6H76z"/></g>
+<g id="s5"><path fill="url(#a5)" d="M0 0h160v100H0z"/><path fill="#ffb3dc" opacity=".35" d="M30 0l-26 80h44zM80 0L58 80h44zM130 0l-18 80h44z"/><path fill="#150820" d="M60 78V56h5l3-12a6 6 0 1 1 8 0l3 12h22v4H82v18z"/><path fill="#0d0414" d="M0 82q8-12 16 0 8-14 18 0 8-10 16 0 10-14 18 0 8-12 18 0 8-12 16 0 10-14 18 0 8-12 18 0 10-10 22 0v18H0z"/></g>
+<g id="s6"><path fill="#e3b23c" d="M0 0h160v100H0z"/><path fill="#cf9a22" d="M100 0h60v100H76z"/><path fill="#2e4a7d" d="M38 100q2-30 32-32h20q30 2 32 32z"/><path fill="#a9694a" d="M70 56h20v16q-10 8-20 0z"/><ellipse cx="80" cy="42" rx="18" ry="22" fill="#c07e5b"/><path fill="#2b1a18" d="M60 46q-6-32 20-32t20 32q-4-18-14-20-16 6-26 20z"/></g>
+<g id="s7"><path fill="#b98a5e" d="M0 0h160v100H0z"/><path stroke="#a5774c" stroke-width="2" d="M0 26h160M0 54h160M0 82h160"/><circle cx="54" cy="50" r="30" fill="#f5f1ea"/><circle cx="54" cy="50" r="20" fill="#e3dccf"/><circle cx="54" cy="50" r="17" fill="#5f3620"/><path fill="none" stroke="#d9a877" stroke-width="3" d="M46 50q8-10 16 0t-8 8"/><path fill="#26303a" d="M104 18h40v64h-40z"/><path fill="#7fc0c9" d="M108 24h32v50h-32z"/></g>
+<g id="s8"><path fill="#9db7d6" d="M0 0h160v100H0z"/><path fill="#c9d9ec" d="M0 48l44-30 40 28 34-22 42 28v48H0z"/><path fill="#f5f8fc" d="M0 70q60-18 160-4v34H0z"/><path fill="#6b3a2a" d="M60 52h42v24H60z"/><path fill="#fff" d="M52 54l29-22 29 22-4 3-25-18-25 18z"/><path fill="#ffce6b" d="M68 58h10v10H68zM86 58h9v18h-9z"/></g>
+<g id="s9"><path fill="#6fb6dd" d="M0 0h160v100H0z"/><path fill="#fff" opacity=".7" d="M8 26h30q-2-8-12-7-6-7-12 1-7 0-6 6zM112 74h36q-3-9-14-8-8-6-14 2-8 0-8 6z"/><path fill="#d6392c" d="M62 34a22 24 0 0 1 44 0q0 14-16 26H78Q62 48 62 34z"/><path fill="#ffd35a" d="M76 12q8-4 16 0 6 20-2 48H78q-8-28-2-48z"/><path fill="#5b3a22" d="M78 66h12v9H78z"/><path fill="#26617f" d="M24 60a10 11 0 0 1 20 0q0 6-7 12h-6q-7-6-7-12z"/><path fill="#4a8f52" d="M0 92q60-12 160-2v10H0z"/></g>
+</defs></svg>
+
+<header class="band yel" style="padding-bottom:0">
+<div class="hero"><h1><span class="nm">Framestead</span>: build the library, borrow the editor</h1>
+<p>A plan for a self-hosted app where you store your photos and videos and edit them in the same place. Start with a fast library and simple edits, then grow towards CapCut and Canva-style tools.</p></div>
+<div class="scroll" tabindex="0" aria-label="Mock-up of the long-term video studio"><div class="app" style="border-radius:10px 10px 0 0">
+<div class="bar"><b class="nm">Framestead</b><span class="m">Library</span><span class="gh">Coast trip, rough cut</span><span class="sp"></span><span class="m">Saved</span><span class="gh">9:16</span><span class="btn">Export</span></div>
+<div class="studio"><div class="side" id="h-lib" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;align-content:start"></div>
+<div style="padding:14px;display:grid;place-items:center;background:#17181b"><div class="im" style="height:270px;aspect-ratio:16/10;max-width:100%"><svg class="t" viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice"><use href="#s1"/><text x="80" y="22" text-anchor="middle" font-size="9" font-weight="750" fill="#fff" font-family="Archivo,Arial">First morning out</text></svg></div></div>
+<div class="prop"><b>Title</b><p class="m" style="margin:2px 0 12px">First morning out</p><div><span>Size</span><span>54</span></div><p class="sl"><i style="width:54%"></i></p><div><span>Opacity</span><span>100</span></div><p class="sl"><i style="width:100%"></i></p><div><span>Fade in</span><span>0.4 s</span></div><p class="sl"><i style="width:22%"></i></p><span class="gh">Add keyframe</span></div></div>
+<div class="tl"><div class="m" style="display:flex;justify-content:space-between;padding-left:68px"><span>0:00</span><span>0:05</span><span>0:10</span><span>0:15</span><span>0:20</span></div><div id="h-tl"></div><i style="position:absolute;left:39%;top:8px;bottom:8px;width:2px;background:#ffc91f"></i></div>
+</div></div>
+</header>
+<nav aria-label="Sections"><div class="scroll"><a href="#findings">Findings</a><a href="#roadmap">Roadmap</a><a href="#designs">Designs</a><a href="#try">Try the edits</a><a href="#tools">Editing tools</a><a href="#compare">Comparison</a><a href="#stack">Tech stack</a><a href="#names">Names</a><a href="#risks">Risks</a><a href="#decide">Your picks</a></div></nav>
+
+<main>
+<section class="band" id="findings"><h2>The editors exist and the libraries exist. I found nobody joining them well</h2>
+<p class="lead">So the thing worth building yourself is the library and the link between the two. The advanced editors are years of work that other people have already given away.</p>
+<div class="cols">
+<div><span class="fig">6,830</span><h3>stars on a ready-made studio</h3><p>OpenReel Video is a multi-track editor that runs in the browser: captions, keyframes, colour grading, 4K export. It's MIT licensed, so you can build it in.</p></div>
+<div><span class="fig">8,000+</span><h3>lines for crop and rotate in Immich</h3><p>Most of that was plumbing: undo, thumbnails, sharing, and what happens to the original. Design how edits are stored before building any edit button.</p></div>
+<div><span class="fig">15</span><h3>votes for video trim in Immich</h3><p>That request has been open since January 2024. It's a quiet sign: build this because you want it, and test demand before planning around a big audience.</p></div>
+<div><span class="fig">99.6%</span><h3>of browser sessions can encode H.264</h3><p>Modern browsers can cut and export video on the viewer's own computer. Your server doesn't need to be powerful to offer a real editor.</p></div>
+</div></section>
+
+<section class="band soft" id="roadmap"><h2>Eight phases, with a useful app after the fourth</h2>
+<p class="lead">Bars show my rough guess at relative effort, not dates. Each phase ends with a test you can run yourself.</p>
+<div id="phases"></div></section>
+
+<section class="band" id="designs"><h2>Three ways it could look</h2>
+<p class="lead">All three show the same library. They differ in what the app puts first: the pictures, the editing, or the projects. Names and files are made up.</p>
+<div id="dirs"></div></section>
+
+<section class="band soft" id="try"><h2>Try the simple edits</h2>
+<p class="lead">These two small demos work. They show what phase 2 would feel like, and why originals stay safe: the app only saves a short list of changes.</p>
+<h3>Photo: adjust, filter, crop</h3>
+<div class="demo"><div><div class="view"><div id="ph"><svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Sample drawing of mountains at dusk"><use href="#s0"/></svg></div></div>
+<div class="row" id="fl"></div></div>
+<div><div id="sls"></div>
+<label for="crop">Crop</label><div class="row"><select id="crop"><option value="">Original</option><option value="1/1">Square 1:1</option><option value="9/16">Story 9:16</option><option value="4/5">Portrait 4:5</option></select><button id="rst" type="button">Reset</button></div>
+<p class="small">What gets saved. The photo file is never changed.</p><pre id="js"></pre></div></div>
+<h3 style="margin-top:44px">Video: trim and shrink to a size</h3>
+<div class="demo"><div><div class="strip" id="strip"></div>
+<label for="t0" style="margin-top:14px">Start <output id="o0"></output></label><input type="range" id="t0" min="0" max="83" value="12">
+<label for="t1">End <output id="o1"></output></label><input type="range" id="t1" min="1" max="84" value="47"></div>
+<div><label for="mb">Make it fit</label><div class="row"><select id="mb"><option value="0">Keep full quality</option><option value="10">Under 10 MB</option><option value="25" selected>Under 25 MB</option><option value="50">Under 50 MB</option><option value="100">Under 100 MB</option></select></div>
+<div class="res" id="r1"></div><p id="r2" style="margin-top:8px"></p><p class="small">Example clip: 1:24 long, 4K, 412 MB. Resolution follows a simple rule of thumb from the bitrate left over.</p></div></div>
+</section>
+
+<section class="band" id="tools"><h2>Which editing tools arrive when</h2>
+<p class="lead">Quick edits live on the photo or video itself. Studio tools open a project that can use many files.</p>
+<table class="stack"><thead><tr><th>Level</th><th>Photo</th><th>Video</th><th>Design</th></tr></thead><tbody>
+<tr><td>Quick edits, phase 2</td><td>Crop, straighten, rotate, flip. Exposure, contrast, colour, warmth. Filters. Copy edits to many photos. Revert any time</td><td>Trim, cut out a middle section, join clips, crop, rotate, mute, speed, save a frame as a photo</td><td>None yet</td></tr>
+<tr><td>Studios, phases 4 and 5</td><td>Layers, text, shapes, brushes, masks, spot healing, curves, RAW developing, presets</td><td>Many tracks, titles, transitions, music, audio fades, captions, keyframes, green screen, colour grading</td><td>Text and shapes on photos, saved sizes for social posts</td></tr>
+<tr><td>Long run, phases 6 and 7</td><td>Background removal and object clean-up, running on your own hardware</td><td>Automatic captions, templates, auto reframe from wide to vertical</td><td>Template gallery, brand colours and fonts, resize one design to every format, multi-page documents, editing together</td></tr>
+</tbody></table></section>
+
+<section class="band soft" id="compare"><h2>Immich and Ente store. OpenReel and HyCanvas edit</h2>
+<p class="lead">The bars show how deep the editing goes: empty for none, part for basic, full for a studio. Checked on 19 December 2026.</p>
+<table class="stack"><thead><tr><th>App</th><th>Best at</th><th>Uses your existing folders</th><th>Photo editing</th><th>Video editing</th><th>Built with, licence</th></tr></thead><tbody id="cmp"></tbody></table>
+<div class="cols" style="margin-top:36px"><div><h3>Don't compete with Immich on</h3><p>Face recognition, memories, maps and phone backup. It has 122,000 stars and a paid team. Let people run both on the same folder.</p></div><div><h3>Don't compete with Ente on</h3><p>End-to-end encryption. Its server can't see your files, which also means it can't make previews or convert video for you. You have to pick one.</p></div><div><h3>Win on</h3><p>Opening a 4K clip from your own folder, cutting it, shrinking it and sharing a link, without downloading, re-uploading or keeping extra copies.</p></div></div></section>
+
+<section class="band" id="stack"><h2>Go on the server, React in the browser</h2>
+<p class="lead">React beats Vue here because of the studio editors. OpenReel and OpenCut are both written for the web in TypeScript, and OpenReel's whole interface is React.</p>
+<div class="lay">
+<section><h3>In the browser</h3><div><span><b>React + TypeScript + Vite</b>The interface, installable as a phone app</span><span><b>Our own video studio</b>Multi-layer timeline, exported by ffmpeg on the server</span><span><b>WebGL preview</b>Instant photo adjustments</span><span><b>Mediabunny</b>Reads and writes video files in the browser</span></div></section>
+<section><h3>On the server</h3><div><span><b>Go, one program</b>API, file streaming, logins, share links</span><span><b>Job queue</b>Kept in the database, survives restarts</span><span><b>FFmpeg</b>Thumbnails, trims, compression, conversion</span><span><b>libvips + LibRaw</b>Fast photo resizing and RAW files</span></div></section>
+<section><h3>On your disk</h3><div><span><b>Your folders</b>Originals, read in place and never rewritten</span><span><b>SQLite</b>Index, tags, edit lists, projects, search</span><span><b>Cache folder</b>Thumbnails and previews, safe to delete</span></div></section>
+</div>
+<div class="two"><div><h3>Render each edit in one sensible place</h3>
+<ul style="margin-top:10px"><li><b>Quick edits:</b> preview in the browser, final file made by the server.</li><li><b>Studio projects:</b> preview and export with the same browser engine, so the export matches what you saw.</li><li><b>Later:</b> the server runs that same engine in a hidden browser, so you can close the tab during a long export.</li><li><b>Large files:</b> the server makes small stand-in copies for smooth editing, then exports from the originals.</li></ul></div>
+<div><h3>What browsers can encode</h3><div class="bars" id="bars"></div><p class="small">Share of 7.6 million sessions, March to October 2026. Export H.264 by default, offer AV1 where it works, and leave HEVC to the server.</p></div></div>
+<h3 style="margin:44px 0 6px">Other choices, and what I'd switch to</h3>
+<table class="stack"><thead><tr><th>Part</th><th>Pick</th><th>Why</th><th>Switch if</th></tr></thead><tbody>
+<tr><td>Database</td><td>SQLite with full-text search</td><td>Nothing extra to install or back up</td><td>Many people write at once: Postgres</td></tr>
+<tr><td>Interface kit</td><td>Tailwind, Radix, TanStack Virtual</td><td>Accessible controls and smooth scrolling through huge grids</td><td>No strong reason</td></tr>
+<tr><td>Playback</td><td>Original file first, HLS when the browser can't play it</td><td>No waiting and no wasted server work</td><td>No strong reason</td></tr>
+<tr><td>Design editor</td><td>Konva</td><td>Both work with React</td><td>HyCanvas, if you accept a second app with Postgres</td></tr>
+<tr><td>Local AI, optional</td><td>whisper.cpp for captions, in a separate add-on</td><td>Off unless you install it</td><td>No strong reason</td></tr>
+<tr><td>Install</td><td>Docker image and a Windows program</td><td>On Windows, graphics card encoding is simpler outside Docker</td><td>No strong reason</td></tr>
+</tbody></table>
+<h3 style="margin:44px 0 6px">Code worth borrowing</h3>
+<table class="stack"><thead><tr><th>Project</th><th>Take</th><th>Licence</th><th>Watch out for</th></tr></thead><tbody>
+<tr><td>Fireshare</td><td>GPU detection, HDR conversion, quality levels, trim screen</td><td>GPL-3.0</td><td>Python, so it must be rewritten in Go</td></tr>
+<tr><td>Avenvail 0.10.0</td><td>Share links, resumable uploads, upload rules</td><td>MIT up to this version</td><td>C# and Vue, so use it as a model</td></tr>
+<tr><td>RapidRAW</td><td>RAW developing and masks</td><td>AGPL-3.0</td><td>A desktop app in Rust</td></tr>
+<tr><td>OpenCut</td><td>Nothing yet. Watch its planned editor API</td><td>MIT</td><td>Being rewritten, and the old version is archived</td></tr>
+</tbody></table>
+<p style="margin-top:20px">License your own app <b>AGPL-3.0</b> and you can use code from every project above. This is my reading, not legal advice.</p></section>
+
+<section class="band yel" id="names"><h2>Names worth considering</h2>
+<p class="lead">Pick one to see it in the mock-ups. Web addresses were checked on 19 December 2026. Every .com was taken, and I haven't done a trademark search.</p>
+<div class="names" id="nms"></div></section>
+
+<section class="band" id="risks"><h2>What could go wrong</h2>
+<div class="cols" style="margin-top:22px">
+<div><h3>Immich adds video editing</h3><p>Its team has said it wants trimming and speed changes one day. Simple trims alone won't set you apart. Projects, compression and creator tools will.</p></div>
+<div><h3>The project gets too big</h3><p>A library, a photo editor, a video editor and a design tool are four products. Don't start a studio until you use phases 1 to 3 every week.</p></div>
+<div><h3>Someone loses a file</h3><p>Open folders read-only by default. Save edits as lists. Send deletions to a trash folder. Test restoring a backup before the first release.</p></div>
+<div><h3>The preview doesn't match the export</h3><p>Browsers and FFmpeg can draw colours and text differently. Compare test frames automatically, and never draw studio projects with a second engine.</p></div>
+<div><h3>Video formats carry rules</h3><p>Common FFmpeg builds are GPL, and HEVC has patent fees for some commercial uses. Run FFmpeg as a separate program and get advice before selling anything.</p></div>
+</div></section>
+
+<section class="band soft" id="decide"><h2>Pick these and I can start phase 0</h2>
+<p class="lead">My suggestions are already selected. Copy your answers and paste them into our chat.</p>
+<div class="two" id="picks"></div>
+<div class="row" style="align-items:center"><button class="go" id="cp" type="button">Copy my answers</button><span id="cpm" role="status"></span></div>
+<pre id="ans"></pre></section>
+
+<section class="band"><h2>Sources</h2><ul class="small" id="src" style="columns:2 260px;gap:40px"></ul>
+<p class="small" style="margin-top:18px">Star counts came from GitHub on 19 December 2026. “None found” means I saw no such feature in the project's own pages, not that I installed it and looked. I haven't run OpenReel inside another app, which is why phase 0 tests that first.</p></section>
+</main>
+<script>{
+const $=i=>document.getElementById(i),T=(i,x='')=>`<svg class="t" viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true" ${x}><use href="#s${i}"/></svg>`;
+const im=(i,st,e='',u='',c='')=>`<div class="im ${c}" style="${st}">${T(i)}${e&&`<em>${e}</em>`}${u&&`<u>${u}</u>`}</div>`;
+$('h-lib').innerHTML='<b style="grid-column:1/-1">From your library</b>'+[[1,'0:24'],[0,''],[9,'1:10'],[4,'0:42'],[3,'0:18'],[8,''],[7,''],[2,'0:31']].map(([i,e])=>im(i,'height:52px',e)).join('');
+const clip=(w,i,n)=>`<div class="clip" style="width:${w}%">${T(i)}<span>${n}</span></div>`,gap=w=>`<div class="gap" style="width:${w}%"></div>`;
+$('h-tl').innerHTML=[['Titles',gap(27)+'<div class="clip x" style="width:24%">First morning out</div>'+gap(22)+'<div class="clip x" style="width:14%">Day two</div>'],['Video',clip(27,0,'sunrise.mov')+clip(24,1,'boat.mp4')+clip(20,9,'balloons.mp4')+clip(26,4,'lake.mov')],['Music',`<div class="clip a" style="width:97%"><svg viewBox="0 0 400 34" preserveAspectRatio="none" style="width:100%;height:100%"><path stroke="#bfe8e2" stroke-width="1.5" d="${Array.from({length:130},(_,k)=>{const h=4+Math.abs(Math.sin(k*.7)*Math.cos(k*.21))*12;return`M${k*3+4} ${17-h}V${17+h}`}).join('')}"/></svg></div>`]].map(([n,h])=>`<div class="trk"><span class="m">${n}</span><div>${h}</div></div>`).join('');
+
+$('phases').innerHTML=[
+['Phase 0: Prove it',12,'Three small experiments before any real building.',['Open a file from the server inside OpenReel and save the project back','Scan a folder of 50,000 files and measure it','Export one timeline in the browser and compare it with the preview'],'You know whether OpenReel can be built in. If it can\'t, the video studio changes and nothing else does.'],
+['Phase 1: The library',45,'A fast home for files you already have.',['Reads your folders where they are','Smooth grid, hover previews, full-screen viewer and player','Search, tags, albums, favourites, trash','Uploads that resume, accounts, installable on a phone'],'50,000 files scroll smoothly, and no original file has changed.'],
+['Phase 2: Quick edits',35,'Fix a photo or trim a clip without leaving it.',['Photo crop, straighten, colour and filters','Video trim, cut, join, crop, mute and speed','Edit history, revert, save as a copy','Paste the same edits onto many photos'],'You can undo any edit a month later, and a lossless trim finishes in seconds.'],
+['Phase 3: Convert and share',32,'Make files smaller and send them.',['Fit under a size, convert format, graphics card encoding','Queue with progress, pause and cancel','Share links with passwords, expiry and Discord previews','Rules such as “over 500 MB, make a smaller copy”'],'A 4K clip goes from your folder to a working Discord link without leaving the app.'],
+'Version 1. You could stop here and have something most self-hosted libraries don\'t offer.',
+['Phase 4: Video studio',65,'A multi-layer timeline of our own, in place of OpenReel.',['Many tracks of video, photos, music and text','Drag in files from the library, without copying them','Small stand-in copies for smooth 4K editing','Transitions, colour, speed, and exports on the server'],'You can finish a one-minute vertical video with music and titles, start to end.'],
+['Phase 5: Photo studio',50,'More than one layer, called designs.',['Layers of photos, text and shapes','Crops, rounded, soft and fading edges','Sizes for social posts, saved as JPEG, PNG or WebP','Left for later: RAW developing, healing and HEIC'],'You can make a thumbnail from three photos and text, then reopen it and change the words.'],
+['Phase 6: Design studio',70,'The Canva-style editor.',['Templates, brand colours, fonts and logos','Resize one design to many formats','Comments and review links'],'One design becomes a post, a story and a video cover without starting again.'],
+['Phase 7: Reach',80,'Grow only where people ask.',['Phone app with automatic backup','Optional local AI for captions and background removal','Plugins, and editing together'],'Other people run it, and they choose what comes next.']
+].map(p=>typeof p=='string'?`<p class="mile" style="max-width:none">${p}</p>`:`<article class="ph"><div><h3>${p[0]}</h3><div class="sz"><i style="width:${p[1]}%"></i></div><small>Effort</small></div><div><b class="k">${p[2]}</b><ul>${p[3].map(x=>`<li>${x}</li>`).join('')}</ul></div><div><b class="k">Done when</b>${p[4]}</div></article>`).join('');
+
+const bar=(x,b)=>`<div class="bar"><b class="nm">Framestead</b>${x}<span class="sp"></span><span class="q">Search photos and videos</span><span class="btn">${b}</span></div>`;
+const A=`<div class="app lt">${bar('<span>Everything</span><span class="m">Albums</span><span class="m">Projects</span><span class="m">Shared</span>','Upload')}<div style="padding:12px 14px"><b>Saturday, 12 December</b><span class="m"> in Camera/2026</span><div style="display:flex;gap:4px;height:118px;margin:8px 0 14px">${im(0,'flex:1.6')}${im(1,'flex:1.5','0:24')}${im(6,'flex:1')}${im(9,'flex:1.6','1:10','Edited')}${im(7,'flex:1.1')}</div><b>Friday, 11 December</b><div style="display:flex;gap:4px;height:118px;margin-top:8px">${im(5,'flex:1.7','3:42')}${im(2,'flex:1.3','0:31')}${im(8,'flex:1.5')}${im(3,'flex:1.6','0:18')}</div></div></div>`;
+const B=`<div class="app">${bar('<span class="gh on">Library</span><span class="m">Projects</span><span class="m">Queue 2</span>','Export')}<div style="display:grid;grid-template-columns:130px 1fr 1.25fr;height:318px"><div class="side"><span class="s">All files</span><span>Videos</span><span>Photos</span><span>Favourites</span><b style="margin:10px 8px 2px">Folders</b><span>Camera</span><span>Clips</span><span>Drone</span></div><div style="padding:10px;display:grid;grid-template-columns:1fr 1fr;gap:6px;align-content:start;overflow:hidden">${[[0,''],[1,'0:24'],[9,'1:10'],[6,''],[4,'0:42'],[5,'3:42'],[8,''],[3,'0:18']].map(([i,e])=>im(i,'height:70px',e,'',i==9?'on':'')).join('')}</div><div style="padding:12px;background:#1b1c1f;display:flex;flex-direction:column;gap:10px">${im(9,'flex:1')}<div class="im" style="height:34px;display:flex;flex:none">${T(9).repeat(6)}<span style="position:absolute;inset:0 26% 0 14%;border:3px solid #ffc91f"></span></div><div style="display:flex;gap:6px"><span class="gh on">Trim</span><span class="gh">Crop</span><span class="gh">Speed</span><span class="gh">Shrink</span><span class="gh">Open in studio</span></div></div></div></div>`;
+const card=(i,j,k,n,m)=>`<div><div style="display:grid;grid-template-columns:2fr 1fr;grid-template-rows:1fr 1fr;gap:3px;height:104px">${im(i,'grid-row:span 2')}${im(j,'')}${im(k,'')}</div><b style="display:block;margin-top:6px">${n}</b><span class="m">${m}</span></div>`;
+const C=`<div class="app lt">${bar('<span>Home</span><span class="m">Library</span><span class="m">Templates</span>','New project')}<div style="padding:14px"><div style="display:flex;gap:8px;margin-bottom:14px">${['Vertical video 9:16','Wide video 16:9','Thumbnail','Photo edit','Compress files'].map(x=>`<span class="gh" style="flex:1;text-align:center;padding:14px 6px;white-space:normal">${x}</span>`).join('')}</div><b>Keep working</b><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:8px 0 14px">${card(1,0,9,'Coast trip','Video, 1:12')}${card(5,2,6,'Gig night teaser','Video, 0:28')}${card(7,8,3,'Winter blog photos','14 photos')}</div><b>New in your library</b><div style="display:flex;gap:4px;height:52px;margin-top:8px">${[4,3,2,8,0,9,6].map(i=>im(i,'flex:1')).join('')}</div></div></div>`;
+$('dirs').innerHTML=[
+['Light table','The pictures come first. Edge-to-edge grid, very little on screen, tools appear when you open something.','Browsing big libraries. Feels familiar to anyone coming from Immich or Google Photos.','Editing is hidden until you look for it, so it may seem like one more gallery.',A],
+['Workbench','Library on the left, editor on the right, always both. Click a clip and start trimming.','Storing and editing in one place, which is the whole idea. The panels become the studio in later phases.','Busier, and on a phone the two halves must become two screens.',B,1],
+['Project desk','Opens on what you were making. The library is the place you pull files from.','Creators who post often. Best lead-in to templates and the design studio.','Needs phases 4 to 6 before it makes sense, so it would feel empty at first.',C]
+].map(d=>`<div class="des"><div>${d[5]?'<span class="tag">My pick</span>':''}<h3 style="font-size:26px">${d[0]}</h3><p style="margin-top:8px">${d[1]}</p><dl><dt>Good for</dt><dd>${d[2]}</dd><dt>Weak spot</dt><dd>${d[3]}</dd></dl></div><div class="scroll" tabindex="0" aria-label="${d[0]} mock-up" style="padding:2px 2px 24px">${d[4]}</div></div>`).join('')+'<p>You don\'t have to choose only one. I\'d start with Workbench, use the Light table grid when the editor is closed, and add the Project desk as the home screen once projects exist.</p>';
+
+const S=[['Brightness',100],['Contrast',100],['Colour',100],['Warmth',0]];
+$('sls').innerHTML=S.map(([n,v],i)=>`<label for="f${i}">${n} <output id="v${i}"></output></label><input type="range" id="f${i}" min="${v?40:0}" max="${v?180:100}" value="${[108,112,118,10][i]}">`).join('');
+const F={None:[100,100,100,0],Vivid:[104,118,150,0],Golden:[106,104,112,45],Faded:[114,78,72,14],Mono:[104,122,40,0]};
+$('fl').innerHTML=Object.keys(F).map(k=>`<button type="button" data-f="${k}">${k}</button>`).join('');
+const photo=()=>{const v=S.map((_,i)=>+$('f'+i).value),c=$('crop').value;v.forEach((x,i)=>$('v'+i).textContent=i<3?x-100:x);
+const p=$('ph');p.style.filter=`brightness(${v[0]}%) contrast(${v[1]}%) saturate(${v[2]==40?0:v[2]}%) sepia(${v[3]*.7}%)`;
+if(c){const[a,b]=c.split('/').map(Number),r=a/b/1.6;p.style.width=Math.min(100,r*100)+'%';p.style.height=Math.min(100,100/r)+'%'}else p.style.width=p.style.height='100%';
+const e=[];if(c)e.push(`crop ${c.replace('/',':')}`);S.forEach(([n,d],i)=>v[i]!=d&&e.push(`${n.toLowerCase()} ${v[i]-d>0?'+':''}${v[i]-d}`));
+$('js').textContent='dusk.jpg\n'+(e.length?e.map((x,i)=>`${i+1}. ${x}`).join('\n'):'No edits')};
+S.forEach((_,i)=>$('f'+i).addEventListener('input',photo));$('crop').addEventListener('change',photo);
+const setF=a=>{a.forEach((x,i)=>$('f'+i).value=x);photo()};
+$('fl').addEventListener('click',e=>e.target.dataset.f&&setF(F[e.target.dataset.f]));
+$('rst').addEventListener('click',()=>{$('crop').value='';setF(F.None)});photo();
+
+$('strip').innerHTML=[0,0,1,1,9,9,4,4].map(i=>T(i)).join('')+'<i id="c0"></i><i id="c1"></i><b id="cb"></b>';
+const ts=s=>`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+const trim=e=>{let a=+$('t0').value,b=+$('t1').value;if(b<=a){if(e?.target.id=='t0')a=b-1;else b=a+1;$('t0').value=a;$('t1').value=b}
+const n=b-a,full=412*n/84,w=+$('mb').value;$('o0').textContent=ts(a);$('o1').textContent=ts(b);
+$('c0').style.width=$('cb').style.left=a/84*100+'%';$('c1').style.width=$('cb').style.right=(84-b)/84*100+'%';
+const mb=x=>x<10?x.toFixed(1):Math.round(x);
+if(!w||full<=w){$('r1').textContent=`${ts(n)} long, about ${mb(full)} MB`;$('r2').textContent=w?'It already fits after trimming, so nothing gets re-encoded.':'Copied without re-encoding, so quality stays the same. The cut lands on the nearest key frame.'}
+else{const r=w*.96*8/n-.13,q=r>=14?'4K':r>=3.5?'1080p':r>=1.6?'720p':'480p';$('r1').textContent=`${ts(n)} long, under ${w} MB`;$('r2').textContent=`Re-encoded at ${q} and about ${r.toFixed(1)} Mbps. Trimming alone would leave ${mb(full)} MB.`}};
+['t0','t1','mb'].forEach(i=>$(i).addEventListener('input',trim));trim();
+
+const P=(n,t)=>`<span class="pip" style="--w:${n}%"></span>${t}`;
+$('cmp').innerHTML=[
+['Immich','Backing up and finding family photos','Yes, as external libraries',P(35,'Crop, rotate, mirror, with undo'),P(0,'None yet'),'TypeScript, AGPL-3.0'],
+['Ente','Encrypted photo backup','No, it uploads encrypted copies',P(0,'Not checked').replace('0%','0%;border-style:dashed'),P(25,'Trim, crop, rotate, on phones'),'Dart and Go, AGPL-3.0'],
+['PhotoPrism','Sorting large photo archives','Yes',P(10,'Rotate'),P(0,'None found'),'Go, AGPL-based'],
+['Nextcloud Memories','Photos inside Nextcloud','Yes, Nextcloud folders',P(35,'Built-in basic editor'),P(0,'None found'),'PHP and Vue, AGPL-3.0'],
+['Fireshare','Sharing game clips','Yes',P(0,'None found'),P(15,'Trim'),'Python and React, GPL-3.0'],
+['Avenvail','Sharing files and automation','No, it imports a copy',P(10,'Automatic steps only'),P(0,'None yet'),'C# and Vue, AGPL-3.0'],
+['HyCanvas','Canva-style design','No library of folders found',P(70,'Crop, filters, masks'),P(75,'Multi-track'),'Go and TypeScript, AGPL-3.0'],
+['OpenReel','CapCut-style video','No, files stay in the browser',P(70,'Image editor'),P(100,'Multi-track studio'),'React, MIT'],
+['<span class="nm">Framestead</span>','Storing and editing together','Yes',P(100,'Basic first, studio in phase 5'),P(100,'Basic first, studio in phase 4'),'Go and React, AGPL-3.0',1]
+].map(r=>`<tr${r[6]?' class="us"':''}>${r.slice(0,6).map(c=>`<td>${c}</td>`).join('')}</tr>`).join('');
+$('bars').innerHTML=[['VP9',99.99],['H.264',99.63],['AV1',87.4],['HEVC',77.1]].map(([n,v])=>`<div${v<80?' class="lo"':''}><span>${n}</span><i style="width:${v}%"></i><b>${v}%</b></div>`).join('');
+
+const N=[['Framestead','A frame plus a homestead: your pictures, on your own land. Works for photos and video.','.app, .studio and .dev look free. No GitHub projects by that name.',1],
+['Cutfloor','From the cutting-room floor, where film editors worked. Short and a little rough.','.app and .studio look free. No GitHub projects by that name.'],
+['Mediastead','Same idea as Framestead, but says plainly what it stores.','.app, .studio and .dev look free. GitHub not checked.'],
+['Filmstead','Warmer than Mediastead, though it sounds like video only.','.app and .studio look free. One small GitHub project.'],
+['Splicebox','Splicing is joining film. A box is where you keep it.','.app and .studio look free. A genetics group uses it on GitHub.'],
+['Cutkeep','The two jobs in two words: cut it, keep it.','.studio and .dev look free. The .app is taken.']];
+$('nms').innerHTML=N.map(([n,w,a,p])=>`<label class="nmrow" style="cursor:pointer"><strong><input type="radio" name="nm" id="nm-${n}" value="${n}" ${p?'checked':''} style="width:20px;height:20px;accent-color:#1a1712;margin:0 10px 0 0">${n}</strong><p style="font-weight:450">${w}</p><small>${a}</small></label>`).join('')+'<div class="nmrow" style="grid-column:1/-1"><h3>Skip these two</h3><p style="margin-top:6px">Workprint and Backlot fit best, since both come straight from film-making. But all three addresses are taken for each, Workprint Studios has a US trademark filing, and an open-source video studio is already called Backlot.</p></div>';
+
+const Q=[['look','Design direction',['Workbench, with the Light table grid','Light table','Project desk']],
+['who','Who is it for at first?',['Just me, public later if it works','Public open-source project from day one']],
+['phone','Phone backup in version 1?',['No, upload from the phone browser','Yes, build a phone app early']],
+['run','Where will it run?',['Windows PC','Linux server or NAS','Both']],
+['gpu','Graphics card for encoding',['Not sure yet','NVIDIA','Intel','AMD']]];
+$('picks').innerHTML=Q.map(([k,t,o])=>`<fieldset><legend>${t}</legend>${o.map((x,i)=>`<label class="op"><input type="radio" name="${k}" id="${k}-${i}" value="${x}" ${i?'':'checked'}><span>${x}</span></label>`).join('')}</fieldset>`).join('');
+const val=n=>document.querySelector(`input[name=${n}]:checked`).value;
+const ans=()=>{const n=val('nm');document.querySelectorAll('.nm').forEach(e=>e.textContent=n);$('ans').textContent=[`Name: ${n}`,...Q.map(q=>`${q[1].replace('?','')}: ${val(q[0])}`)].join('\n')};
+document.addEventListener('change',e=>e.target.type=='radio'&&ans());ans();
+$('cp').addEventListener('click',async()=>{try{await navigator.clipboard.writeText('Start phase 0 with these picks:\n'+$('ans').textContent);$('cpm').textContent='Copied'}catch{$('cpm').textContent='Copying was blocked. Select the text below instead.'}});
+
+$('src').innerHTML=[['Immich roadmap','https://immich.app/roadmap'],['Building the Immich editor','https://immich.app/blog/immich-editor'],['Immich 4.0.0 release','https://github.com/immich-app/immich/releases/tag/v4.0.0'],['Immich video trim request','https://github.com/immich-app/immich/discussions/6252'],['Immich external libraries','https://docs.immich.app/features/libraries'],['Ente video editor','https://ente.com/help/photos/features/utilities/video-editor'],['Ente source code','https://github.com/ente/ente'],['PhotoPrism FAQ','https://docs.photoprism.app/getting-started/faq/'],['Nextcloud Memories','https://github.com/pulsejet/memories'],['Fireshare','https://github.com/fireshare-app/fireshare'],['Avenvail','https://github.com/avenvail/avenvail'],['OpenReel Video','https://github.com/Augani/openreel-video'],['HyCanvas','https://github.com/hyscaler/HyCanvas'],['OpenCut','https://github.com/OpenCut-app/OpenCut'],['RapidRAW','https://github.com/CyberTimon/RapidRAW'],['Mediabunny','https://mediabunny.dev/guide/introduction'],['Browser codec support data','https://webcodecsfundamentals.org/datasets/codec-analysis-2026/'],['Workprint Studios trademark filing','https://trademarks.justia.com/972/88/workprint-97288977.html'],['Backlot video studio','https://github.com/Arfolomew/backlot']].map(([t,u])=>`<li><a href="${u}">${t}</a></li>`).join('');
+}</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body></html>

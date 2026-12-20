@@ -1,0 +1,181 @@
+import { useSyncExternalStore } from "react";
+import { api, SIGNED_OUT } from "./api.ts";
+
+// Pieces stay under the 100 MB a Cloudflare tunnel lets through, and small
+// enough that a dropped phone connection costs little.
+const PIECE = 16 * 1024 * 1024;
+const AT_ONCE = 3;
+const TRIES = 8;
+
+export const ACCEPT = "image/jpeg,image/png,image/gif,image/webp,video/mp4,video/quicktime,video/webm,video/x-matroska,.m4v,.mkv";
+export const SOUNDS = ".mp3,.m4a,.aac,.wav,.flac,.ogg,.opus"; // only the studio shows these
+const known = /\.(jpe?g|png|gif|webp|mp4|mov|m4v|mkv|webm|mp3|m4a|aac|wav|flac|ogg|opus)$/i;
+
+interface Job { file: File; album: string; sent: number; state: "waiting" | "sending" | "done" | "failed"; error: string; stop: AbortController }
+export interface Progress { total: number; done: number; duplicates: number; failed: { name: string; error: string }[]; again: boolean; bytes: number; sent: number; active: boolean; waiting: boolean }
+
+let jobs: Job[] = [];
+let duplicates = 0;
+let offline = false; // waiting to try again
+let view: Progress | null = null;
+const watchers = new Set<() => void>();
+let frame = 0;
+
+function changed() {
+  cancelAnimationFrame(frame);
+  frame = requestAnimationFrame(publish);
+  if (document.hidden) publish(); // no frames are drawn there
+}
+function publish() {
+  if (!jobs.length) view = null;
+  else {
+    const failed = jobs.filter((j) => j.state === "failed");
+    const live = jobs.filter((j) => j.state !== "failed");
+    view = {
+      total: jobs.length, done: jobs.filter((j) => j.state === "done").length, duplicates,
+      failed: failed.map((j) => ({ name: j.file.name, error: j.error })),
+      again: failed.some((j) => known.test(j.file.name)),
+      bytes: live.reduce((n, j) => n + j.file.size, 0), sent: live.reduce((n, j) => n + j.sent, 0),
+      active: jobs.some((j) => j.state === "waiting" || j.state === "sending"), waiting: offline,
+    };
+  }
+  for (const w of watchers) w();
+}
+export const useUploads = () => useSyncExternalStore((w) => { watchers.add(w); return () => watchers.delete(w); }, () => view);
+
+let finished: () => void = () => {};
+/** What to do when files have arrived. */
+export const onArrival = (f: () => void) => { finished = f; };
+
+export function add(list: File[], album: string) {
+  if (!jobs.some((j) => j.state === "waiting" || j.state === "sending")) { jobs = []; duplicates = 0; }
+  for (const file of list) {
+    const ok = known.test(file.name);
+    jobs.push({ file, album, sent: 0, state: ok ? "waiting" : "failed", error: ok ? "" : "Storedit cannot show this kind of file.", stop: new AbortController() });
+  }
+  changed();
+  next();
+}
+export function retry() {
+  for (const j of jobs) if (j.state === "failed" && known.test(j.file.name)) { j.state = "waiting"; j.error = ""; j.stop = new AbortController(); }
+  changed();
+  next();
+}
+export function cancel() {
+  for (const j of jobs) j.stop.abort();
+  jobs = [];
+  changed();
+}
+export const clear = cancel;
+
+function next() {
+  let sending = jobs.filter((j) => j.state === "sending").length;
+  for (const j of jobs) {
+    if (sending >= AT_ONCE) break;
+    if (j.state === "waiting") { sending++; j.state = "sending"; void work(j); }
+  }
+  void stayAwake(sending > 0);
+}
+
+async function work(j: Job) {
+  let arrived = false;
+  try {
+    const { file, duplicate } = await send(j);
+    j.state = "done";
+    j.sent = j.file.size;
+    if (duplicate) duplicates++;
+    if (j.album) await api.put("albums", j.album, [file]);
+    arrived = true;
+  } catch (e) {
+    if (j.stop.signal.aborted) return;
+    if (j.state !== "done") j.state = "failed";
+    j.error = (e as Error).message;
+  }
+  changed();
+  next();
+  if (arrived) finished();
+}
+
+const sleep = (ms: number, s: AbortSignal) => new Promise<void>((ok) => { const t = setTimeout(ok, ms); s.addEventListener("abort", () => { clearTimeout(t); ok(); }, { once: true }); });
+
+class Refused extends Error {}
+
+/** Send one file, carrying on from wherever the server got to. */
+async function send(j: Job): Promise<{ file: number; duplicate: boolean }> {
+  const s = j.stop.signal;
+  for (let failures = 0; ;) {
+    try {
+      const r = await fetch("/api/uploads", { method: "POST", signal: s, body: JSON.stringify({ name: j.file.name, size: j.file.size, modified: j.file.lastModified }) });
+      if (!r.ok) throw await refusal(r.status, await r.text());
+      let { id, offset } = (await r.json()) as { id: string; offset: number };
+      offline = false;
+      for (;;) {
+        j.sent = offset;
+        changed();
+        const a = await piece(j, id, offset);
+        if (a.done) return a as { file: number; duplicate: boolean };
+        if (a.offset > offset) failures = 0;
+        offset = a.offset;
+      }
+    } catch (e) {
+      if (s.aborted || e instanceof Refused) throw e;
+      if (++failures > TRIES) throw new Error("The connection kept breaking. Try again when it is steadier.");
+      offline = true;
+      changed();
+      await sleep(Math.min(30_000, 500 * 2 ** failures), s);
+    }
+  }
+}
+
+async function refusal(status: number, text: string) {
+  if (status === 401) dispatchEvent(new Event(SIGNED_OUT));
+  if (status === 413) return new Refused("A proxy in front of Storedit does not allow uploads this large.");
+  // 423: the server is still waiting on the piece that broke off.
+  return status >= 500 && status !== 507 || status === 423 || status === 400 || status === 404 ? new Error(text) : new Refused(text.trim() || `The server answered ${status}.`);
+}
+
+/** fetch cannot say how much has been sent, so this is an XMLHttpRequest. */
+function piece(j: Job, id: string, offset: number) {
+  return new Promise<{ offset: number; done?: boolean; file?: number; duplicate?: boolean }>((ok, no) => {
+    const x = new XMLHttpRequest();
+    x.open("PATCH", `/api/uploads/${id}?at=${offset}`);
+    x.upload.onprogress = (e) => { j.sent = Math.min(j.file.size, offset + e.loaded); offline = false; changed(); };
+    x.onload = () => {
+      if (x.status === 200 || x.status === 409) ok(JSON.parse(x.responseText));
+      else void refusal(x.status, x.responseText).then(no);
+    };
+    x.onerror = x.onabort = () => no(new Error("The connection broke."));
+    j.stop.signal.addEventListener("abort", () => x.abort(), { once: true });
+    x.send(j.file.slice(offset, offset + PIECE));
+  });
+}
+
+// A phone that goes to sleep stops sending.
+let lock: WakeLockSentinel | null = null;
+async function stayAwake(on: boolean) {
+  if (on && !lock) lock = (await navigator.wakeLock?.request("screen").catch(() => null)) ?? null;
+  else if (!on && lock) { const l = lock; lock = null; await l.release().catch(() => {}); }
+}
+document.addEventListener("visibilitychange", () => { // the browser drops it when the page is hidden
+  if (!document.hidden && jobs.some((j) => j.state === "sending")) { lock = null; void stayAwake(true); }
+});
+addEventListener("beforeunload", (e) => { if (jobs.some((j) => j.state === "waiting" || j.state === "sending")) e.preventDefault(); });
+
+/** Every file in what was dropped, going into folders. */
+export async function dropped(d: DataTransfer): Promise<File[]> {
+  const entries = [...d.items].map((i) => i.webkitGetAsEntry?.()).filter((e) => !!e);
+  if (!entries.some((e) => e.isDirectory)) return [...d.files];
+  const out: File[] = [];
+  const walk = async (e: FileSystemEntry): Promise<void> => {
+    if (e.name.startsWith(".")) return;
+    if (e.isFile) { out.push(await new Promise<File>((ok, no) => (e as FileSystemFileEntry).file(ok, no))); return; }
+    const r = (e as FileSystemDirectoryEntry).createReader();
+    for (;;) { // a hundred at a time
+      const some = await new Promise<FileSystemEntry[]>((ok, no) => r.readEntries(ok, no));
+      if (!some.length) return;
+      for (const x of some) await walk(x);
+    }
+  };
+  for (const e of entries) await walk(e);
+  return out.filter((f) => known.test(f.name)); // folders are full of other things
+}

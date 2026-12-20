@@ -1,0 +1,42 @@
+/* The design studio: what can be added on the left, the design in the middle, its layers and what can be changed on the right.
+   It borrows the video studio's parts from studio.css; all of it stays inside .studio.design. */
+.studio.design { grid: "top top top" 54px "add screen details" minmax(0, 1fr) / 316px minmax(0, 1fr) 316px; }
+.studio.design .screen { background: #111112; }
+.studio.design .paper { background: none; }
+.studio.design .paper[data-clear] { background: repeating-conic-gradient(#2a2a2d 0 25%, #1f1f21 0 50%) 0 0 / 20px 20px; }
+.studio.design .paper .hint { position: absolute; inset: auto 12px 12px; }
+.studio.design .box.quiet { outline: 1.5px dashed var(--accent); pointer-events: none; }
+.studio.design .box b.crop::after { inset: 9px 5px; border-radius: 3px; }
+.studio.design .box b[data-grip="w"] { left: 0; top: 50%; cursor: ew-resize; }
+.studio.design .box b[data-grip="e"] { left: 100%; top: 50%; cursor: ew-resize; }
+.studio.design .box b[data-grip="n"] { left: 50%; top: 0; cursor: ns-resize; }
+.studio.design .box b[data-grip="s"] { left: 50%; top: 100%; cursor: ns-resize; }
+.studio.design .box b[data-grip="n"]::after, .studio.design .box b[data-grip="s"]::after { inset: 5px 9px; }
+.studio.design .box b[data-grip="turn"] { top: -22px; }
+.studio.design .box b[data-grip="turn"]::before { content: ""; position: absolute; left: 50%; top: 50%; height: 22px; border-left: 1.5px solid var(--accent); }
+.studio.design .middle { pointer-events: none; }
+.studio.design .middle:not(.down) { top: auto; }
+.studio.design .middle.down { left: auto; }
+
+.studio.design .stack { flex: none; display: grid; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.studio.design .layers { position: relative; margin: 0; padding: 0; list-style: none; }
+.studio.design .layers li { position: absolute; left: 0; right: 0; height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 2px 0 4px; border-radius: 9px; cursor: grab; touch-action: none; transition: top 0.12s; user-select: none; }
+.studio.design .layers li:hover { background: var(--raise); }
+.studio.design .layers li[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.studio.design .layers li[data-moving] { z-index: 1; transition: none; background: var(--raise); box-shadow: var(--lift); cursor: grabbing; }
+.studio.design .layers li[data-hidden] .look, .studio.design .layers li[data-hidden] .name { opacity: 0.4; }
+.studio.design .layers .look { flex: none; display: grid; place-items: center; width: 34px; height: 30px; border-radius: 6px; background: var(--well); overflow: hidden; color: var(--dim); }
+.studio.design .layers .look img { width: 100%; height: 100%; object-fit: cover; }
+.studio.design .layers .look svg { width: 16px; }
+.studio.design .layers .look i { width: 20px; height: 16px; border: 2px solid transparent; }
+.studio.design .layers .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.studio.design .layers .btn { opacity: 0.6; }
+.studio.design .acts { justify-content: flex-start; }
+.studio.design .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.studio.design .pair .field { display: grid; gap: 6px; font-size: 14px; }
+.studio.design .pair .input { height: 36px; }
+
+.studio.design .text.shape { gap: 6px; align-content: center; }
+.studio.design .text.shape i { width: 46%; max-height: 36px; }
+.studio.design .text.shape small { color: var(--dim); font-size: 12.5px; }
+@media (max-width: 1180px) { .studio.design { grid-template-columns: 250px minmax(0, 1fr) 270px; } }

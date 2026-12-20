@@ -1,0 +1,34 @@
+import "@fontsource-variable/hanken-grotesk";
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { createRoot } from "react-dom/client";
+import { api, SIGNED_OUT, type Session } from "./api.ts";
+import { App } from "./App.tsx";
+import { Note, setTheme, theme } from "./ui.tsx";
+import "./style.css";
+
+const Studio = lazy(() => import("./studio/Studio.tsx"));
+const Design = lazy(() => import("./design/Design.tsx"));
+const SignIn = lazy(() => import("./SignIn.tsx"));
+setTheme(theme());
+
+const watchHash = (f: () => void) => { addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); };
+
+function Root() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const ask = () => void api.session().then(setSession, (e) => setError(e.message));
+    ask();
+    const out = () => setSession((s) => (s?.user ? { user: null } : s));
+    addEventListener(SIGNED_OUT, out);
+    return () => removeEventListener(SIGNED_OUT, out);
+  }, []);
+  const hash = useSyncExternalStore(watchHash, () => location.hash);
+  if (session?.user && hash.startsWith("#/studio/")) return <Suspense><Studio place={hash.slice(9)} /></Suspense>;
+  if (session?.user && hash.startsWith("#/design/")) return <Suspense><Design place={hash.slice(9)} /></Suspense>;
+  if (session?.user) return <App key={session.user.id} user={session.user} />;
+  if (session) return <Suspense><SignIn setup={!!session.setup} onDone={(u) => setSession({ user: u })} /></Suspense>;
+  return error ? <Note title="Storedit did not load">{error}</Note> : null;
+}
+
+createRoot(document.getElementById("root")!).render(<Root />);

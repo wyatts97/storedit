@@ -1,0 +1,169 @@
+import type { Recipe } from "./edit/recipe.ts";
+import type { Project as Timeline } from "./studio/project.ts";
+import type { Medium } from "./studio/state.ts";
+
+export interface Library {
+  id: number[];
+  /** Taken, unix seconds. Newest first. */
+  t: number[];
+  /** Width / height x 1000. */
+  r: number[];
+  /** 1 photo, 2 video. */
+  k: number[];
+  /** Tenths of a second. */
+  d: number[];
+  /** Position in dirs. */
+  f: number[];
+  v: number[];
+  dirs: string[];
+}
+
+export interface Group { id: number; name: string; count: number }
+export interface Version { id: number; by: string; made: number; recipe: Recipe }
+export interface Choice { file: number; edit: number }
+/** What a copy should be. Level goes from 1, high, to 3, small. Side is the short side of a video and the long side of a photo. Fit is in bytes. */
+export interface Want { format: string; level?: number; side?: number; fit?: number }
+export interface Conversion { video?: Want; photo?: Want; album?: string }
+export interface Rule { id: number; kind: 1 | 2; over: number; make: Conversion }
+/** A share link. Waiting lists the videos that are still being made ready. */
+export interface Share { id: number; url: string; name: string; title: string; album: number; locked: boolean; ends: number; originals: boolean; by: string; made: number; views: number; count: number; first: number; waiting: number[] }
+export interface Terms { name?: string; password?: string; ends?: number; originals?: boolean }
+/** Something the server is making. Progress goes from 0 to 1 and is -1 while waiting. */
+export interface Job { id: number; kind: "edit" | "copy" | "join" | "convert" | "share" | "standin" | "studio"; file: number; edit: number; name: string; error?: string; progress: number }
+/** Waiting counts every job that has not failed. Only the first few are listed. Made goes up with each one that ends. */
+export interface Queue { jobs: Job[]; waiting: number; paused: boolean; made: number }
+export interface Related { id: number; name: string; size: number }
+export interface Item {
+  id: number; dir: string; name: string; size: number; kind: 1 | 2;
+  w: number; h: number; durationMs: number; taken: number; type: string;
+  favourite: boolean; uploaded: boolean; albums: Group[]; tags: Group[];
+  /** The edit that is shown, 0 for none. The sizes above are what it looks like with it. */
+  edit: number; recipe: Recipe; editable: boolean;
+  /** Every edit ever saved, newest first. */
+  history: Version[];
+  original: { w: number; h: number; durationMs: number };
+  /** What this was made from, and what was made from this. */
+  source: Related | null; copies: Related[];
+}
+export interface Project { id: string; name: string; updated: number; kind: "video" | "design" }
+export interface Status { files: number; added: number; removed: number; unreadable: number; ms: number; convert: boolean; encoder: string; scanning: boolean; found: number }
+export interface User { id: number; name: string; admin: boolean }
+export interface Session { user: User | null; setup?: boolean }
+
+/** Fired when the server no longer knows this visitor. */
+export const SIGNED_OUT = "storedit-signed-out";
+
+async function call(method: string, url: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
+  let r: Response;
+  try {
+    r = await fetch(url, { method, signal, ...(body === undefined ? {} : typeof body === "string" || body instanceof Blob ? { body } : { body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }) });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw new Error("The server cannot be reached.");
+  }
+  if (r.ok) return r;
+  if (r.status === 401) dispatchEvent(new Event(SIGNED_OUT));
+  throw new Error((await r.text()).trim() || `The server answered ${r.status}.`);
+}
+const get = async <T>(url: string, signal?: AbortSignal): Promise<T> => (await call("GET", url, undefined, signal)).json();
+const post = async <T>(url: string, body: unknown = {}): Promise<T> => (await call("POST", url, body)).json();
+const run = async (method: string, url: string, body?: unknown): Promise<void> => { await call(method, url, body); };
+
+/** Albums and tags work the same way. */
+export type Kind = "albums" | "tags";
+
+export const api = {
+  session: () => get<Session>("/api/session"),
+  signIn: (name: string, password: string) => post<Session>("/api/session", { name, password }),
+  setup: (code: string, name: string, password: string) => post<Session>("/api/setup", { code, name, password }),
+  signOut: () => run("DELETE", "/api/session"),
+  password: (old: string, next: string) => run("PUT", "/api/password", { old, new: next }),
+  people: () => get<User[]>("/api/people"),
+  addPerson: (name: string, password: string, admin: boolean) => post<User>("/api/people", { name, password, admin }),
+  removePerson: (id: number) => run("DELETE", `/api/people/${id}`),
+  resetPerson: (id: number, password: string) => run("PUT", `/api/people/${id}/password`, { password }),
+
+  library: async () => {
+    // index.html asks for this early. An answer from before signing in is thrown away.
+    const early = await fetch("/api/library").catch(() => null);
+    return early?.ok ? (early.json() as Promise<Library>) : get<Library>("/api/library");
+  },
+  trashed: () => get<Library>("/api/trash"),
+  status: () => get<Status>("/api/status"),
+  scan: () => post<Status>("/api/scan"),
+  projects: () => get<Project[]>("/api/projects"),
+  project: <T = Timeline>(id: string) => get<{ name: string; rev: number; kind: Project["kind"]; body: T }>(`/api/projects/${id}?with=name`),
+  saveProject: async (id: string, name: string, rev: number, body: string, kind: Project["kind"] = "video"): Promise<{ rev: number }> => (await call("PUT", `/api/projects/${id}?name=${encodeURIComponent(name)}&rev=${rev}&kind=${kind}`, body)).json(),
+  /** Keeps a finished design in the library, in the folder Designs. */
+  savePicture: async (name: string, picture: Blob): Promise<{ name: string; file: number }> => (await call("POST", `/api/studio/picture?name=${encodeURIComponent(name)}`, picture)).json(),
+  removeProject: (id: string) => run("DELETE", `/api/projects/${id}`),
+  sounds: () => get<Medium[]>("/api/studio/sounds"),
+  studioMedia: (ids: number[]) => get<Medium[]>(`/api/studio/media?ids=${ids.join()}`),
+  makeVideo: (v: { name: string; project: Timeline; words: Record<string, string>; side: number; codec: string }) => post<{ job: number }>("/api/studio/export", v),
+  item: (id: number, s?: AbortSignal) => get<Item>(`/api/items/${id}`, s),
+  search: (q: string, s?: AbortSignal) => get<number[]>(`/api/search?q=${encodeURIComponent(q)}`, s),
+
+  edit: (id: number, r: Recipe) => post<{ edit: number; job?: number }>(`/api/items/${id}/edits`, r),
+  copy: (id: number, r: Recipe) => post<{ file?: number; job?: number }>(`/api/items/${id}/copy`, r),
+  frame: (id: number, at: number) => post<{ file: number }>(`/api/items/${id}/frame`, { at }),
+  keyframe: (id: number, at: number) => get<{ at: number }>(`/api/items/${id}/key?at=${at}`),
+  choose: (set: Choice[]) => run("POST", "/api/edits", { set }),
+  paste: (ids: number[], look: Recipe) => post<{ before: Choice[] }>("/api/edits/paste", { ids, look }),
+  join: (ids: number[]) => post<{ job: number }>("/api/join", { ids }),
+  convert: (ids: number[], c: Conversion) => post<{ jobs: number }>("/api/convert", { ids, ...c }),
+  nameFile: (id: number, name: string) => call("PATCH", `/api/items/${id}`, { name }).then((r) => r.json() as Promise<{ name: string }>),
+  jobs: () => get<Queue>("/api/jobs"),
+  dropJobs: () => run("DELETE", "/api/jobs"),
+  pause: (paused: boolean) => run("PUT", "/api/jobs/pause", { paused }),
+  rules: () => get<Rule[]>("/api/rules"),
+  addRule: (r: Conversion & { over: number; existing: boolean }) => run("POST", "/api/rules", r),
+  removeRule: (id: number) => run("DELETE", `/api/rules/${id}`),
+  shares: () => get<Share[]>("/api/shares"),
+  share: (s: Terms & { ids?: number[]; album?: number }) => post<Share>("/api/shares", s),
+  changeShare: (id: number, t: Terms) => call("PATCH", `/api/shares/${id}`, t).then((r) => r.json() as Promise<Share>),
+  removeShare: (id: number) => run("DELETE", `/api/shares/${id}`),
+  dropJob: (id: number) => run("DELETE", `/api/jobs/${id}`),
+
+  groups: (kind: Kind) => get<Group[]>(`/api/${kind}`),
+  members: (kind: Kind, id: number, s?: AbortSignal) => get<number[]>(`/api/${kind}/${id}/files`, s),
+  put: (kind: Kind, name: string, ids: number[] = []) => post<Group>(`/api/${kind}`, { name, ids }),
+  take: (kind: Kind, id: number, ids: number[]) => run("POST", `/api/${kind}/${id}/remove`, { ids }),
+  rename: (kind: Kind, id: number, name: string) => run("PATCH", `/api/${kind}/${id}`, { name }),
+  remove: (kind: Kind, id: number) => run("DELETE", `/api/${kind}/${id}`),
+
+  favourites: () => get<number[]>("/api/favourites"),
+  favourite: (ids: number[], on: boolean) => run("POST", `/api/favourites/${on ? "add" : "remove"}`, { ids }),
+  trash: (ids: number[]) => run("POST", "/api/trash", { ids }),
+  restore: (ids: number[]) => run("POST", "/api/trash/restore", { ids }),
+  erase: (ids: number[]) => post<{ deleted: number[] }>("/api/trash/delete", { ids }),
+};
+
+export const thumb = (lib: Library, i: number) => `/api/thumb/${lib.id[i]}?v=${lib.v[i]}`;
+export const preview = (lib: Library, i: number) => `/api/preview/${lib.id[i]}?v=${lib.v[i]}`;
+export const original = (lib: Library, i: number) => `/api/file/${lib.id[i]}?v=${lib.v[i]}`;
+
+// The day a camera showed has no time zone, so it is stored and shown as UTC.
+const day = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+export const dayName = (t: number) => day.format(t * 1000);
+// Over a day's pictures, this year goes without saying.
+const near = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+const thisYear = new Date().getFullYear();
+export const year = (t: number) => new Date(t * 1000).getUTCFullYear();
+export const dayHead = (t: number) => (year(t) === thisYear ? near : day).format(t * 1000);
+const brief = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+export const dayMark = (t: number) => (year(t) === thisYear ? brief : short).format(t * 1000);
+const month = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" });
+export const monthName = (t: number) => month.format(t * 1000);
+const short = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+export const dayShort = (t: number) => short.format(t * 1000);
+export const clock = (s: number) => {
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(Math.floor(s % 60)).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`;
+};
+export const bytes = (n: number) => {
+  const u = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1000 && i < 4) { n /= 1000; i++; }
+  return `${n < 10 && i ? n.toFixed(1) : Math.round(n)} ${u[i]}`;
+};
+export const files = (n: number) => (n === 1 ? "1 file" : `${n.toLocaleString("en")} files`);

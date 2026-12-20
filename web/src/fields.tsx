@@ -1,0 +1,33 @@
+import { Field } from "@ark-ui/react/field";
+import { PasswordInput } from "@ark-ui/react/password-input";
+import { EyeIcon, EyeOffIcon } from "lucide-react";
+import type { ComponentProps } from "react";
+
+type Props = Omit<ComponentProps<"input">, "ref"> & { label: string; help?: string };
+
+export function TextField({ label, help, required, ...p }: Props) {
+  return (
+    <Field.Root>
+      <Field.Label>{label}</Field.Label>
+      <Field.Input className="input" required={required} {...p} />
+      {help && <Field.HelperText>{help}</Field.HelperText>}
+    </Field.Root>
+  );
+}
+
+export function PasswordField({ label, help, required, autoComplete, ...p }: Props & { autoComplete: "new-password" | "current-password" }) {
+  return (
+    <Field.Root>
+      <PasswordInput.Root autoComplete={autoComplete}>
+        <PasswordInput.Label>{label}</PasswordInput.Label>
+        <PasswordInput.Control className="input">
+          <PasswordInput.Input required={required} {...p} />
+          <PasswordInput.VisibilityTrigger>
+            <PasswordInput.Indicator fallback={<EyeIcon />}><EyeOffIcon /></PasswordInput.Indicator>
+          </PasswordInput.VisibilityTrigger>
+        </PasswordInput.Control>
+      </PasswordInput.Root>
+      {help && <Field.HelperText>{help}</Field.HelperText>}
+    </Field.Root>
+  );
+}

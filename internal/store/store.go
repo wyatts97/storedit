@@ -1,0 +1,195 @@
+// Package store keeps the index, accounts and everything people add to their
+// files in SQLite. Files can be found again by scanning; tags, albums and
+// accounts cannot, so writes are made to survive a power cut.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"net/url"
+	"path/filepath"
+	"runtime"
+
+	_ "modernc.org/sqlite"
+)
+
+type Store struct{ W, R *sql.DB }
+
+// Where a file lives.
+const (
+	Media   = 0 // the owner's folder, only ever read
+	Uploads = 1 // Storedit's own folder
+)
+
+const files = `
+CREATE TABLE files (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, -- never reused: saved projects point at files by id
+  root INTEGER NOT NULL DEFAULT 0,
+  dir TEXT NOT NULL, name TEXT NOT NULL,
+  size INTEGER NOT NULL, mtime INTEGER NOT NULL,
+  kind INTEGER NOT NULL,
+  w INTEGER NOT NULL DEFAULT 0, h INTEGER NOT NULL DEFAULT 0,
+  orient INTEGER NOT NULL DEFAULT 1, dur INTEGER NOT NULL DEFAULT 0,
+  taken INTEGER NOT NULL,
+  trashed INTEGER NOT NULL DEFAULT 0, -- when it was moved to the trash
+  gone INTEGER NOT NULL DEFAULT 0,    -- when a scan stopped finding it; kept a while so its tags survive
+  UNIQUE (root, dir, name)
+);`
+
+const projects = `
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, body BLOB NOT NULL, updated INTEGER NOT NULL
+);`
+
+const rest = `
+CREATE INDEX files_taken ON files (taken DESC, id DESC);
+CREATE TABLE users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  pass TEXT NOT NULL, admin INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL
+);
+CREATE TABLE sessions (
+  hash BLOB PRIMARY KEY, user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE, used INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE favourites (
+  user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,
+  file INTEGER NOT NULL REFERENCES files ON DELETE CASCADE, PRIMARY KEY (user, file)
+) WITHOUT ROWID;
+CREATE INDEX favourites_file ON favourites (file);
+CREATE TABLE albums (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, created INTEGER NOT NULL);
+CREATE TABLE album_files (
+  album INTEGER NOT NULL REFERENCES albums ON DELETE CASCADE,
+  file INTEGER NOT NULL REFERENCES files ON DELETE CASCADE, PRIMARY KEY (album, file)
+) WITHOUT ROWID;
+CREATE INDEX album_files_file ON album_files (file);
+CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE);
+CREATE TABLE tag_files (
+  tag INTEGER NOT NULL REFERENCES tags ON DELETE CASCADE,
+  file INTEGER NOT NULL REFERENCES files ON DELETE CASCADE, PRIMARY KEY (tag, file)
+) WITHOUT ROWID;
+CREATE INDEX tag_files_file ON tag_files (file);
+CREATE TABLE uploads (
+  id TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,
+  name TEXT NOT NULL, size INTEGER NOT NULL, modified INTEGER NOT NULL, created INTEGER NOT NULL,
+  UNIQUE (user, name, size, modified)
+);`
+
+// Version 2: edits. Each is a list of settings; the file itself stays as it was.
+const editing = `
+ALTER TABLE files ADD COLUMN edit INTEGER NOT NULL DEFAULT 0; -- the one shown, 0 for the original
+CREATE TABLE edits (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, file INTEGER NOT NULL REFERENCES files ON DELETE CASCADE,
+  body TEXT NOT NULL, by TEXT NOT NULL, made INTEGER NOT NULL,
+  w INTEGER NOT NULL DEFAULT 0, h INTEGER NOT NULL DEFAULT 0, dur INTEGER NOT NULL DEFAULT 0, -- afterwards
+  ext TEXT NOT NULL DEFAULT '' -- videos: the kind of file that was made
+);
+CREATE INDEX edits_file ON edits (file);
+CREATE TABLE jobs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, file INTEGER NOT NULL REFERENCES files ON DELETE CASCADE,
+  edit INTEGER NOT NULL DEFAULT 0, body TEXT NOT NULL, name TEXT NOT NULL, error TEXT NOT NULL DEFAULT ''
+);`
+
+// Version 3: names people give files, converted copies, rules and share links.
+const sharing = `
+ALTER TABLE files ADD COLUMN label TEXT NOT NULL DEFAULT '';    -- the name people gave it; empty for its own
+ALTER TABLE files ADD COLUMN source INTEGER NOT NULL DEFAULT 0; -- the file this was made from
+CREATE INDEX files_source ON files (source) WHERE source > 0;
+ALTER TABLE jobs ADD COLUMN low INTEGER NOT NULL DEFAULT 0;     -- higher comes later
+CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE rules (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, kind INTEGER NOT NULL, over INTEGER NOT NULL, -- files of this kind above this many bytes
+  body TEXT NOT NULL, album TEXT NOT NULL DEFAULT '', since INTEGER NOT NULL -- only files with a higher id
+);
+CREATE TABLE rule_files ( -- what a rule has dealt with, so that a deleted copy is not made again
+  rule INTEGER NOT NULL REFERENCES rules ON DELETE CASCADE,
+  file INTEGER NOT NULL REFERENCES files ON DELETE CASCADE, PRIMARY KEY (rule, file)
+) WITHOUT ROWID;
+CREATE INDEX rule_files_file ON rule_files (file);
+CREATE TABLE shares (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT NOT NULL UNIQUE, name TEXT NOT NULL DEFAULT '',
+  album INTEGER REFERENCES albums ON DELETE CASCADE, -- shows whatever is in it; otherwise see share_files
+  pass TEXT NOT NULL DEFAULT '', ends INTEGER NOT NULL DEFAULT 0, originals INTEGER NOT NULL DEFAULT 0,
+  by TEXT NOT NULL, made INTEGER NOT NULL, views INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE share_files (
+  share INTEGER NOT NULL REFERENCES shares ON DELETE CASCADE,
+  file INTEGER NOT NULL REFERENCES files ON DELETE CASCADE, pos INTEGER NOT NULL, PRIMARY KEY (share, file)
+) WITHOUT ROWID;
+CREATE INDEX share_files_file ON share_files (file);`
+
+// studio is the kind of project: 1 a video, 2 a design. Those with 0 are from
+// OpenReel, the editor before the studio: they are kept, but nothing opens them any more.
+// rev goes up with every save, so that two windows cannot overwrite each other.
+const studio = `
+ALTER TABLE projects ADD COLUMN studio INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE projects ADD COLUMN rev INTEGER NOT NULL DEFAULT 0;`
+
+const version = 4
+
+// migrate brings an older database up to date, or fills a new one.
+func migrate(ctx context.Context, db *sql.DB) error {
+	var have, old int
+	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&have); err != nil {
+		return err
+	}
+	if have > version {
+		return fmt.Errorf("the database is from a newer version of Storedit (%d, this one knows %d)", have, version)
+	}
+	if have == version {
+		return nil
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'files'`).Scan(&old); err != nil {
+		return err
+	}
+	steps := []string{files, projects, rest, editing, sharing}
+	if have == 3 {
+		steps = nil
+	} else if have == 2 {
+		steps = []string{sharing}
+	} else if have == 1 {
+		steps = []string{editing, sharing}
+	} else if old > 0 {
+		steps = []string{`ALTER TABLE files RENAME TO files_old`, files,
+			`INSERT INTO files (id, dir, name, size, mtime, kind, w, h, orient, dur, taken)
+				SELECT id, dir, name, size, mtime, kind, w, h, orient, dur, taken FROM files_old`,
+			`DROP TABLE files_old`, projects, rest, editing, sharing}
+	}
+	for _, q := range append(steps, studio, fmt.Sprintf(`PRAGMA user_version = %d`, version)) {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return fmt.Errorf("updating the database: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
+func Open(path string) (*Store, error) {
+	q := url.Values{"_pragma": {
+		"busy_timeout(5000)", "journal_mode(WAL)", "synchronous(FULL)", "foreign_keys(1)",
+		"cache_size(-32000)", "mmap_size(268435456)", "temp_store(MEMORY)",
+	}}
+	dsn := "file:" + filepath.ToSlash(path) + "?" + q.Encode()
+	w, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	w.SetMaxOpenConns(1) // SQLite has one writer; queue here rather than retry there
+	if err := migrate(context.Background(), w); err != nil {
+		w.Close()
+		return nil, err
+	}
+	r, err := sql.Open("sqlite", dsn+"&_pragma=query_only(1)")
+	if err != nil {
+		w.Close()
+		return nil, err
+	}
+	r.SetMaxOpenConns(runtime.NumCPU())
+	r.SetMaxIdleConns(runtime.NumCPU())
+	return &Store{W: w, R: r}, nil
+}
+
+func (s *Store) Close() { s.R.Close(); s.W.Close() }

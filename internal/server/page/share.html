@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{template "head" .}}
+<meta property="og:site_name" content="Storedit">
+<meta property="og:title" content="{{.Title}}">
+<meta property="og:url" content="{{.Site}}{{.Path}}">
+{{- $one := eq (len .Files) 1}}
+{{- range $n, $f := .Files}}
+{{- if eq $n 0}}
+{{- if and $one .Video .Ready}}
+<meta property="og:type" content="video.other">
+<meta property="og:video" content="{{$.Site}}{{.Path}}/video.mp4">
+<meta property="og:video:type" content="video/mp4">
+<meta property="og:video:width" content="{{.W}}">
+<meta property="og:video:height" content="{{.H}}">
+<meta name="twitter:card" content="player">
+{{- else}}
+{{- if not $one}}
+<meta property="og:description" content="{{$.About}}">
+{{- end}}
+<meta name="twitter:card" content="summary_large_image">
+{{- end}}
+{{- end}}
+{{- if or (eq $n 0) (and (not $one) (lt $n 4))}}
+<meta property="og:image" content="{{$.Site}}{{.Path}}/large.jpg?v={{.Version}}">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="{{.CW}}">
+<meta property="og:image:height" content="{{.CH}}">
+{{- end}}
+{{- end}}
+</head>
+<body{{if $one}} class="one"{{end}}>
+<header>{{template "mark"}}<div><h1>{{.Title}}</h1>{{if and (not $one) (ne .Title .About)}}<p>{{.About}}</p>{{end}}</div>
+{{- if and $one .Originals}}{{range .Files}}<a class="btn" href="{{.Path}}/original" download>{{template "down"}}Download</a>{{end}}{{end}}</header>
+{{- if $one}}{{range .Files}}
+<main class="stage" style="--r:{{.W}}/{{.H}};--w:{{if .Video}}9999{{else}}{{.W}}{{end}}">
+{{- if not .Video}}<img src="{{.Path}}/large.jpg?v={{.Version}}" alt="{{$.Title}}" width="{{.CW}}" height="{{.CH}}">
+{{- else if .Ready}}<video src="{{.Path}}/video.mp4" poster="{{.Path}}/large.jpg?v={{.Version}}" controls playsinline preload="metadata" width="{{.W}}" height="{{.H}}"></video>
+{{- else}}<div class="wait" data-wait><img src="{{.Path}}/large.jpg?v={{.Version}}" alt="" width="{{.CW}}" height="{{.CH}}"><p role="status">This video is being made ready. It shows up here by itself.</p></div>
+{{- end}}
+</main>{{end}}
+{{- else}}
+<main class="wall">
+{{- range .Files}}
+<a href="{{.Path}}/{{if .Video}}video.mp4{{else}}large.jpg?v={{.Version}}{{end}}" style="--r:{{printf "%.3f" .Ratio}}"{{if .Video}} data-video{{if not .Ready}} data-wait{{end}}{{end}}{{if $.Originals}} data-original="{{.Path}}/original"{{end}} aria-label="{{if .Video}}Video{{else}}Photo{{end}}"><img src="{{.Path}}/small.jpg?v={{.Version}}" alt="" loading="lazy" decoding="async">{{if .Video}}<span>{{clock .Dur}}</span>{{end}}</a>
+{{- else}}
+<p class="none">Nothing here yet.</p>
+{{- end}}
+<i></i>
+</main>
+<dialog aria-label="Opened file"><div class="stage"></div>
+<nav><button type="button" data-go="-1" aria-label="Previous"><svg viewBox="0 0 24 24" class="line" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button><button type="button" data-go="1" aria-label="Next"><svg viewBox="0 0 24 24" class="line" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button></nav>
+<div class="corner"><a class="btn" hidden download>{{template "down"}}Download</a><button type="button" aria-label="Close"><svg viewBox="0 0 24 24" class="line" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div></dialog>
+{{- end}}
+<script src="/s/page/share.js?v={{.Version}}" defer></script>
+</body>
+</html>

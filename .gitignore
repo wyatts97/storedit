@@ -1,0 +1,9 @@
+.tools/
+node_modules/
+web/dist/*
+!web/dist/.gitkeep
+/data/
+/bin/
+/.claude/launch.json
+*.exe
+/docs

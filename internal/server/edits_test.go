@@ -1,0 +1,276 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"image/jpeg"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"storedit/internal/clip"
+)
+
+func fingerprint(t *testing.T, p string) [32]byte {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sha256.Sum256(b)
+}
+
+// must makes a request that has to work and returns its JSON.
+func must(t *testing.T, method, url, body string) map[string]any {
+	t.Helper()
+	c, b, _ := do(t, method, url, body)
+	if c != 200 && c != 204 {
+		t.Fatalf("%s %s gave %d: %s", method, url, c, b)
+	}
+	if c == 204 {
+		return nil
+	}
+	return decode(t, b)
+}
+
+func shape(t *testing.T, url string) string {
+	t.Helper()
+	c, b, _ := do(t, "GET", url, "")
+	m, err := jpeg.DecodeConfig(strings.NewReader(b))
+	if c != 200 || err != nil {
+		t.Fatalf("%s gave %d, %v", url, c, err)
+	}
+	return fmt.Sprintf("%dx%d", m.Width, m.Height)
+}
+
+func TestPhotoEdits(t *testing.T) {
+	h, s, _ := start(t)
+	api := h.URL + "/api/"
+	original := fingerprint(t, filepath.Join(s.Root, "100% sun_set.jpg"))
+	library := func() string { _, b, _ := do(t, "GET", api+"library", ""); return b }
+
+	first := must(t, "POST", api+"items/1/edits", `{"turn":1,"exposure":20}`)["edit"]
+	if got := shape(t, api+"file/1") + " " + shape(t, api+"thumb/1") + " " + shape(t, api+"preview/1") + " " + shape(t, api+"file/1?original"); got != "600x900 213x320 600x900 900x600" {
+		t.Fatalf("after turning: %s", got)
+	}
+	if b := library(); !strings.Contains(b, `"r":[666]`) {
+		t.Fatalf("the library has the old shape: %s", b)
+	}
+	second := must(t, "POST", api+"items/1/edits", `{"crop":[0,0,0.5,0.5]}`)["edit"]
+	if got := shape(t, api+"file/1"); got != "450x300" {
+		t.Fatalf("after cropping: %s", got)
+	}
+	_, _, head := do(t, "GET", api+"file/1?download=1", "")
+	if d := head.Get("Content-Disposition"); !strings.Contains(d, "sun_set edited.jpg") {
+		t.Fatalf("downloads as %s", d)
+	}
+	i := must(t, "GET", api+"items/1", "")
+	if i["w"] != 450.0 || i["original"].(map[string]any)["w"] != 900.0 || len(i["history"].([]any)) != 2 || i["edit"] != second {
+		t.Fatalf("item says %v", i)
+	}
+
+	// Pictures are kept by the browser only under the version they belong to.
+	for v, want := range map[string]bool{"": false, "&v=1": false, fmt.Sprintf("&v=%.0f", must(t, "GET", api+"library", "")["v"].([]any)[0]): true} {
+		_, _, head := do(t, "GET", api+"thumb/1?"+v, "")
+		if got := strings.Contains(head.Get("Cache-Control"), "immutable"); got != want {
+			t.Errorf("thumb?%s is kept: %v", v, got)
+		}
+	}
+
+	// Back to the first edit, then to the original. Nothing is forgotten.
+	must(t, "POST", api+"edits", fmt.Sprintf(`{"set":[{"file":1,"edit":%v}]}`, first))
+	if got := shape(t, api+"file/1"); got != "600x900" {
+		t.Fatalf("back to the first edit: %s", got)
+	}
+	must(t, "POST", api+"items/1/edits", `{}`)
+	if i := must(t, "GET", api+"items/1", ""); i["edit"] != 0.0 || len(i["history"].([]any)) != 2 {
+		t.Fatalf("after going back to the original: %v", i)
+	}
+	if c, _, _ := do(t, "POST", api+"edits", `{"set":[{"file":1,"edit":999}]}`); c != 404 {
+		t.Fatalf("an edit that does not exist gave %d", c)
+	}
+	for _, bad := range []string{`{"crop":[0,0,2,1]}`, `nonsense`} {
+		if c, _, _ := do(t, "POST", api+"items/1/edits", bad); c != 422 {
+			t.Errorf("%s gave %d", bad, c)
+		}
+	}
+
+	// A copy is a file of its own, on the same day.
+	must(t, "POST", api+"edits", fmt.Sprintf(`{"set":[{"file":1,"edit":%v}]}`, second))
+	id := must(t, "POST", api+"items/1/copy", `{"turn":1}`)["file"]
+	copied := must(t, "GET", fmt.Sprintf("%sitems/%v", api, id), "")
+	if copied["name"] != "100  sun_set edited.jpg" || copied["w"] != 600.0 || copied["taken"] != i["taken"] || copied["edit"] != 0.0 {
+		t.Fatalf("the copy is %v", copied)
+	}
+
+	// Pasting changes light and colour, and keeps the crop.
+	pasted := must(t, "POST", api+"edits/paste", fmt.Sprintf(`{"ids":[1,%v],"look":{"filter":"mono","strength":100,"turn":2}}`, id))
+	if l := pasted["before"].([]any); len(l) != 2 {
+		t.Fatalf("pasted onto %v", l)
+	}
+	if got := fmt.Sprint(must(t, "GET", api+"items/1", "")["recipe"]); got != "map[crop:[0 0 0.5 0.5] filter:mono strength:100]" {
+		t.Fatalf("after pasting: %s", got)
+	}
+	back, _ := json.Marshal(map[string]any{"set": pasted["before"]})
+	must(t, "POST", api+"edits", string(back))
+	if got := must(t, "GET", api+"items/1", "")["edit"]; got != second {
+		t.Fatalf("undoing the paste gave %v", got)
+	}
+
+	if err := s.Rescan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := must(t, "GET", api+"items/1", "")["edit"]; got != second {
+		t.Fatalf("a rescan lost the edit: %v", got)
+	}
+	if fingerprint(t, filepath.Join(s.Root, "100% sun_set.jpg")) != original {
+		t.Fatal("the original was changed")
+	}
+}
+
+func TestVideoEdits(t *testing.T) {
+	tool := clip.Find()
+	if !tool.Ready() {
+		t.Skip("ffmpeg is not installed")
+	}
+	h, s, _ := start(t)
+	api := h.URL + "/api/"
+	s.Clips, s.Thumbs.FFmpeg = tool, tool.FFmpeg
+	src := filepath.Join(s.Root, "clip.mp4")
+	if b, err := exec.Command(tool.FFmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=6", "-c:v", "libx264", "-preset", "ultrafast", "-g", "30", "-pix_fmt", "yuv420p", src).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, b)
+	}
+	if err := s.Rescan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	original := fingerprint(t, src)
+	os.MkdirAll(filepath.Join(s.Uploads, ".partial"), 0o755)
+	os.WriteFile(filepath.Join(s.Uploads, ".partial", "job-1-old.mp4"), []byte("left by a crash"), 0o644)
+	ctx, stop := context.WithCancel(context.Background())
+	working := make(chan struct{})
+	go func() { defer close(working); s.Work(ctx) }()
+	defer func() { stop(); <-working }()
+	settled := func() {
+		t.Helper()
+		for range 400 {
+			_, b, _ := do(t, "GET", api+"jobs", "")
+			if strings.Contains(b, `"waiting":0`) && strings.Contains(b, `"jobs":[]`) {
+				return
+			}
+			if strings.Contains(b, `"error"`) {
+				t.Fatalf("a job failed: %s", b)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatal("the queue never emptied")
+	}
+	length := func(id any) float64 {
+		t.Helper()
+		return must(t, "GET", fmt.Sprintf("%sitems/%v", api, id), "")["durationMs"].(float64)
+	}
+
+	if k := must(t, "GET", api+"items/2/key?at=2.7", "")["at"]; k != 2.0 {
+		t.Fatalf("cutting point %v", k)
+	}
+	first := must(t, "POST", api+"items/2/edits", `{"parts":[[2,5]]}`)["edit"]
+	settled()
+	if d := length(2); d < 2900 || d > 3100 {
+		t.Fatalf("after trimming it lasts %v", d)
+	}
+	_, whole, _ := do(t, "GET", api+"file/2", "")
+	if bytes.Equal([]byte(whole), nil) || len(whole) >= int(must(t, "GET", api+"items/2", "")["size"].(float64)) {
+		t.Fatalf("the trimmed video is %d bytes", len(whole))
+	}
+	if got := shape(t, api+"items/2/strip"); got != "3184x112" && got != "3200x112" {
+		t.Errorf("the strip of frames is %s", got)
+	}
+
+	// A new edit always starts from the original, not from the last result.
+	must(t, "POST", api+"items/2/edits", `{"speed":2,"mute":true,"turn":1}`)
+	settled()
+	if i := must(t, "GET", api+"items/2", ""); i["w"] != 180.0 || i["durationMs"].(float64) > 3100 || i["type"] != "video/mp4" {
+		t.Fatalf("after the second edit: %v", i)
+	}
+
+	// Even when its file is lost, an old edit can come back.
+	made, _ := filepath.Glob(filepath.Join(s.Uploads, ".edited", "*"))
+	if len(made) != 2 {
+		t.Fatalf("made videos: %v", made)
+	}
+	for _, p := range made {
+		os.Remove(p)
+	}
+	must(t, "POST", api+"edits", fmt.Sprintf(`{"set":[{"file":2,"edit":%v}]}`, first))
+	settled()
+	if i := must(t, "GET", api+"items/2", ""); i["edit"] != first || i["w"] != 320.0 {
+		t.Fatalf("back to the first edit: %v", i)
+	}
+
+	frame := must(t, "POST", api+"items/2/frame", `{"at":1.5}`)["file"]
+	if f := must(t, "GET", fmt.Sprintf("%sitems/%v", api, frame), ""); f["name"] != "clip at 1s.jpg" || f["w"] != 320.0 {
+		t.Fatalf("the frame is %v", f)
+	}
+	must(t, "POST", api+"items/2/copy", `{"parts":[[0,1]]}`)
+	must(t, "POST", api+"join", `{"ids":[2,2]}`)
+	settled()
+	_, b, _ := do(t, "GET", api+"search?q=clip%20", "")
+	var ids []int
+	json.Unmarshal([]byte(b), &ids)
+	got := map[string]float64{}
+	for _, id := range ids {
+		i := must(t, "GET", fmt.Sprintf("%sitems/%v", api, id), "")
+		got[i["name"].(string)] = i["durationMs"].(float64)
+	}
+	if d := got["clip joined.mp4"]; d < 5800 || d > 6200 {
+		t.Errorf("joined: %v", got)
+	}
+	if d := got["clip edited.mp4"]; d < 900 || d > 1100 {
+		t.Errorf("copied: %v", got)
+	}
+	if c, _, _ := do(t, "POST", api+"join", `{"ids":[1,2]}`); c != 422 {
+		t.Errorf("joining a photo gave %d", c)
+	}
+
+	// Deleting a file for good takes its edited videos along, and no others.
+	for _, id := range ids {
+		if must(t, "GET", fmt.Sprintf("%sitems/%v", api, id), "")["name"] != "clip edited.mp4" {
+			continue
+		}
+		must(t, "POST", fmt.Sprintf("%sitems/%d/edits", api, id), `{"mute":true}`)
+		settled()
+		mine := filepath.Join(s.Uploads, ".edited", fmt.Sprintf("%d-*", id))
+		if l, _ := filepath.Glob(mine); len(l) != 1 {
+			t.Fatalf("edited videos of the copy: %v", l)
+		}
+		must(t, "POST", api+"trash", fmt.Sprintf(`{"ids":[%d]}`, id))
+		must(t, "POST", api+"trash/delete", fmt.Sprintf(`{"ids":[%d]}`, id))
+		if l, _ := filepath.Glob(mine); len(l) != 0 {
+			t.Errorf("left after deleting: %v", l)
+		}
+	}
+	if l, _ := filepath.Glob(filepath.Join(s.Uploads, ".edited", "2-*")); len(l) == 0 {
+		t.Error("another file's edited video was deleted")
+	}
+
+	// Cancelling: the job goes, the shown version stays, and the edit that never was leaves no trace.
+	stop()
+	<-working
+	before := len(must(t, "GET", api+"items/2", "")["history"].([]any))
+	job := must(t, "POST", api+"items/2/edits", `{"flip":true}`)["job"]
+	must(t, "DELETE", fmt.Sprintf("%sjobs/%v", api, job), "")
+	if i := must(t, "GET", api+"items/2", ""); i["edit"] != first || len(i["history"].([]any)) != before {
+		t.Errorf("after cancelling: %v", i)
+	}
+	if fingerprint(t, src) != original {
+		t.Fatal("the original was changed")
+	}
+	if left, _ := filepath.Glob(filepath.Join(s.Uploads, ".partial", "*")); len(left) > 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}

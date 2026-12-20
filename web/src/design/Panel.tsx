@@ -1,0 +1,186 @@
+import { ArrowDownIcon, ArrowUpIcon, CopyPlusIcon, EyeIcon, EyeOffIcon, Trash2Icon, TypeIcon } from "lucide-react";
+import { useState, type PointerEvent as Press } from "react";
+import { Choice } from "../Choice.tsx";
+import { Slide } from "../edit/parts.tsx";
+import { Colour, Part, percent, Writing } from "../studio/Details.tsx";
+import { measure, type Medium, type Steps } from "../studio/state.ts";
+import { ready } from "../studio/words.ts";
+import type { Words } from "../studio/project.ts";
+import { Switch } from "../Switch.tsx";
+import { Button } from "../ui.tsx";
+import { change, find, reorder, resize, sizes, LARGEST, type Design, type Item, type Mask, type Side } from "./design.ts";
+
+type H = Steps<Design>;
+const ROW = 44;
+
+/** The layers, top first. Click to choose, Shift to choose several, drag to put one higher or lower. */
+export function Layers({ h, d, picked, media, onPick }: { h: H; d: Design; picked: ReadonlySet<string>; media: ReadonlyMap<number, Medium>; onPick: (s: ReadonlySet<string>) => void }) {
+  const [drag, setDrag] = useState<{ id: string; to: number } | null>(null);
+  const hold = (e: Press, i: Item, n: number) => {
+    if (e.button || (e.target as HTMLElement).closest("button")) return;
+    if (e.shiftKey) { const s = new Set(picked); if (s.has(i.id)) s.delete(i.id); else s.add(i.id); onPick(s); return; }
+    onPick(new Set([i.id]));
+    const y0 = e.clientY, el = e.currentTarget as HTMLElement;
+    let to = n, moved = false;
+    el.setPointerCapture(e.pointerId);
+    const go = (m: PointerEvent) => {
+      if (!moved && Math.abs(m.clientY - y0) < 4) return;
+      moved = true;
+      to = Math.max(0, Math.min(d.items.length - 1, n + Math.round((m.clientY - y0) / ROW)));
+      setDrag({ id: i.id, to });
+    };
+    const stop = () => {
+      el.removeEventListener("pointermove", go);
+      el.removeEventListener("pointerup", stop);
+      el.removeEventListener("pointercancel", stop);
+      setDrag(null);
+      if (moved && to !== n) h.set((q) => reorder(q, i.id, to));
+    };
+    el.addEventListener("pointermove", go);
+    el.addEventListener("pointerup", stop);
+    el.addEventListener("pointercancel", stop);
+  };
+  if (!d.items.length) return <p className="hint">Add photos, text and shapes from the left. Each one becomes a layer here.</p>;
+  return (
+    <ol className="layers" aria-label="Layers" style={{ height: d.items.length * ROW }}>
+      {d.items.map((i, n) => {
+        // While one is dragged, those between where it was and where it goes make room.
+        const from = drag ? d.items.findIndex((x) => x.id === drag.id) : -1;
+        const at = !drag ? n : n === from ? drag.to : n > from && n <= drag.to ? n - 1 : n < from && n >= drag.to ? n + 1 : n;
+        const m = i.file ? media.get(i.file) : undefined;
+        return (
+          <li key={i.id} aria-selected={picked.has(i.id)} data-moving={drag?.id === i.id ? "" : undefined} data-hidden={i.hidden ? "" : undefined} style={{ top: at * ROW }} onPointerDown={(e) => hold(e, i, n)}>
+            <span className="look">
+              {i.kind === "photo" ? (m && !m.missing ? <img src={`/api/thumb/${m.id}?v=${m.v}`} alt="" draggable={false} /> : null)
+                : i.kind === "text" ? <TypeIcon /> : <i style={{ background: i.fill || "transparent", borderColor: i.line || "transparent", borderRadius: i.mask?.shape === "ellipse" ? "50%" : i.mask?.shape === "round" ? 5 : 1 }}></i>}
+            </span>
+            <span className="name">{i.kind === "text" ? i.words!.text.split("\n")[0] || "Text" : m?.missing ? `Missing: ${i.name}` : i.name}</span>
+            <Button look="small icon quiet" aria-label={i.hidden ? `Show ${i.name}` : `Hide ${i.name}`} title={i.hidden ? "Show" : "Hide"} onClick={() => h.set((q) => change(q, i.id, { hidden: i.hidden ? undefined : true }))}>{i.hidden ? <EyeOffIcon /> : <EyeIcon />}</Button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+interface DetailsProps { h: H; d: Design; picked: ReadonlySet<string>; writing: number; onStep: (by: -1 | 1) => void; onTwin: () => void; onDrop: () => void; onDelete: () => void }
+
+/** What can be changed about the chosen layer, or about the design when there is none. */
+export function Details({ h, d, picked, writing, onStep, onTwin, onDrop, onDelete }: DetailsProps) {
+  const i = picked.size === 1 ? find(d, [...picked][0]) : undefined;
+  const acts = picked.size > 0 && (
+    <div className="shapes acts">
+      <Button look="small icon" aria-label="Up a layer" title="Up a layer (])" onClick={() => onStep(-1)}><ArrowUpIcon /></Button>
+      <Button look="small icon" aria-label="Down a layer" title="Down a layer ([)" onClick={() => onStep(1)}><ArrowDownIcon /></Button>
+      <Button look="small icon" aria-label="Duplicate" title="Duplicate (Ctrl+D)" onClick={onTwin}><CopyPlusIcon /></Button>
+      <Button look="small icon" aria-label="Delete" title="Delete (Del)" onClick={onDrop}><Trash2Icon /></Button>
+    </div>
+  );
+  if (i) return <>{acts}<One key={i.id} {...{ h, d, i, writing }} /></>;
+  if (picked.size) return <>{acts}<p className="hint">{picked.size} layers chosen. Drag one of them on the design to move them all.</p></>;
+  return <Whole {...{ h, d, onDelete }} />;
+}
+
+function Whole({ h, d, onDelete }: { h: H; d: Design; onDelete: () => void }) {
+  const known = sizes.find((s) => s[2] === d.w && s[3] === d.h), [w, setW] = useState(`${d.w}`), [hh, setH] = useState(`${d.h}`);
+  const own = () => { const a = Number(w), b = Number(hh); if (a > 0 && b > 0 && (a !== d.w || b !== d.h)) h.set((q) => resize(q, a, b)); };
+  return (
+    <>
+      <h2>Design</h2>
+      <Choice label="Size" value={known?.[0] ?? ""} items={[...sizes.map((s): [string, string] => [s[0], `${s[1]}, ${s[2]} × ${s[3]}`]), ...(known ? [] : [["", `Your own, ${d.w} × ${d.h}`] as [string, string]])]}
+        onChange={(v) => { const s = sizes.find((x) => x[0] === v); if (s) { setW(`${s[2]}`); setH(`${s[3]}`); h.set((q) => resize(q, s[2], s[3])); } }} />
+      <div className="pair">
+        <label className="field"><span>Width</span><input className="input" type="number" min={16} max={LARGEST} value={w} onChange={(e) => setW(e.target.value)} onBlur={own} onKeyDown={(e) => { if (e.key === "Enter") own(); }} /></label>
+        <label className="field"><span>Height</span><input className="input" type="number" min={16} max={LARGEST} value={hh} onChange={(e) => setH(e.target.value)} onBlur={own} onKeyDown={(e) => { if (e.key === "Enter") own(); }} /></label>
+      </div>
+      <Part>
+        <div className="extra"><span>Background</span>{d.bg && <input type="color" aria-label="Background colour" title="Background colour" value={d.bg} onChange={(e) => h.set((q) => ({ ...q, bg: e.target.value }), "bg")} />}</div>
+        <div className="extra"><label><input type="checkbox" checked={!d.bg} onChange={(e) => h.set((q) => ({ ...q, bg: e.target.checked ? "" : "#ffffff" }))} />See-through</label></div>
+      </Part>
+      <dl className="keys">
+        {[["Drag a side", "Crop a photo"], ["Shift click", "Choose several"], ["Arrows", "Move a pixel"], ["Shift arrows", "Move ten"], ["[ ]", "Down or up a layer"], ["Ctrl D", "Duplicate"], ["Del", "Delete"]].map(([k, t]) => <div key={k}><dt>{k}</dt><dd>{t}</dd></div>)}
+      </dl>
+      <Button look="small" className="last" onClick={onDelete}>Delete design</Button>
+    </>
+  );
+}
+
+type Set = (to: Partial<Item>, name?: string) => void;
+
+function One({ h, d, i, writing }: { h: H; d: Design; i: Item; writing: number }) {
+  const tabs: [string, string][] = i.kind === "text" ? [["words", "Text"], ["place", "Place"]] : i.kind === "shape" ? [["shape", "Shape"], ["place", "Place"]] : [["place", "Picture"], ["colour", "Colour"], ["mask", "Edges"]];
+  const [tab, setTab] = useState(tabs[0][0]);
+  const set: Set = (to, name = "") => h.set((q) => change(q, i.id, to), name && `${name} ${i.id}`);
+  return (
+    <>
+      <h2 title={i.name}>{i.kind === "text" ? "Text" : i.name}</h2>
+      <Switch label="Change" value={tab} items={tabs} onChange={setTab} />
+      {tab === "words" && <Writing words={i.words!} writing={writing} onWords={(w) => write(h, i.id, w)} />}
+      {tab === "place" && <Place {...{ d, i, set }} />}
+      {tab === "colour" && <Colour look={i.look} onLook={(look, name) => set({ look }, name)} />}
+      {tab === "mask" && <Edges {...{ i, set }} />}
+      {tab === "shape" && <Shape {...{ i, d, set }} />}
+    </>
+  );
+}
+
+function Place({ d, i, set }: { d: Design; i: Item; set: Set }) {
+  // As large as it needs to be to leave no empty edges, with what is cropped away.
+  const [l, t, r, b] = i.crop ?? [0, 0, 0, 0], fill = (Math.max(d.w / (i.w * (1 - l - r)), d.h / (i.h * (1 - t - b))) / Math.min(d.w / i.w, d.h / i.h));
+  return (
+    <Part>
+      <Slide label="Size" from="start" min={2} max={i.kind === "photo" ? 400 : 1000} value={Math.round(100 * (i.scale ?? 1))} text={percent} onChange={(v) => set({ scale: v === 100 ? undefined : v / 100 }, "size")} />
+      <Slide label="Rotation" min={-180} max={180} value={Math.round(i.turn ?? 0)} text={(v) => `${v}°`} onChange={(v) => set({ turn: v || undefined }, "turn")} />
+      <Slide label="Opacity" from="start" min={0} max={100} value={Math.round(100 * (i.opacity ?? 1))} text={percent} onChange={(v) => set({ opacity: v === 100 ? undefined : v / 100 }, "opacity")} />
+      <div className="shapes">
+        {i.kind === "photo" && <Button look="small" title="Show all of it" onClick={() => set({ x: undefined, y: undefined, turn: undefined, scale: undefined, crop: undefined })}>Fit</Button>}
+        {i.kind === "photo" && <Button look="small" title="Leave no empty edges" onClick={() => set({ x: undefined, y: undefined, turn: undefined, scale: Math.ceil(fill * 1000) / 1000 })}>Fill</Button>}
+        {i.crop && <Button look="small" onClick={() => set({ crop: undefined })}>Uncrop</Button>}
+        <Button look="small" onClick={() => set({ x: undefined, y: undefined })}>Centre</Button>
+      </div>
+    </Part>
+  );
+}
+
+const fades: [string, string][] = [["", "None"], ["down", "To the bottom"], ["up", "To the top"], ["right", "To the right"], ["left", "To the left"]];
+/** The outline of a photo or shape: corners, an ellipse, soft edges and a fade. */
+function Edges({ i, set, plain }: { i: Item; set: Set; plain?: boolean }) {
+  const m = i.mask ?? {}, to = (n: Partial<Mask>, name = "") => { const x: Mask = { ...m, ...n }; for (const k of Object.keys(x) as (keyof Mask)[]) if (!x[k]) delete x[k]; set({ mask: Object.keys(x).length ? x : undefined }, name); };
+  return (
+    <>
+      <Switch label="Outline" value={m.shape ?? ""} items={[["", "Square"], ["round", "Rounded"], ["ellipse", "Ellipse"]]} onChange={(v) => to({ shape: (v || undefined) as Mask["shape"], corner: v === "round" ? m.corner ?? 0.12 : undefined })} />
+      <Part>
+        {m.shape === "round" && <Slide label="Corners" from="start" min={1} max={50} value={Math.round(100 * (m.corner ?? 0.12))} text={percent} onChange={(v) => to({ corner: v / 100 }, "corner")} />}
+        <Slide label="Soft edges" from="start" min={0} max={50} value={Math.round(100 * (m.soft ?? 0))} text={(v) => (v ? `${v}%` : "None")} onChange={(v) => to({ soft: v / 100 }, "soft")} />
+      </Part>
+      {!plain && (
+        <Part title="Fade">
+          <Choice label="Fades out" value={m.fade?.to ?? ""} items={fades} onChange={(v) => to({ fade: v ? { to: v as Side, length: m.fade?.length ?? 0.5 } : undefined })} />
+          {m.fade && <Slide label="Length" from="start" min={5} max={100} value={Math.round(100 * m.fade.length)} text={percent} onChange={(v) => to({ fade: { ...m.fade!, length: v / 100 } }, "fade")} />}
+        </Part>
+      )}
+    </>
+  );
+}
+
+function Shape({ i, d, set }: { i: Item; d: Design; set: Set }) {
+  const short = Math.min(d.w, d.h);
+  return (
+    <>
+      <Part>
+        <div className="extra"><label><input type="checkbox" checked={!!i.fill} onChange={(e) => set({ fill: e.target.checked ? "#d97757" : "", line: e.target.checked ? i.line : i.line || "#ffffff", lineWidth: i.lineWidth || 0.012 })} />Fill</label>{i.fill && <input type="color" aria-label="Fill colour" title="Fill colour" value={i.fill} onChange={(e) => set({ fill: e.target.value }, "fill")} />}</div>
+        <div className="extra"><label><input type="checkbox" checked={!!i.line} disabled={!i.fill && !!i.line} onChange={(e) => set({ line: e.target.checked ? "#ffffff" : undefined, lineWidth: i.lineWidth || 0.012 })} />Outline</label>{i.line && <input type="color" aria-label="Outline colour" title="Outline colour" value={i.line} onChange={(e) => set({ line: e.target.value }, "line")} />}</div>
+        {i.line && <Slide label="Outline width" from="start" min={1} max={Math.round(short / 8)} value={Math.max(1, Math.round((i.lineWidth ?? 0.012) * short))} text={(v) => `${v} px`} onChange={(v) => set({ lineWidth: v / short }, "width")} />}
+      </Part>
+      <Edges {...{ i, set }} plain />
+    </>
+  );
+}
+
+/** Gives a text layer other words, measured at once and again when the browser has the font. */
+export function write(h: H, id: string, words: Words) {
+  h.set((q) => change(q, id, { words, ...measure(q, words) }), `words ${id}`);
+  if (!document.fonts.check(`${words.weight} 40px "${words.font}"`)) {
+    void ready(words).then(() => h.fix((q) => { const i = find(q, id); return i?.words && JSON.stringify(i.words) === JSON.stringify(words) ? change(q, id, measure(q, words)) : q; }));
+  }
+}

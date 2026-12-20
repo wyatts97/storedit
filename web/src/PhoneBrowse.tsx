@@ -1,0 +1,48 @@
+import { Drawer } from "@ark-ui/react/drawer";
+import { Portal } from "@ark-ui/react/portal";
+import { LinkIcon, ListChecksIcon, SettingsIcon, Trash2Icon } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { List, type ListsProps, type Section } from "./Lists.tsx";
+import { Switch } from "./Switch.tsx";
+
+export interface More { trash: number; onLinks: () => void; onSelect: () => void; onSettings: () => void }
+
+/** What slides up from the bottom of a phone: the lists, or everything else. */
+export default function PhoneBrowse({ what, more, onClose, ...lists }: ListsProps & { what: "lists" | "more" | "links"; more: More; onClose: () => void }) {
+  const [open, setOpen] = useState(true);
+  const [section, setSection] = useState<Section>(lists.view.at === "tags" ? "tags" : lists.view.at === "folder" ? "folders" : "albums");
+  const then = (f: () => void) => () => { setOpen(false); f(); };
+  return (
+    <Sheet open={open} onOpen={setOpen} onGone={onClose} label={what === "lists" ? "Albums, folders and tags" : what === "links" ? "Shared links" : "More"}>
+      {what === "lists" ? (
+        <>
+          <Switch label="List" value={section} onChange={(v) => setSection(v as Section)} items={[["albums", "Albums"], ["folders", "Folders"], ["tags", "Tags"]]} />
+          <List section={section} {...lists} onGo={(v) => { setOpen(false); lists.onGo(v); }} />
+        </>
+      ) : what === "links" ? <><h2>Shared links</h2><List section="links" {...lists} onLink={(x) => { setOpen(false); lists.onLink(x); }} /></> : (
+        <div className="list">
+          <button className="item" onClick={then(more.onSelect)}><ListChecksIcon /><span>Select files</span></button>
+          <button className="item" onClick={more.onLinks}><LinkIcon /><span>Shared links</span></button>
+          <button className="item" aria-current={lists.view.at === "trash" || undefined} onClick={then(() => lists.onGo({ at: "trash" }))}><Trash2Icon /><span>Trash</span><small>{more.trash || ""}</small></button>
+          <button className="item" onClick={then(more.onSettings)}><SettingsIcon /><span>Settings</span></button>
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
+export function Sheet({ open, onOpen, onGone, label, children }: { open: boolean; onOpen: (o: boolean) => void; onGone?: () => void; label: string; children: ReactNode }) {
+  return (
+    <Drawer.Root open={open} onOpenChange={(d) => onOpen(d.open)} onExitComplete={onGone} lazyMount unmountOnExit>
+      <Portal>
+        <Drawer.Backdrop />
+        <Drawer.Positioner>
+          <Drawer.Content aria-label={label}>
+            <Drawer.Grabber><Drawer.GrabberIndicator /></Drawer.Grabber>
+            {children}
+          </Drawer.Content>
+        </Drawer.Positioner>
+      </Portal>
+    </Drawer.Root>
+  );
+}

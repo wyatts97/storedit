@@ -1,0 +1,134 @@
+import { Collapsible } from "@ark-ui/react/collapsible";
+import { Editable } from "@ark-ui/react/editable";
+import { ChevronDownIcon, ClapperboardIcon, ClipboardPasteIcon, CopyIcon, LinkIcon, PaletteIcon, PencilIcon, PlusIcon, RefreshCwIcon, RotateCcwIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api, bytes, clock, dayName, type Group, type Item, type Kind, type Library } from "./api.ts";
+import { lookOf, type Recipe } from "./edit/recipe.ts";
+import { Button, fail } from "./ui.tsx";
+
+export interface PanelProps {
+  lib: Library;
+  i: number;
+  /** Whether there is a studio to open it in. */
+  studio: boolean;
+  /** Goes up when albums or tags have changed, so they are fetched again. */
+  changes: number;
+  favourite: boolean;
+  trashed: boolean;
+  onFavourite: () => void;
+  onAdd: (kind: Kind) => void;
+  onTake: (kind: Kind, id: number) => void;
+  onGo: (kind: Kind, g: Group) => void;
+  onTrash: () => void;
+  /** Light and colour waiting to be pasted. */
+  copied: Recipe | null;
+  onCopyLook: (r: Recipe) => void;
+  onPaste: () => void;
+  /** Shows another version of this file, 0 for the original. */
+  onVersion: (edit: number) => void;
+  onEdit?: () => void;
+  onRestore: () => void;
+  onShare: () => void;
+  onConvert: () => void;
+  /** Opens another file. */
+  onFile: (id: number) => void;
+}
+
+/** A file's name. A double click changes it, without its ending. */
+function Name({ item, onName }: { item: Item; onName: (name: string) => void }) {
+  const dot = item.name.lastIndexOf("."), stem = dot > 0 ? item.name.slice(0, dot) : item.name, end = dot > 0 ? item.name.slice(dot) : "";
+  return (
+    <Editable.Root key={`${item.id} ${item.name}`} defaultValue={stem} activationMode="dblclick" selectOnFocus maxLength={145} onValueCommit={(d) => {
+      const name = d.value.trim();
+      if (!name || name === stem) return;
+      onName(name + end); // at once; the server has the last word
+      api.nameFile(item.id, name + end).then((r) => onName(r.name), (e) => { onName(item.name); fail(e); });
+    }}>
+      <h1><Editable.Area><Editable.Input aria-label="File name" /><Editable.Preview title="Double-click to rename">{item.name}</Editable.Preview></Editable.Area></h1>
+      <Editable.EditTrigger className="btn small icon" aria-label="Rename" title="Rename (F2)"><PencilIcon /></Editable.EditTrigger>
+      <Editable.CancelTrigger className="btn small icon" aria-label="Keep the old name"><XIcon /></Editable.CancelTrigger>
+    </Editable.Root>
+  );
+}
+
+/** A file's name, details, albums and tags. */
+export function Details({ lib, i, studio, changes, trashed, copied, ...on }: PanelProps) {
+  const id = lib.id[i], v = lib.v[i];
+  const [item, setItem] = useState<Item | null>(null);
+  useEffect(() => {
+    const c = new AbortController();
+    api.item(id, c.signal).then(setItem, () => {});
+    return () => c.abort();
+  }, [id, changes, v]);
+  const now = item?.id === id ? item : null; // never show the last file's details
+  const groups = (kind: Kind, name: string) => (
+    <section className="chips">
+      <h3>{name}</h3>
+      <div>
+        {now?.[kind].map((g) => (
+          <span className="chip" key={g.id}>
+            <button onClick={() => on.onGo(kind, g)}>{g.name}</button>
+            <button aria-label={`Take out of ${g.name}`} onClick={() => on.onTake(kind, g.id)}><XIcon /></button>
+          </span>
+        ))}
+        <Button look="small" onClick={() => on.onAdd(kind)}><PlusIcon />Add</Button>
+      </div>
+    </section>
+  );
+  return (
+    <>
+      {now && !trashed ? <Name item={now} onName={(name) => setItem((i) => (i?.id === id ? { ...i, name } : i))} /> : <h1>{now?.name ?? "\u00a0"}</h1>}
+      <dl>
+        <dt>Taken</dt><dd>{dayName(lib.t[i])}</dd>
+        <dt>Folder</dt><dd>{lib.dirs[lib.f[i]] || "Top folder"}</dd>
+        <dt>Size</dt><dd>{now ? `${now.w && now.h ? `${now.w} by ${now.h}` : ""}${now.edit ? "" : `${now.w ? ", " : ""}${bytes(now.size)}`}` : " "}</dd>
+        {lib.k[i] === 2 && <><dt>Length</dt><dd>{clock(lib.d[i] / 10)}</dd></>}
+      </dl>
+      {!trashed && <>{groups("albums", "Albums")}{groups("tags", "Tags")}</>}
+      {now && (now.source || now.copies.length > 0) && (
+        <section className="chips">
+          <h3>{now.source ? "Made from" : "Copies"}</h3>
+          <div>{(now.source ? [now.source] : now.copies).map((r) => <span className="chip" key={r.id}><button onClick={() => on.onFile(r.id)}>{r.name}<small>{bytes(r.size)}</small></button></span>)}</div>
+        </section>
+      )}
+      {!trashed && now && <Edits item={now} copied={copied} {...on} />}
+      {!trashed && <div className="two go"><Button look="soft" onClick={on.onShare}><LinkIcon />Share</Button><Button look="soft" onClick={on.onConvert}><RefreshCwIcon />Convert</Button></div>}
+      {!trashed && on.onEdit && now?.editable && <Button look="solid go" onClick={on.onEdit}><SlidersHorizontalIcon />Edit</Button>}
+      {trashed && <Button look="soft go" onClick={on.onRestore}><RotateCcwIcon />Restore</Button>}
+      {studio && lib.k[i] !== 1 && <Button asChild look="soft go"><a href={`#/studio/new?media=${id}`}><ClapperboardIcon />Open in studio</a></Button>}
+      {studio && lib.k[i] === 1 && <div className="two go"><Button asChild look="soft"><a href={`#/studio/new?media=${id}`}><ClapperboardIcon />Studio</a></Button><Button asChild look="soft"><a href={`#/design/new?media=${id}`}><PaletteIcon />Design</a></Button></div>}
+    </>
+  );
+}
+
+const when = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+/** Going back to the original or to any earlier version, and copying light and colour. */
+function Edits({ item, copied, ...on }: Pick<PanelProps, "copied" | "onCopyLook" | "onPaste" | "onVersion"> & { item: Item }) {
+  const photo = item.kind === 1 && item.editable, look = lookOf(item.recipe), any = Object.keys(look).length > 0;
+  if (!item.history.length && !(photo && copied)) return null;
+  return (
+    <section className="chips edits">
+      <h3>Edits</h3>
+      <div>
+        {item.edit > 0 && <Button look="small soft" onClick={() => on.onVersion(0)}><RotateCcwIcon />Back to original</Button>}
+        {photo && any && <Button look="small soft" title="Copy light and colour" onClick={() => on.onCopyLook(look)}><CopyIcon />Copy edits</Button>}
+        {photo && copied && <Button look="small soft" title="Paste light and colour" onClick={on.onPaste}><ClipboardPasteIcon />Paste edits</Button>}
+      </div>
+      {item.history.length > 0 && (
+        <Collapsible.Root lazyMount unmountOnExit>
+          <Collapsible.Trigger>{item.history.length === 1 ? "1 saved version" : `${item.history.length} saved versions`}<ChevronDownIcon /></Collapsible.Trigger>
+          <Collapsible.Content>
+            <ul>
+              {[...item.history, { id: 0, by: "", made: 0 }].map((h) => (
+                <li key={h.id}><button className="item" aria-current={h.id === item.edit || undefined} onClick={() => { if (h.id !== item.edit) on.onVersion(h.id); }}>
+                  <span>{h.id ? when.format(h.made * 1000) : "Original"}</span><small>{h.by}</small>
+                </button></li>
+              ))}
+            </ul>
+          </Collapsible.Content>
+        </Collapsible.Root>
+      )}
+    </section>
+  );
+}

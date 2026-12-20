@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{template "head" .}}
+<meta property="og:site_name" content="Storedit">
+<meta property="og:title" content="Password needed">
+<meta property="og:description" content="Open the link to enter it.">
+</head>
+<body class="ask">
+<form method="post" action="{{.Path}}">
+{{template "mark"}}
+<h1>Password needed</h1>
+<p>Ask the person who sent you this link.</p>
+<label>Password<input type="password" name="password" required autofocus autocomplete="off"{{if .Wrong}} aria-invalid="true" aria-describedby="wrong"{{end}}></label>
+{{if .Wrong}}<p id="wrong" class="wrong" role="alert">{{.Wrong}}</p>{{end}}
+<button class="btn solid">Open</button>
+</form>
+</body>
+</html>

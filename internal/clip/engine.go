@@ -1,0 +1,381 @@
+package clip
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// Videos are encoded by the graphics card when it can, which is several times
+// faster and leaves the processor free. What a computer can really do is only
+// known by trying, so Detect encodes a few frames with each kind. Anything the
+// card fails at later is done again by the processor.
+
+// Engine is one way to encode on a graphics card.
+type Engine struct {
+	Kind   string          // as ffmpeg calls it: vaapi, nvenc, qsv, amf
+	Device string          // Linux: which card
+	Codecs map[string]bool // h264, hevc, av1
+}
+
+var engines = map[string]string{"vaapi": "AMD or Intel graphics (VAAPI)", "nvenc": "NVIDIA graphics (NVENC)", "qsv": "Intel graphics (Quick Sync)", "amf": "AMD graphics (AMF)"}
+
+func (e *Engine) String() string {
+	if e == nil {
+		return ""
+	}
+	return engines[e.Kind]
+}
+
+// Engine is nil when the processor does all the work.
+func (t Tool) Engine() *Engine {
+	if t.gpu == nil {
+		return nil
+	}
+	return t.gpu.Load()
+}
+
+// Detect finds out what the graphics card can do. want is auto, off, or the
+// name of one kind to try.
+func (t Tool) Detect(ctx context.Context, want string) error {
+	if want == "off" || !t.Ready() || t.gpu == nil {
+		return nil
+	}
+	var l []Engine
+	cards, _ := filepath.Glob("/dev/dri/renderD*")
+	for _, c := range cards {
+		l = append(l, Engine{Kind: "vaapi", Device: c})
+	}
+	if _, err := os.Stat("/dev/nvidia0"); err == nil || runtime.GOOS == "windows" {
+		l = append(l, Engine{Kind: "nvenc"})
+	}
+	if runtime.GOOS == "windows" {
+		l = append(l, Engine{Kind: "amf"}, Engine{Kind: "qsv"})
+	}
+	if want != "auto" && want != "" {
+		if engines[want] == "" {
+			return fmt.Errorf("the graphics setting %q must be auto, off, vaapi, nvenc, qsv or amf", want)
+		}
+		some := l[:0]
+		for _, e := range l {
+			if e.Kind == want {
+				some = append(some, e)
+			}
+		}
+		if l = some; len(l) == 0 {
+			l = []Engine{{Kind: want}}
+		}
+	}
+	var wg sync.WaitGroup
+	why := make([]error, len(l))
+	for i := range l {
+		wg.Go(func() {
+			l[i].Codecs = map[string]bool{}
+			for _, c := range []string{"h264", "hevc", "av1"} {
+				err := t.try(ctx, &l[i], c)
+				if l[i].Codecs[c] = err == nil; c == "h264" && err != nil {
+					why[i] = err
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	for i := range l {
+		if l[i].Codecs["h264"] {
+			t.gpu.Store(&l[i])
+			return nil
+		}
+		if len(cards) > 0 || want == l[i].Kind { // there is a card, so say why it is not used
+			log.Printf("%s cannot be used: %v", l[i].String()+" "+l[i].Device, why[i])
+		}
+	}
+	return nil
+}
+
+func (t Tool) try(ctx context.Context, e *Engine, codec string) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	args := append([]string{"-v", "error", "-nostdin"}, e.device()...)
+	args = append(args, "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30", "-frames:v", "10", "-vf", e.upload())
+	args = append(args, e.args(Spec{Codec: codec, Level: Good})...)
+	_, err := t.output(ctx, t.FFmpeg, append(args, "-f", "null", "-")...)
+	return err
+}
+
+func (e *Engine) device() []string {
+	if e.Kind != "vaapi" {
+		return nil
+	}
+	return []string{"-init_hw_device", "vaapi=gpu:" + e.Device, "-filter_hw_device", "gpu"}
+}
+
+// decode lets the card read the video too. ffmpeg reads what it cannot by itself.
+func (e *Engine) decode() []string {
+	switch e.Kind {
+	case "vaapi":
+		return []string{"-hwaccel", "vaapi", "-hwaccel_device", "gpu"}
+	case "nvenc":
+		return []string{"-hwaccel", "cuda"}
+	}
+	return []string{"-hwaccel", "d3d11va"}
+}
+
+// upload ends the filters: it hands the pictures to the encoder.
+func (e *Engine) upload() string {
+	if e.Kind == "vaapi" {
+		return "format=nv12,hwupload"
+	}
+	return "format=nv12"
+}
+
+// Level is how much of the picture to keep.
+type Level int
+
+const (
+	Best Level = iota // edits: no difference to be seen
+	High
+	Good
+	Small
+)
+
+// Spec says how to encode a video.
+type Spec struct {
+	Codec string // h264, hevc, av1
+	Level Level
+	Cap   int // most bits a second for the picture, 0 for no limit
+	Rate  int // exactly this many bits a second instead of Level
+	Keys  int // a complete picture at least every so many frames
+}
+
+// Quality numbers, where lower is better. They mean about the same for every encoder here.
+var numbers = map[string][4]int{"h264": {18, 21, 24, 28}, "hevc": {20, 24, 27, 31}, "av1": {24, 30, 36, 44}}
+
+func (e *Engine) args(s Spec) []string {
+	n, rate, most := numbers[s.Codec][s.Level], s.Rate, s.Rate*3/2
+	if s.Cap > 0 && rate == 0 {
+		rate, most = s.Cap*7/10, s.Cap
+	}
+	a := []string{"-c:v", s.Codec + "_" + e.Kind}
+	num := strconv.Itoa
+	switch e.Kind {
+	case "vaapi":
+		if s.Codec == "av1" {
+			n *= 4 // counts to 255
+		}
+		if rate > 0 {
+			a = append(a, "-rc_mode", "VBR")
+		} else {
+			a = append(a, "-rc_mode", "CQP", "-global_quality", num(n))
+		}
+	case "nvenc":
+		a = append(a, "-preset", "p5", "-tune", "hq", "-rc", "vbr")
+		if rate == 0 {
+			a = append(a, "-cq", num(n), "-b:v", "0")
+		}
+	case "qsv":
+		a = append(a, "-preset", "medium")
+		if rate == 0 {
+			a = append(a, "-global_quality", num(n))
+		}
+	case "amf":
+		a = append(a, "-usage", "transcoding", "-quality", "quality")
+		if rate > 0 {
+			a = append(a, "-rc", "vbr_peak")
+		} else if a = append(a, "-rc", "cqp", "-qp_i", num(n), "-qp_p", num(n)); s.Codec == "av1" {
+			a[len(a)-1], a[len(a)-3] = num(n*4), num(n*4)
+		}
+	}
+	if rate > 0 {
+		a = append(a, "-b:v", num(rate), "-maxrate", num(most), "-bufsize", num(2*most))
+	}
+	return append(a, "-g", num(cmp.Or(s.Keys, 120)))
+}
+
+// processor gives the arguments for encoding without a graphics card.
+func processor(s Spec) []string {
+	n := strconv.Itoa(numbers[s.Codec][s.Level])
+	var a []string
+	switch s.Codec {
+	case "h264":
+		a = []string{"-c:v", "libx264", "-preset", "veryfast"}
+	case "hevc":
+		a = []string{"-c:v", "libx265", "-preset", "fast", "-x265-params", "log-level=error"}
+	case "av1":
+		a = []string{"-c:v", "libsvtav1", "-preset", "8", "-g", "240"}
+	}
+	if s.Rate > 0 {
+		a = append(a, "-b:v", strconv.Itoa(s.Rate))
+		if s.Codec == "h264" {
+			a[3] = "medium" // every bit counts
+		}
+		if s.Codec != "av1" { // it does not take these along with a fixed rate
+			a = append(a, "-maxrate", strconv.Itoa(s.Rate*2), "-bufsize", strconv.Itoa(s.Rate*4))
+		}
+		return append(a, "-pix_fmt", "yuv420p")
+	}
+	a = append(a, "-crf", n, "-pix_fmt", "yuv420p")
+	if s.Keys > 0 {
+		a = append(a, "-g", strconv.Itoa(s.Keys))
+	}
+	if s.Cap > 0 && s.Codec != "av1" {
+		a = append(a, "-maxrate", strconv.Itoa(s.Cap), "-bufsize", strconv.Itoa(2*s.Cap))
+	}
+	return a
+}
+
+// shot is a video to encode: what goes in and what happens to the picture.
+type shot struct {
+	in    [][]string // arguments of each file, ending in -i and its name
+	graph string     // filters, ending in the open chain of the picture
+	after string     // filters for the sound, making [a]; empty without sound
+	w, h  int        // afterwards
+	total float64    // seconds afterwards
+	spec  Spec
+	sound string   // bits a second
+	plain bool     // only made smaller, which the card can do by itself
+	large bool     // worth reading with the card
+	extra []string // for the file that is made
+	two   bool     // look at everything once before encoding, to spend a fixed size well
+}
+
+// render tries the graphics card first and the processor last.
+func (t Tool) render(ctx context.Context, s shot, out string, done func(float64)) error {
+	if e := t.Engine(); e != nil && e.Codecs[s.spec.Codec] && !s.two {
+		ways := []string{"mixed"}
+		if s.plain && e.Kind == "vaapi" {
+			ways = []string{"whole", "mixed"}
+		}
+		for _, way := range ways {
+			err := t.run(ctx, s.args(e, way == "whole", out), s.total, done)
+			if err == nil {
+				err = t.sound(ctx, s, out)
+			}
+			if err == nil || ctx.Err() != nil || strings.Contains(err.Error(), "No space left") {
+				return err
+			}
+			why, _, _ := strings.Cut(err.Error(), "\n")
+			log.Printf("%s could not make this video (%s), trying another way: %s", e, way, why)
+		}
+	}
+	if !s.two {
+		return t.run(ctx, s.args(nil, false, out), s.total, done)
+	}
+	notes := out + ".pass"
+	defer func() {
+		l, _ := filepath.Glob(notes + "*")
+		for _, f := range l {
+			os.Remove(f)
+		}
+	}()
+	part := func(from, size float64) func(float64) {
+		return func(p float64) {
+			if done != nil {
+				done(from + p*size)
+			}
+		}
+	}
+	one := s
+	one.after, one.sound, one.extra = "", "", []string{"-an", "-pass", "1", "-passlogfile", notes, "-f", "null"}
+	if err := t.run(ctx, append(one.args(nil, false, ""), "-"), s.total, part(0, 0.4)); err != nil {
+		return err
+	}
+	s.extra = append([]string{"-pass", "2", "-passlogfile", notes}, s.extra...)
+	return t.run(ctx, s.args(nil, false, out), s.total, part(0.4, 0.6))
+}
+
+// sound out whether the card made what was asked: some drivers round sizes up
+// or stop early without saying so.
+func (t Tool) sound(ctx context.Context, s shot, out string) error {
+	c, err := t.Probe(ctx, out)
+	if err != nil {
+		return err
+	}
+	if c.W != s.w || c.H != s.h || c.Length < s.total*0.95-0.5 {
+		return fmt.Errorf("it made %d by %d and %.1f s in place of %d by %d and %.1f s", c.W, c.H, c.Length, s.w, s.h, s.total)
+	}
+	return nil
+}
+
+func (s shot) args(e *Engine, whole bool, out string) []string {
+	var a []string
+	if e != nil {
+		a = e.device()
+	}
+	for _, in := range s.in {
+		if e != nil && (whole || s.large && len(s.in) == 1) {
+			a = append(a, e.decode()...)
+			if whole {
+				a = append(a, "-hwaccel_output_format", "vaapi", "-extra_hw_frames", "8")
+			}
+		}
+		a = append(a, in...)
+	}
+	graph := s.graph
+	switch {
+	case whole:
+		graph = fmt.Sprintf("[0:v:0]scale_vaapi=w=%d:h=%d:format=nv12:mode=hq", s.w, s.h)
+	case e != nil:
+		graph += "," + e.upload()
+	default:
+		graph += ",format=yuv420p"
+	}
+	graph += "[v]"
+	if s.after != "" {
+		graph += ";" + s.after
+	}
+	a = append(a, "-filter_complex", graph, "-map", "[v]")
+	if s.after != "" {
+		a = append(a, "-map", "[a]", "-c:a", "aac", "-b:a", cmp.Or(s.sound, "192k"))
+	}
+	if e != nil {
+		a = append(a, e.args(s.spec)...)
+	} else {
+		a = append(a, processor(s.spec)...)
+	}
+	if s.spec.Codec == "hevc" {
+		a = append(a, "-tag:v", "hvc1") // or Apple devices do not play it
+	}
+	a = append(a, s.extra...)
+	if out == "" {
+		return a
+	}
+	return append(a, finish(out)...)
+}
+
+// Brake pauses the ffmpeg that is running and lets it go on.
+type Brake struct {
+	mu  sync.Mutex
+	on  bool
+	now *os.Process
+}
+
+func (b *Brake) Set(on bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.on = on; b.now != nil {
+		hold(b.now, on)
+	}
+}
+
+func (b *Brake) watch(p *os.Process) {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.now = p; p != nil && b.on {
+		hold(p, true)
+	}
+}
+
+type gpu = atomic.Pointer[Engine]

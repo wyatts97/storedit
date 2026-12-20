@@ -1,0 +1,244 @@
+import { Checkbox } from "@ark-ui/react/checkbox";
+import { CheckIcon, PauseIcon, PlayIcon, ScissorsIcon, Trash2Icon } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { api, clock } from "../api.ts";
+import { Switch } from "../Switch.tsx";
+import { Button } from "../ui.tsx";
+import { Cropper, CropPanel } from "./Crop.tsx";
+import { within, type KindProps } from "./Editor.tsx";
+import { Frame, useEdits, useKeys, useRoom } from "./parts.tsx";
+import { copies, joined, kept, lasts, place, split, tidy, turned, type Box, type Part, type Recipe } from "./recipe.ts";
+
+const tabs: [string, string][] = [["cut", "Cut"], ["speed", "Speed"], ["crop", "Crop"]];
+const speeds: [string, string][] = [["0.25", "¼×"], ["0.5", "½×"], ["1", "1×"], ["1.5", "1.5×"], ["2", "2×"], ["4", "4×"]];
+const whole: Box = [0, 0, 1, 1];
+const LEAST = 0.1; // seconds in a part
+const tenths = (s: number) => `${clock(Math.floor(s * 10 + 0.01) / 10)}.${Math.floor(s * 10 + 0.01) % 10}`;
+
+export function VideoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindProps & { v: number }) {
+  const edits = useEdits(item.recipe), { r, set } = edits;
+  const [tab, setTab] = useState("cut");
+  const [lock, setLock] = useState(0);
+  const [size, setSize] = useState<[number, number]>([item.original.w || 16, item.original.h || 9]);
+  const [length, setLength] = useState(item.original.durationMs / 1000);
+  const [chosen, setChosen] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [at, setAt] = useState(0);
+  const video = useRef<HTMLVideoElement>(null), stage = useRef<HTMLDivElement>(null);
+  const room = useRoom(stage);
+  const parts = kept(r, length), part = parts[Math.min(chosen, parts.length - 1)];
+  const now = useRef({ r, parts, length });
+  useLayoutEffect(() => { now.current = { r, parts, length }; });
+
+  const seek = useCallback((t: number) => { const v = video.current!; v.currentTime = t; setAt(t); }, []);
+  const change = (p: Part[], name?: string) => set({ ...r, parts: whole1(p, length) }, name);
+
+  // Cuts that copy the video can only start where it holds a complete picture.
+  // The server says where that is, so the bar shows what will really be kept.
+  const settle = useCallback(async (k: number) => {
+    const { r } = now.current, from = now.current.parts[k]?.[0];
+    if (!from || !copies(r)) return;
+    try {
+      const { at } = await api.keyframe(item.id, from);
+      const { r, parts, length } = now.current;
+      if (parts[k]?.[0] !== from || Math.abs(at - from) < 0.002) return; // moved again in the meantime
+      const floor = k ? parts[k - 1][1] : 0, p = parts.map((x) => [...x] as Part);
+      p[k][0] = Math.max(at, floor);
+      set({ ...r, parts: whole1(p, length) }, "settle");
+      // Follow along only if the picture is still at the cut.
+      const v = video.current;
+      if (v?.paused && Math.abs(v.currentTime - from) < 0.05) seek(p[k][0]);
+    } catch { /* the cut stays where it was put; the server moves it when saving */ }
+  }, [item.id, set, seek]);
+
+  // Play only what is kept.
+  useEffect(() => {
+    const v = video.current!;
+    v.playbackRate = r.speed || 1;
+    v.preservesPitch = true;
+    v.muted = !!r.mute;
+  }, [r.speed, r.mute]);
+  useEffect(() => {
+    if (!playing) return;
+    let frame = 0;
+    const step = () => {
+      const v = video.current!, { parts } = now.current, t = v.currentTime;
+      const in_ = parts.findIndex(([a, b]) => t >= a - 0.05 && t < b - 0.01);
+      if (in_ < 0) {
+        const next = parts.find(([a]) => a > t);
+        if (next) { if (!v.seeking) v.currentTime = next[0]; } else { v.pause(); }
+      }
+      setAt(v.currentTime);
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [playing]);
+  const play = () => {
+    const v = video.current!;
+    if (!v.paused) { v.pause(); return; }
+    const t = v.currentTime, in_ = parts.some(([a, b]) => t >= a - 0.05 && t < b - 0.05);
+    if (!in_) v.currentTime = (parts.find(([a]) => a > t) ?? parts[0])[0];
+    void v.play().catch(() => {});
+  };
+
+  const cut = () => {
+    const t = video.current!.currentTime, p = split(parts, t);
+    if (p.length === parts.length || p.length > 50) return;
+    set({ ...r, parts: p });
+    const k = p.findIndex(([a]) => a === t);
+    setChosen(k);
+    void settle(k);
+  };
+  const edge = (end: 0 | 1) => {
+    const t = video.current!.currentTime;
+    let k = parts.findIndex(([a, b]) => t >= a && t <= b);
+    if (k < 0) k = Math.min(chosen, parts.length - 1);
+    const p = parts.map((x) => [...x] as Part), low = k && !end ? p[k - 1][1] : end ? p[k][0] + LEAST : 0, high = end ? (p[k + 1]?.[0] ?? length) : p[k][1] - LEAST;
+    p[k][end] = Math.min(high, Math.max(low, t));
+    change(p);
+    setChosen(k);
+    if (!end) void settle(k);
+  };
+  const remove = () => {
+    if (parts.length < 2) return;
+    const k = parts.indexOf(part);
+    change(parts.filter((x) => x !== part));
+    setChosen(Math.max(0, k - 1));
+    if (k < parts.length - 1) setTimeout(() => void settle(k)); // the part after it now starts with a cut
+  };
+  useKeys((e) => {
+    const t = e.target as HTMLElement;
+    if (e.ctrlKey || e.metaKey || e.altKey || t.closest("[role=slider], [role=radiogroup], input, .frame")) return;
+    if (e.key === " " && !t.closest("button")) play();
+    else if (e.key === "s") cut();
+    else if (e.key === "i") edge(0);
+    else if (e.key === "o") edge(1);
+    else if (e.key === "Delete" || e.key === "Backspace") remove();
+    else if (e.key === "ArrowLeft" || e.key === "ArrowRight") seek(Math.min(length, Math.max(0, video.current!.currentTime + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30))));
+    else return;
+    e.preventDefault();
+  });
+
+  const [w, h] = size, cropping = tab === "crop";
+  const [tw, th] = turned(r, w, h), view = cropping ? whole : (r.crop ?? whole);
+  const [cw, ch] = within((view[2] * tw) / (view[3] * th), room, cropping ? 26 : 0);
+  const fast = copies(r), cuts = !!tidy({ parts: whole1(parts, length) }).parts;
+  const done = () => { const l = joined(parts); return tidy({ ...r, parts: whole1(l, length) }); };
+  const side = (
+    <>
+      <Switch label="Tools" value={tab} onChange={setTab} items={tabs} />
+      <div className="panel">
+        {tab === "cut" && (
+          <div className="stack">
+            <div className="two">
+              <Button look="soft" title="i" onClick={() => edge(0)}>Start here</Button>
+              <Button look="soft" title="o" onClick={() => edge(1)}>End here</Button>
+              <Button look="soft" title="s" onClick={cut}><ScissorsIcon />Split</Button>
+              <Button look="soft" title="Delete" disabled={parts.length < 2} onClick={remove}><Trash2Icon />Delete part</Button>
+            </div>
+            <p className="hint">To cut out the middle, split before and after it, then delete that part.</p>
+            {cuts && (r.exact || fast) && <>
+              <h3>Where it cuts</h3>
+              <Switch label="Where it cuts" value={r.exact ? "exact" : "fast"} items={[["fast", "Nearest"], ["exact", "Exact"]]}
+                onChange={(v) => { set({ ...r, exact: v === "exact" }); if (v === "fast") for (const k of parts.keys()) setTimeout(() => void settle(k)); }} />
+              <p className="hint">{r.exact ? "Cuts on the exact frame. The video has to be encoded again, which takes a while." : "Starts move back to the nearest point where the video can be cut without encoding it again."}</p>
+            </>}
+          </div>
+        )}
+        {tab === "speed" && (
+          <div className="stack">
+            <h3>Speed</h3>
+            <div className="shapes" role="group" aria-label="Speed">
+              {speeds.map(([v, name]) => <Button key={v} look="small soft" aria-pressed={(r.speed || 1) === Number(v)} onClick={() => set({ ...r, speed: Number(v) })}>{name}</Button>)}
+            </div>
+            <h3>Sound</h3>
+            <Checkbox.Root checked={!!r.mute} onCheckedChange={(d) => set({ ...r, mute: d.checked === true })}>
+              <Checkbox.Control><Checkbox.Indicator><CheckIcon /></Checkbox.Indicator></Checkbox.Control>
+              <Checkbox.Label>Remove the sound</Checkbox.Label>
+              <Checkbox.HiddenInput />
+            </Checkbox.Root>
+          </div>
+        )}
+        {cropping && <CropPanel video r={r} w={w} h={h} lock={lock} onLock={setLock} onChange={(x) => set(x, "crop")} />}
+      </div>
+      {edits.changed && <p className="hint outcome"><strong>{tenths(lasts(r, length))} long.</strong> {fast ? "Saves quickly, with no loss of quality." : "Has to be encoded again, so saving takes a while."}</p>}
+    </>
+  );
+  return (
+    <Frame edits={edits} name={item.name} leaving={leaving} onClose={onClose} onSave={() => onSave(done())} onCopy={() => onCopy(done())} side={side}
+      stage={
+        <div className="look" ref={stage}>
+          <div className="picture" style={{ width: cw, height: ch }}>
+            <div className="clip">
+              <video ref={video} src={`/api/file/${item.id}?original`} poster={`/api/thumb/${item.id}?original`} playsInline preload="auto" style={{ width: w, height: h, transform: `matrix(${place(r, w, h, view, cw, ch).join()})` }}
+                onLoadedMetadata={(e) => { const v = e.currentTarget; setSize([v.videoWidth, v.videoHeight]); setLength(v.duration); if (parts[0][0] > 0) seek(parts[0][0]); }}
+                onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onClick={cropping ? undefined : play} />
+            </div>
+            {cropping && <Cropper r={r} w={w} h={h} lock={lock} onChange={(x) => set(x, "crop")} />}
+          </div>
+        </div>
+      }
+      tools={<>
+        <div><Button look="icon" aria-label={playing ? "Pause" : "Play"} title={playing ? "Pause (space)" : "Play (space)"} onClick={play}>{playing ? <PauseIcon /> : <PlayIcon />}</Button></div>
+        <div><span className="clock">{tenths(at)} of {tenths(length)}</span></div>
+      </>}
+      strip={length > 0 && <Cutting src={`/api/items/${item.id}/strip?original&v=${v}`} ratio={w / h} length={length} parts={parts} chosen={parts.indexOf(part)} at={at} onSeek={(t) => { video.current!.pause(); seek(t); }} onChoose={setChosen} onChange={(p) => change(p, "edge")} onSettle={settle} />} />
+  );
+}
+
+/** Nothing is said about parts when everything is kept. */
+const whole1 = (p: Part[], length: number): Recipe["parts"] => (p.length === 1 && p[0][0] < 0.02 && p[0][1] > length - 0.05 ? undefined : p);
+
+interface CuttingProps {
+  src: string; ratio: number; length: number; parts: Part[]; chosen: number; at: number;
+  onSeek: (t: number) => void; onChoose: (k: number) => void; onChange: (p: Part[]) => void; onSettle: (k: number) => void;
+}
+
+/** The whole video as a row of frames. What is kept has a border whose ends can be dragged. */
+function Cutting({ src, ratio, length, parts, chosen, at, onSeek, onChoose, onChange, onSettle }: CuttingProps) {
+  const bar = useRef<HTMLDivElement>(null), held = useRef<{ k: number; end: 0 | 1 } | null>(null);
+  const [width, height] = useRoom(bar);
+  const n = width ? Math.max(1, Math.round(width / (height * ratio))) : 0;
+  const time = (e: React.PointerEvent) => { const b = bar.current!.getBoundingClientRect(); return Math.min(length, Math.max(0, ((e.clientX - b.left) / b.width) * length)); };
+  const pull = (k: number, end: 0 | 1, t: number) => {
+    const p = parts.map((x) => [...x] as Part);
+    const low = end ? p[k][0] + LEAST : k ? p[k - 1][1] : 0, high = end ? (p[k + 1]?.[0] ?? length) : p[k][1] - LEAST;
+    p[k][end] = Math.min(high, Math.max(low, t));
+    onChange(p);
+    onSeek(end ? Math.max(0, p[k][1] - 0.03) : p[k][0]);
+  };
+  const let_go = () => { const h = held.current; held.current = null; if (h && !h.end) onSettle(h.k); };
+  const pos = (t: number) => `${(100 * t) / length}%`;
+  return (
+    <div className="strip">
+      <div className="cutting" ref={bar}
+        onPointerDown={(e) => {
+          const grip = (e.target as HTMLElement).closest<HTMLElement>("[data-end]");
+          e.currentTarget.setPointerCapture(e.pointerId);
+          if (grip) { held.current = { k: Number(grip.dataset.k), end: Number(grip.dataset.end) as 0 | 1 }; onChoose(held.current.k); return; }
+          const t = time(e), k = parts.findIndex(([a, b]) => t >= a && t <= b);
+          if (k >= 0) onChoose(k);
+          onSeek(t);
+        }}
+        onPointerMove={(e) => { if (!e.buttons) return; if (held.current) pull(held.current.k, held.current.end, time(e)); else onSeek(time(e)); }}
+        onPointerUp={let_go} onPointerCancel={let_go}>
+        <div className="frames" aria-hidden>
+          {Array.from({ length: n }, (_, i) => <i key={i} style={{ backgroundImage: `url(${src})`, backgroundPositionX: `${(Math.floor(((i + 0.5) / n) * 16) / 15) * 100}%` }} />)}
+        </div>
+        {parts.map(([a], k) => { const from = k ? parts[k - 1][1] : 0; return a > from && <u key={k} style={{ left: pos(from), width: pos(a - from) }} />; })}
+        {parts[parts.length - 1][1] < length && <u style={{ left: pos(parts[parts.length - 1][1]), right: 0 }} />}
+        {parts.map(([a, b], k) => (
+          <div key={k} className="part" data-on={k === chosen || undefined} style={{ left: pos(a), width: pos(b - a) }}>
+            {([0, 1] as const).map((end) => (
+              <b key={end} data-k={k} data-end={end} role="slider" tabIndex={0} aria-label={`${end ? "End" : "Start"} of part ${k + 1}`} aria-valuemin={0} aria-valuemax={length} aria-valuenow={end ? b : a} aria-valuetext={tenths(end ? b : a)}
+                onFocus={() => onChoose(k)} onBlur={() => { if (!end && !held.current) onSettle(k); }}
+                onKeyDown={(e) => { const d = { ArrowLeft: -0.1, ArrowRight: 0.1 }[e.key]; if (d) { e.preventDefault(); pull(k, end, (end ? b : a) + d * (e.shiftKey ? 10 : 1)); } }} />
+            ))}
+          </div>
+        ))}
+        <div className="playhead" style={{ left: pos(Math.min(at, length)) }} />
+      </div>
+    </div>
+  );
+}

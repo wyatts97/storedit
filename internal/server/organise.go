@@ -1,0 +1,274 @@
+package server
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"storedit/internal/store"
+)
+
+func number(r *http.Request, name string) int64 {
+	n, _ := strconv.ParseInt(r.PathValue(name), 10, 64) // 0 matches nothing
+	return n
+}
+
+// list answers with one JSON value per row.
+func list[T any](w http.ResponseWriter, r *http.Request, db *sql.DB, scan func(*sql.Rows) (T, error), q string, args ...any) {
+	out, err := collect(r.Context(), db, scan, q, args...)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, out)
+}
+
+func collect[T any](ctx context.Context, db *sql.DB, scan func(*sql.Rows) (T, error), q string, args ...any) ([]T, error) {
+	rows, err := db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []T{}
+	for rows.Next() {
+		v, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+func one[T any](rows *sql.Rows) (v T, err error) { err = rows.Scan(&v); return }
+
+// exec runs one change and answers 204.
+func (s *Server) exec(w http.ResponseWriter, r *http.Request, q string, args ...any) {
+	if _, err := s.Store.W.ExecContext(r.Context(), q, args...); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) tx(ctx context.Context, f func(*sql.Tx) error) error {
+	tx, err := s.Store.W.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := f(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ids reads {"ids": [...]} and returns the list as JSON, which SQLite unpacks
+// itself: one statement however many files are picked.
+func ids(w http.ResponseWriter, r *http.Request) (string, bool) {
+	var in struct{ IDs []int64 }
+	if !read(w, r, &in) {
+		return "", false
+	}
+	return pack(in.IDs), true
+}
+
+func pack(ids []int64) string {
+	if len(ids) == 0 {
+		return "[]"
+	}
+	b, _ := json.Marshal(ids)
+	return string(b)
+}
+
+type group struct {
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+func scanGroup(rows *sql.Rows) (g group, err error) {
+	err = rows.Scan(&g.ID, &g.Name, &g.Count)
+	return
+}
+
+func label(name string) (string, error) {
+	name = strings.Join(strings.Fields(name), " ")
+	if name == "" || utf8.RuneCountInString(name) > 80 {
+		return "", problem("Enter a name of up to 80 characters.")
+	}
+	return name, nil
+}
+
+const shown = `f.gone = 0 AND f.trashed = 0 AND f.kind < 3`
+
+func (s *Server) albums(w http.ResponseWriter, r *http.Request) {
+	list(w, r, s.Store.R, scanGroup, `SELECT a.id, a.name, count(f.id) FROM albums a LEFT JOIN album_files x ON x.album = a.id
+		LEFT JOIN files f ON f.id = x.file AND `+shown+` GROUP BY a.id ORDER BY a.name COLLATE NOCASE`)
+}
+
+func (s *Server) tags(w http.ResponseWriter, r *http.Request) {
+	list(w, r, s.Store.R, scanGroup, `SELECT t.id, t.name, count(*) FROM tags t JOIN tag_files x ON x.tag = t.id
+		JOIN files f ON f.id = x.file AND `+shown+` GROUP BY t.id ORDER BY t.name COLLATE NOCASE`)
+}
+
+func (s *Server) albumFiles(w http.ResponseWriter, r *http.Request) {
+	list(w, r, s.Store.R, one[int64], `SELECT file FROM album_files WHERE album = ?`, number(r, "id"))
+}
+
+func (s *Server) tagFiles(w http.ResponseWriter, r *http.Request) {
+	list(w, r, s.Store.R, one[int64], `SELECT file FROM tag_files WHERE tag = ?`, number(r, "id"))
+}
+
+func (s *Server) favourites(w http.ResponseWriter, r *http.Request) {
+	list(w, r, s.Store.R, one[int64], `SELECT file FROM favourites WHERE user = ?`, who(r).ID)
+}
+
+// putAlbum and putTag add files to the one with this name, making it if needed.
+func (s *Server) putAlbum(w http.ResponseWriter, r *http.Request) {
+	s.put(w, r, `INSERT INTO albums (name, created) VALUES (?, unixepoch()) ON CONFLICT (name) DO UPDATE SET name = name RETURNING id, name`,
+		`INSERT OR IGNORE INTO album_files (album, file) SELECT ?, f.id FROM json_each(?) j JOIN files f ON f.id = j.value`)
+}
+
+func (s *Server) putTag(w http.ResponseWriter, r *http.Request) {
+	s.put(w, r, `INSERT INTO tags (name) VALUES (?) ON CONFLICT (name) DO UPDATE SET name = name RETURNING id, name`,
+		`INSERT OR IGNORE INTO tag_files (tag, file) SELECT ?, f.id FROM json_each(?) j JOIN files f ON f.id = j.value`)
+}
+
+func (s *Server) put(w http.ResponseWriter, r *http.Request, find, add string) {
+	var in struct {
+		Name string
+		IDs  []int64
+	}
+	if !read(w, r, &in) {
+		return
+	}
+	name, err := label(in.Name)
+	if err != nil {
+		refuse(w, err)
+		return
+	}
+	var g group
+	err = s.tx(r.Context(), func(tx *sql.Tx) error {
+		if err := tx.QueryRow(find, name).Scan(&g.ID, &g.Name); err != nil {
+			return err
+		}
+		_, err := tx.Exec(add, g.ID, pack(in.IDs))
+		return err
+	})
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, g)
+}
+
+// take removes files from an album or tag.
+func (s *Server) take(q string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if l, ok := ids(w, r); ok {
+			s.exec(w, r, q, number(r, "id"), l)
+		}
+	}
+}
+
+func (s *Server) rename(groups string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Name string }
+		if !read(w, r, &in) {
+			return
+		}
+		name, err := label(in.Name)
+		if err != nil {
+			refuse(w, err)
+			return
+		}
+		id := number(r, "id")
+		res, err := s.Store.W.ExecContext(r.Context(), `UPDATE `+groups+` SET name = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM `+groups+` WHERE name = ? AND id <> ?)`, name, id, name, id)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			http.Error(w, "That name is already used.", http.StatusUnprocessableEntity)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// remove deletes an album or tag. The files in it stay.
+func (s *Server) remove(groups string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		s.exec(w, r, `DELETE FROM `+groups+` WHERE id = ?`, number(r, "id"))
+	}
+}
+
+func (s *Server) favourite(on bool) http.HandlerFunc {
+	q := `DELETE FROM favourites WHERE user = ? AND file IN (SELECT value FROM json_each(?))`
+	if on {
+		q = `INSERT OR IGNORE INTO favourites (user, file) SELECT ?, f.id FROM json_each(?) j JOIN files f ON f.id = j.value`
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		if l, ok := ids(w, r); ok {
+			s.exec(w, r, q, who(r).ID, l)
+		}
+	}
+}
+
+// trash hides files; the files themselves are not touched.
+func (s *Server) trash(on bool) http.HandlerFunc {
+	q := `UPDATE files SET trashed = 0 WHERE id IN (SELECT value FROM json_each(?))`
+	if on {
+		q = `UPDATE files SET trashed = unixepoch() WHERE trashed = 0 AND id IN (SELECT value FROM json_each(?))`
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		if l, ok := ids(w, r); ok {
+			s.exec(w, r, q, l)
+			s.stale.Store(true)
+		}
+	}
+}
+
+// erase deletes trashed files for good, but only ones Storedit stored itself.
+// Files in the owner's media folder are left where they are.
+func (s *Server) erase(w http.ResponseWriter, r *http.Request) {
+	l, ok := ids(w, r)
+	if !ok {
+		return
+	}
+	found, err := collect(r.Context(), s.Store.R, scanPlace,
+		`SELECT id, root, dir, name FROM files WHERE trashed > 0 AND root = ? AND id IN (SELECT value FROM json_each(?))`, store.Uploads, l)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	done := []int64{}
+	for _, i := range found {
+		if err := os.Remove(s.path(i)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			log.Printf("deleting %s: %v", s.path(i), err)
+			continue
+		}
+		done = append(done, i.ID)
+	}
+	if _, err := s.Store.W.ExecContext(context.WithoutCancel(r.Context()), `DELETE FROM files WHERE id IN (SELECT value FROM json_each(?))`, pack(done)); err != nil {
+		fail(w, err)
+		return
+	}
+	s.dropEdited(done)
+	s.stale.Store(true)
+	reply(w, map[string]any{"deleted": done})
+}
+
+func scanPlace(rows *sql.Rows) (i Item, err error) {
+	err = rows.Scan(&i.ID, &i.Root, &i.Dir, &i.disk)
+	return
+}

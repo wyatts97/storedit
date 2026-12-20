@@ -1,0 +1,22 @@
+# Storedit. Set your media folder below, then:   docker compose up -d
+# The link for creating your account is in:      docker compose logs storedit
+services:
+  storedit:
+    image: storedit
+    build:
+      context: .
+      args:
+        GPU: amd intel # drivers to include: amd, intel, both, or none
+    restart: unless-stopped
+    ports:
+      - "8420:8420"
+    volumes:
+      - /path/to/your/media:/media:ro # your photos and videos, only ever read
+      - ./data:/data # the index, accounts, uploads and edits: back this up
+    devices:
+      - /dev/dri:/dev/dri # the graphics card; remove these two lines if there is none
+    environment:
+      STOREDIT_URL: "" # your https address, such as https://media.example.com
+      STOREDIT_USER: "1000:1000" # who owns the data folder; "id" shows your numbers
+    security_opt:
+      - no-new-privileges:true

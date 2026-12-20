@@ -1,0 +1,205 @@
+package clip
+
+import (
+	"context"
+	"errors"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"storedit/internal/edit"
+)
+
+func TestBudget(t *testing.T) {
+	uhd := Clip{W: 3840, H: 2160, Rate: 60, Audio: true}
+	for _, x := range []struct {
+		name    string
+		seconds float64
+		w       Want
+		side    int
+		fps     float64
+		fails   bool
+	}{
+		{"a minute in 20 MB", 60, Want{Format: "h264", Fit: 20e6}, 1080, 30, true},
+		{"half a minute in 50 MB", 30, Want{Format: "h264", Fit: 50e6}, 1440, 60, true},
+		{"ten minutes in 20 MB", 600, Want{Format: "h264", Fit: 20e6}, 240, 60, true},
+		{"a size of one's own", 60, Want{Format: "h264", Fit: 20e6, Side: 480}, 480, 60, true},
+		{"three hours in 5 MB", 10800, Want{Format: "h264", Fit: 5e6}, 0, 0, false},
+	} {
+		c := uhd
+		c.Length = x.seconds
+		rate, sound, side, fps, err := budget(c, x.w)
+		if (err == nil) != x.fails {
+			t.Errorf("%s: %v", x.name, err)
+			continue
+		}
+		t.Logf("%s: %d kbit/s picture, %d sound, %d lines, %.0f fps", x.name, rate/1000, sound/1000, side, fps)
+		if err == nil && float64(rate+sound)*x.seconds/8 > float64(x.w.Fit) {
+			t.Errorf("%s: %d bits a second do not fit", x.name, rate+sound)
+		}
+		if err == nil && x.w.Side > 0 && side != x.w.Side {
+			t.Errorf("%s: %d lines", x.name, side)
+		}
+	}
+}
+
+func size(t *testing.T, p string) int64 {
+	t.Helper()
+	fi, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fi.Size()
+}
+
+func TestConvert(t *testing.T) {
+	tool := Find()
+	if !tool.Ready() {
+		t.Skip("ffmpeg is not installed")
+	}
+	ctx := context.Background()
+	noisy := make10(t, tool, "big.mp4", "-vf", "noise=alls=40:allf=t", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "-pix_fmt", "yuv420p", "-c:a", "aac",
+		"-metadata", "location=+51.5-000.1/", "-metadata", "title=secret", "-movflags", "use_metadata_tags")
+	plain := make10(t, tool, "plain.mp4")
+	mkv := make10(t, tool, "in.mkv", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "libopus")
+	for _, x := range []struct {
+		name, src string
+		w         Want
+		codec     string
+		W, H      int
+	}{
+		{"fit", noisy, Want{Format: "h264", Fit: 2e6}, "h264", 0, 0},
+		{"fit hevc", noisy, Want{Format: "hevc", Fit: 1e6, Side: 240}, "hevc", 426, 240},
+		{"smaller", plain, Want{Format: "h264", Level: Good, Side: 180}, "h264", 320, 180},
+		{"never larger", plain, Want{Format: "hevc", Level: Small, Side: 1080}, "hevc", 640, 360},
+		{"av1", plain, Want{Format: "av1", Level: Small, Side: 180}, "av1", 320, 180},
+		{"same", mkv, Want{Format: "same"}, "h264", 640, 360},
+		{"gif", plain, Want{Format: "gif", Side: 120}, "gif", 214, 120},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			t.Parallel()
+			if err := x.w.Check(); err != nil {
+				t.Fatal(err)
+			}
+			out := filepath.Join(t.TempDir(), "out"+x.w.Ext())
+			if err := tool.Convert(ctx, x.src, out, x.w, nil); err != nil {
+				t.Fatal(err)
+			}
+			c, err := tool.Probe(ctx, out)
+			if err != nil || c.Codec != x.codec || math.Abs(c.Length-10) > 0.2 || x.W > 0 && (c.W != x.W || c.H != x.H) {
+				t.Fatalf("got %+v, %v", c, err)
+			}
+			if n := size(t, out); x.w.Fit > 0 && (n > x.w.Fit || n < x.w.Fit*8/10) {
+				t.Errorf("%d bytes do not fit in %d, or waste it", n, x.w.Fit)
+			}
+			if b, _ := os.ReadFile(out); strings.Contains(string(b), "secret") || strings.Contains(string(b), "+51.5") {
+				t.Error("the copy still says where it was made")
+			}
+		})
+	}
+	t.Run("light", func(t *testing.T) {
+		out := filepath.Join(t.TempDir(), "out.mp4")
+		if err := tool.Light(ctx, noisy, out, nil); err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(out); strings.Contains(string(b), "secret") || strings.Contains(string(b), "+51.5") {
+			t.Error("the copy for a link still says where it was made")
+		}
+	})
+	var small Already
+	if err := tool.Convert(ctx, plain, filepath.Join(t.TempDir(), "out.mp4"), Want{Format: "h264", Fit: 900e6}, nil); !errors.As(err, &small) {
+		t.Errorf("a video that fits already gave %v", err)
+	}
+}
+
+// Runs only where there is a graphics card that can encode.
+func TestGraphicsCard(t *testing.T) {
+	tool := Find()
+	if !tool.Ready() {
+		t.Skip("ffmpeg is not installed")
+	}
+	ctx := context.Background()
+	if err := tool.Detect(ctx, "nonsense"); err == nil {
+		t.Error("a kind that does not exist was accepted")
+	}
+	if err := tool.Detect(ctx, "auto"); err != nil {
+		t.Fatal(err)
+	}
+	src := make10(t, tool, "a.mp4")
+	e := tool.Engine()
+	if e == nil {
+		t.Skip("no graphics card can encode here")
+	}
+	t.Logf("%s: %v", e, e.Codecs)
+	for codec := range e.Codecs {
+		if !e.Codecs[codec] {
+			continue
+		}
+		for name, spec := range map[string]Spec{"level": {Codec: codec, Level: Good}, "rate": {Codec: codec, Rate: 900_000}, "cap": {Codec: codec, Level: Good, Cap: 900_000}} {
+			c, err := tool.Probe(ctx, src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, out := resize(c, 180, 0, spec), filepath.Join(t.TempDir(), "o.mp4")
+			s.large = true
+			if err := tool.run(ctx, s.args(e, false, out), 10, nil); err != nil {
+				t.Errorf("%s %s: %v", codec, name, err)
+				continue
+			}
+			if err := tool.sound(ctx, s, out); err != nil {
+				t.Errorf("%s %s: %v", codec, name, err)
+			}
+			if d := apart(frame(t, tool, out, 3), frame(t, tool, src, 3), func(x, y int) (int, int) { return 2 * x, 2 * y }); d > 14 {
+				t.Errorf("%s %s: the picture is off by %.1f", codec, name, d)
+			}
+			if n := size(t, out); name != "level" && n > 1_900_000 {
+				t.Errorf("%s %s: %d bytes", codec, name, n)
+			}
+		}
+	}
+}
+
+// A card that stops working must not stop the work.
+func TestCardFails(t *testing.T) {
+	tool := Find()
+	if !tool.Ready() {
+		t.Skip("ffmpeg is not installed")
+	}
+	tool.gpu.Store(&Engine{Kind: "vaapi", Device: "/dev/dri/none", Codecs: map[string]bool{"h264": true}})
+	src, out := make10(t, tool, "a.mp4"), filepath.Join(t.TempDir(), "out.mp4")
+	if err := tool.Edit(context.Background(), src, out, edit.Recipe{Speed: 2}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := tool.Convert(context.Background(), src, out, Want{Format: "h264", Side: 180}, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBrake(t *testing.T) {
+	tool := Find()
+	if !tool.Ready() {
+		t.Skip("ffmpeg is not installed")
+	}
+	src, out := make10(t, tool, "a.mp4"), filepath.Join(t.TempDir(), "out.mp4")
+	if err := exec.Command(tool.FFmpeg, "-v", "error", "-stream_loop", "6", "-i", src, "-c", "copy", out).Run(); err != nil {
+		t.Fatal(err)
+	}
+	tool.Brake.Set(true)
+	end := make(chan error)
+	go func() {
+		end <- tool.Edit(context.Background(), out, filepath.Join(t.TempDir(), "slow.mp4"), edit.Recipe{Speed: 1.5}, func(float64) {})
+	}()
+	select {
+	case err := <-end:
+		t.Fatalf("it went on while paused: %v", err)
+	case <-time.After(2 * time.Second):
+	}
+	tool.Brake.Set(false)
+	if err := <-end; err != nil {
+		t.Fatal(err)
+	}
+}

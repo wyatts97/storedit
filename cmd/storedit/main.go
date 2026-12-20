@@ -1,0 +1,202 @@
+// Storedit: store your photos and videos, and edit them in the same place.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"storedit/internal/clip"
+	"storedit/internal/scan"
+	"storedit/internal/server"
+	"storedit/internal/store"
+	"storedit/internal/thumb"
+	"storedit/web"
+)
+
+func main() {
+	media := flag.String("media", "", "folder with your photos and videos (only ever read)")
+	data := flag.String("data", "data", "folder for the index, accounts and thumbnails")
+	uploads := flag.String("uploads", "", "folder where uploads and finished videos are stored (default: uploads, inside the data folder)")
+	addr := flag.String("addr", "127.0.0.1:8420", "address to listen on; use 0.0.0.0:8420 to reach it from other computers")
+	urls := flag.String("url", "", "public address set up in your reverse proxy, such as https://media.example.com; separate several with commas")
+	gpu := flag.String("gpu", "auto", "graphics card for encoding: auto, off, vaapi (AMD and Intel on Linux), nvenc (NVIDIA), qsv (Intel) or amf (AMD)")
+	every := flag.Duration("every", time.Hour, "how often to look for new files; 0 for only at the start")
+	reset := flag.String("reset-password", "", "name of an account to give a new password, then exit")
+	user := flag.String("user", "", "user and group to run as when started by root, such as 1000:1000 (not on Windows)")
+	scanOnly := flag.Bool("scan", false, "scan once, print the time and exit")
+	// Each can be set in the environment too, as STOREDIT_MEDIA and so on.
+	flag.VisitAll(func(f *flag.Flag) {
+		name := "STOREDIT_" + strings.ToUpper(strings.ReplaceAll(f.Name, "-", "_"))
+		if v := os.Getenv(name); v != "" {
+			if err := f.Value.Set(v); err != nil {
+				log.Fatalf("%s: %v", name, err)
+			}
+		}
+	})
+	flag.Parse()
+	if err := become(*user, *data, *uploads); err != nil {
+		log.Fatal(err)
+	}
+	if err := run(*media, *data, *uploads, *addr, *urls, *gpu, *reset, *every, *scanOnly); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(media, data, uploads, addr, urls, gpu, reset string, every time.Duration, scanOnly bool) error {
+	public, err := server.ParseURLs(urls)
+	if err != nil {
+		return err
+	}
+	if reset != "" {
+		st, err := store.Open(filepath.Join(data, "storedit.db"))
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		p, err := server.ResetPassword(context.Background(), st, reset)
+		if err == nil {
+			fmt.Printf("The new password for %s is %s\nChange it after signing in.\n", reset, p)
+		}
+		return err
+	}
+	if media == "" {
+		return fmt.Errorf("choose a media folder with -media")
+	}
+	if f, err := os.Open(media); err != nil {
+		return fmt.Errorf("the media folder cannot be opened: %w", err)
+	} else if _, err = f.Readdirnames(1); err != nil && err != io.EOF {
+		return fmt.Errorf("the media folder cannot be read: %w", err)
+	} else {
+		f.Close()
+	}
+	if err := os.MkdirAll(data, 0o700); err != nil { // holds accounts
+		return err
+	}
+	if f, err := os.CreateTemp(data, ".try-*"); err != nil {
+		return fmt.Errorf("the data folder cannot be written to: %w", err)
+	} else {
+		f.Close()
+		os.Remove(f.Name())
+	}
+	if uploads == "" {
+		uploads = filepath.Join(data, "uploads")
+	}
+	if err := apart(media, uploads); err != nil {
+		return err
+	}
+	st, err := store.Open(filepath.Join(data, "storedit.db"))
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if scanOnly {
+		r, err := scan.Run(ctx, st, store.Media, media, nil)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%d files in %v: %d new, %d changed, %d moved, %d removed, %d unreadable\n", r.Files, r.Took.Round(time.Millisecond), r.Added, r.Changed, r.Moved, r.Removed, r.Unreadable)
+		return nil
+	}
+
+	clips := clip.Find()
+	if !clips.Ready() {
+		log.Print("ffmpeg and ffprobe were not both found, so videos cannot be edited and may have no thumbnails")
+	}
+	s := &server.Server{Store: st, Thumbs: thumb.New(filepath.Join(data, "thumbs"), clips.FFmpeg), Clips: clips, Root: media,
+		Uploads: uploads, Web: web.Files(), URLs: public}
+	if err := s.Reload(ctx); err != nil { // show the last known library at once
+		return err
+	}
+	go func() {
+		for {
+			if err := s.Rescan(ctx); err != nil && ctx.Err() == nil {
+				log.Printf("scan: %v", err)
+			}
+			s.Prepare(ctx)
+			if every <= 0 {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(every):
+			}
+		}
+	}()
+	working := make(chan struct{})
+	go func() {
+		defer close(working)
+		if err := clips.Detect(ctx, gpu); err != nil {
+			log.Print(err)
+		}
+		if e := clips.Engine(); e != nil {
+			log.Printf("Videos are encoded by %s", e)
+		} else {
+			log.Print("Videos are encoded by the processor")
+		}
+		s.Work(ctx)
+	}()
+	defer func() { stop(); <-working }() // ffmpeg stops before the database closes
+	h := &http.Server{Addr: addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		h.Shutdown(c)
+	}()
+	at := "http://" + addr
+	if host, port, err := net.SplitHostPort(addr); err == nil && (host == "" || net.ParseIP(host).IsUnspecified()) {
+		at = "http://ADDRESS-OF-THIS-SERVER:" + port
+	}
+	log.Printf("Storedit is at %s", at)
+	for _, u := range public {
+		log.Printf("Public address: %s", u)
+	}
+	code, err := s.SetupCode(ctx)
+	if err != nil {
+		return err
+	}
+	if code != "" {
+		if len(public) > 0 {
+			at = public[0]
+		}
+		log.Printf("Create your account at %s/#setup=%s", at, code)
+	}
+	if err := h.ListenAndServe(); err != http.ErrServerClosed {
+		return err
+	}
+	return nil
+}
+
+// apart refuses to store uploads inside the media folder: that folder is only
+// ever read, and files in both places would show up twice.
+func apart(media, uploads string) error {
+	a, err := filepath.Abs(media)
+	if err != nil {
+		return err
+	}
+	b, err := filepath.Abs(uploads)
+	if err != nil {
+		return err
+	}
+	for _, p := range [][2]string{{a, b}, {b, a}} {
+		if rel, err := filepath.Rel(p[0], p[1]); err == nil && filepath.IsLocal(rel) {
+			return fmt.Errorf("the uploads folder %q and the media folder %q must be separate, not one inside the other", b, a)
+		}
+	}
+	return nil
+}
