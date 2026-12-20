@@ -28,13 +28,22 @@ const (
 )
 
 var kinds = map[string]Kind{
-	".jpg": Photo, ".jpeg": Photo, ".png": Photo, ".gif": Photo, ".webp": Photo,
+	".jpg": Photo, ".jpeg": Photo, ".png": Photo, ".gif": Photo, ".webp": Photo, ".heic": Photo, ".heif": Photo, ".hif": Photo,
 	".mp4": Video, ".mov": Video, ".m4v": Video, ".mkv": Video, ".webm": Video,
 	".mp3": Sound, ".m4a": Sound, ".aac": Sound, ".wav": Sound, ".flac": Sound, ".ogg": Sound, ".opus": Sound,
 }
 
 // KindOf decides from the file name alone, so a scan never opens other files.
 func KindOf(name string) Kind { return kinds[strings.ToLower(filepath.Ext(name))] }
+
+// IsHEIC says whether a photo needs ffmpeg to be drawn, and a JPEG copy to be shown in browsers.
+func IsHEIC(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".heic", ".heif", ".hif":
+		return true
+	}
+	return false
+}
 
 type Info struct {
 	Width, Height int // as displayed, after rotation
@@ -55,6 +64,19 @@ func Read(r io.ReadSeeker, size int64, name string) (Info, error) {
 	case ".png", ".gif", ".webp":
 		c, _, err := image.DecodeConfig(r)
 		return Info{Width: c.Width, Height: c.Height, Orientation: 1}, err
+	case ".heic", ".heif", ".hif":
+		h, err := ReadHEIF(r, size)
+		if err != nil {
+			return Info{}, err
+		}
+		var in Info
+		if len(h.Exif) > 0 {
+			readEXIF(h.Exif, &in)
+		}
+		// The header's own turn is what counts, and ffmpeg applies it as it draws.
+		in.Width, in.Height, _ = h.Shown()
+		in.Orientation = 1
+		return in, nil
 	}
 	if KindOf(name) == Sound { // how long it lasts is found when the studio asks
 		return Info{}, nil

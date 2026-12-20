@@ -32,6 +32,27 @@ func WriteJPEG(w io.Writer, m image.Image, quality int, original io.Reader) erro
 	return nil
 }
 
+// WriteJPEGExif encodes a JPEG with EXIF taken from another kind of file, such as a HEIC photo.
+func WriteJPEGExif(w io.Writer, m image.Image, quality int, exif []byte) error {
+	if len(exif) < 8 || len(exif) > 65000 {
+		return jpeg.Encode(w, m, &jpeg.Options{Quality: quality})
+	}
+	seg := make([]byte, 0, 10+len(exif))
+	seg = append(seg, 0xFF, 0xE1, byte((8+len(exif))>>8), byte(8+len(exif)))
+	seg = append(append(seg, "Exif\x00\x00"...), exif...)
+	upright(seg[10:])
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, m, &jpeg.Options{Quality: quality}); err != nil {
+		return err
+	}
+	for _, p := range [][]byte{b.Bytes()[:2], seg, b.Bytes()[2:]} {
+		if _, err := w.Write(p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // keepHeaders returns the EXIF and ICC segments of a JPEG, or nothing.
 func keepHeaders(r *bufio.Reader) (out [][]byte) {
 	if b, err := r.Peek(2); err != nil || b[0] != 0xFF || b[1] != 0xD8 {

@@ -47,7 +47,7 @@ const alive = `(s.ends = 0 OR s.ends > unixepoch())`
 
 // inShare finds the files of share ?1.
 const inShare = `(f.id IN (SELECT file FROM share_files WHERE share = ?1)
-	OR f.id IN (SELECT x.file FROM album_files x JOIN shares s ON s.album = x.album WHERE s.id = ?1)) AND f.gone = 0 AND f.trashed = 0`
+	OR f.id IN (SELECT x.file FROM album_files x JOIN shares s ON s.album = x.album WHERE s.id = ?1)) AND f.gone = 0 AND f.trashed = 0 AND f.hidden = 0`
 
 const shares = `SELECT s.id, s.token, s.name, coalesce(s.album, 0), s.pass, s.ends, s.originals, s.by, s.made, s.views FROM shares s`
 

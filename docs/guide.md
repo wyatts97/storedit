@@ -6,6 +6,8 @@
 - [Share](#share)
 - [Put videos together in the studio](#put-videos-together-in-the-studio)
 - [Make pictures in designs](#make-pictures-in-designs)
+- [Where new files go](#where-new-files-go)
+- [Coming from Immich](#coming-from-immich)
 
 ## Organise
 
@@ -92,4 +94,53 @@ photos, the first fills the background and the others go along the bottom.
 
 Keys: Delete removes, Ctrl+D duplicates, Ctrl+C, X and V copy, cut and paste, Ctrl+A picks all. The arrows move a pixel, or
 ten with Shift. `[` and `]` move a layer down or up, Enter types in a text layer and Escape lets go. Designs need a window
-at least 900 pixels wide. RAW files, healing and HEIC photos are not there yet.
+at least 900 pixels wide. RAW files and healing are not there yet.
+
+## Where new files go
+
+Uploads and imports go in Storedit's uploads folder, filed by the date they were taken. An admin picks the layout in
+Settings, under Folders for new files:
+
+| Layout | A photo from 6 May 2024 |
+| --- | --- |
+| Year and month (the first choice) | `2024/05/IMG_1234.jpg` |
+| Year | `2024/IMG_1234.jpg` |
+| Day | `2024/05/06/IMG_1234.jpg` |
+| One folder | `IMG_1234.jpg` |
+
+Changing it only changes where new files go. Files keep the name they had on the camera or phone; a name that is taken
+gets a number, such as `IMG_1234 (2).jpg`. Your media folder is never written to.
+
+## Coming from Immich
+
+Storedit copies every photo and video out of Immich, with what Immich knows about them, into the folder `immich-import`,
+filed by the layout above: for example `immich-import/2024/05/IMG_1234.HEIC`. Nothing in Immich is changed, so you can
+keep both for as long as you like.
+
+1. In Immich, open Account settings, then API keys, and make a key with every permission.
+2. In Storedit, open Settings, then Import from Immich. Give Immich's address as you open it in a browser, such as
+   `http://192.168.1.20:2283`, and the key.
+3. Leave the page open or not: the copying goes on in the server. Settings shows how far it has got, and Stop ends it.
+   What was copied by then is kept.
+
+Make sure the uploads folder has room for the whole library: Storedit checks before it starts. Each copy is checked
+against Immich's checksum.
+
+What comes over:
+
+| In Immich | In Storedit |
+| --- | --- |
+| Photos and videos | Copies under their names from the phone, on the date they were taken |
+| Albums, including those shared with you | Albums of the same name |
+| Tags, such as `Travel/Spain` | Tags with the whole name |
+| Favourites | Favourites of whoever runs the import |
+| Archive | The tag Archived |
+| Trash | Trash |
+| The moving part of a live or motion photo | Copied and hidden; the photo is shown |
+
+A file the library has already, byte for byte, is not copied again: the album and tags go on the one you have. Kinds of
+file Storedit does not show yet, such as RAW photos, stay in Immich and are listed.
+
+Import once for each person with photos in Immich, with their own key. Importing again copies only what is new since, with
+its albums and tags, and leaves alone what you changed in Storedit; a file you deleted in Storedit is not copied back.
+Faces, places on a map, people and descriptions are not brought over.

@@ -287,7 +287,7 @@ func (s *Server) applyRules(ctx context.Context) error {
 		err := s.tx(ctx, func(tx *sql.Tx) error {
 			var files string
 			err := tx.QueryRow(`SELECT coalesce(json_group_array(f.id), '[]') FROM files f WHERE f.kind = ? AND f.size > ? AND f.id > ? AND f.source = 0
-				AND f.gone = 0 AND f.trashed = 0 AND f.mtime < ? AND NOT (f.root = ? AND f.dir IN ('Edited', 'Converted', 'Studio'))
+				AND f.gone = 0 AND f.trashed = 0 AND f.hidden = 0 AND f.mtime < ? AND NOT (f.root = ? AND f.dir IN ('Edited', 'Converted', 'Studio'))
 				AND NOT EXISTS (SELECT 1 FROM rule_files x WHERE x.rule = ? AND x.file = f.id)`,
 				int64(x.Kind), x.Over, x.since, time.Now().Add(-2*time.Minute).UnixNano(), store.Uploads, x.ID).Scan(&files)
 			if err != nil || files == "[]" {

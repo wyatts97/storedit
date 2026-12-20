@@ -108,7 +108,7 @@ func label(name string) (string, error) {
 	return name, nil
 }
 
-const shown = `f.gone = 0 AND f.trashed = 0 AND f.kind < 3`
+const shown = `f.gone = 0 AND f.trashed = 0 AND f.kind < 3 AND f.hidden = 0`
 
 func (s *Server) albums(w http.ResponseWriter, r *http.Request) {
 	list(w, r, s.Store.R, scanGroup, `SELECT a.id, a.name, count(f.id) FROM albums a LEFT JOIN album_files x ON x.album = a.id

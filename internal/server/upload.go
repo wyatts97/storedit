@@ -193,7 +193,7 @@ func (s *Server) finish(ctx context.Context, u upload) (id int64, duplicate bool
 		if !info.Taken.IsZero() {
 			at = info.Taken
 		}
-		if id, err = s.keep(ctx, tmp, at.UTC().Format("2006/01"), u.Name, info); err != nil {
+		if id, err = s.keep(ctx, tmp, s.folder(ctx, "", at), u.Name, info); err != nil {
 			return 0, false, err
 		}
 	}
@@ -241,6 +241,35 @@ func equal(a, b string) bool {
 			return over(e) && over(f)
 		}
 	}
+}
+
+// Layouts of the folders that uploads and imports are filed in, by the date taken.
+var layouts = map[string]string{"month": "2006/01", "year": "2006", "day": "2006/01/02", "none": ""}
+
+// folder is where a new file taken at this time goes, inside base, as the setting says.
+func (s *Server) folder(ctx context.Context, base string, at time.Time) string {
+	var l string
+	s.Store.R.QueryRowContext(ctx, `SELECT value FROM settings WHERE name = 'layout'`).Scan(&l)
+	f, ok := layouts[l]
+	if !ok {
+		f = layouts["month"]
+	}
+	if f != "" {
+		f = at.UTC().Format(f)
+	}
+	return strings.Trim(base+"/"+f, "/")
+}
+
+func (s *Server) setLayout(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Layout string }
+	if !read(w, r, &in) {
+		return
+	}
+	if _, ok := layouts[in.Layout]; !ok {
+		refuse(w, problem("Pick month, year, day or none."))
+		return
+	}
+	s.exec(w, r, `INSERT INTO settings (name, value) VALUES ('layout', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value`, in.Layout)
 }
 
 // keep moves a finished file into Storedit's own folder and indexes it. It

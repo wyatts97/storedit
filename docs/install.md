@@ -8,6 +8,7 @@ Storedit is one program, with ffmpeg beside it. Run it in Docker, which brings e
 - [Run it without Docker](#run-it-without-docker)
 - [Options](#options)
 - [Back up](#back-up)
+- [Coming from Immich](#coming-from-immich)
 - [Open it from another computer](#open-it-from-another-computer)
 
 ## Run it with Docker
@@ -68,7 +69,14 @@ Back up the data folder and the uploads folder. The `thumbs` folder can be left 
 the database in the data folder. The edited videos in `.edited`, inside the uploads folder, are best kept in the backup:
 Storedit only makes one again when you choose that version.
 
-JPEG, PNG, GIF and WebP photos and MP4, MOV, M4V, MKV and WebM videos are shown. HEIC is not supported yet.
+JPEG, PNG, GIF, WebP and HEIC photos and MP4, MOV, M4V, MKV and WebM videos are shown. HEIC photos need ffmpeg, as videos
+do; browsers are given a JPEG, and downloads are the original file.
+
+## Coming from Immich
+
+Storedit copies your photos and videos out of Immich through Immich's own API, so nothing needs mounting: see
+[Coming from Immich](guide.md#coming-from-immich). The copies go in the uploads folder, which needs room for the whole
+library. Back it up like the rest of the uploads folder.
 
 ## Open it from another computer
 

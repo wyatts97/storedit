@@ -46,8 +46,15 @@ export interface Item {
   source: Related | null; copies: Related[];
 }
 export interface Project { id: string; name: string; updated: number; kind: "video" | "design" }
-export interface Status { files: number; added: number; removed: number; unreadable: number; ms: number; convert: boolean; encoder: string; scanning: boolean; found: number }
+export interface Status { layout: Layout; files: number; added: number; removed: number; unreadable: number; ms: number; convert: boolean; encoder: string; scanning: boolean; found: number }
 export interface User { id: number; name: string; admin: boolean }
+export interface Imported {
+  version: string; listed: number; copied: number; already: number; before: number; bytes: number; albums: number; inAlbums: number;
+  tags: number; tagged: number; favourites: number; trashed: number; archived: number; liveParts: number;
+  skipped: string[]; failed: string[]; warnings: string[]; stopped: boolean;
+}
+export interface Importing { running: boolean; step: string; done: number; total: number; bytes: number; totalBytes: number; result?: Imported; error?: string }
+export type Layout = "month" | "year" | "day" | "none";
 export interface Session { user: User | null; setup?: boolean }
 
 /** Fired when the server no longer knows this visitor. */
@@ -82,6 +89,10 @@ export const api = {
   addPerson: (name: string, password: string, admin: boolean) => post<User>("/api/people", { name, password, admin }),
   removePerson: (id: number) => run("DELETE", `/api/people/${id}`),
   resetPerson: (id: number, password: string) => run("PUT", `/api/people/${id}/password`, { password }),
+  importing: () => get<Importing>("/api/import/immich"),
+  importImmich: (url: string, key: string) => run("POST", "/api/import/immich", { url, key }),
+  stopImport: () => run("DELETE", "/api/import/immich"),
+  layout: (layout: Layout) => run("PUT", "/api/layout", { layout }),
 
   library: async () => {
     // index.html asks for this early. An answer from before signing in is thrown away.

@@ -29,7 +29,7 @@ import (
 // videos are files of their own, in the .edited folder inside uploads, made by
 // the queue in jobs.go. A lost one is made again from its edit.
 
-var editable = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".webp": true}
+var editable = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".webp": true, ".heic": true, ".heif": true, ".hif": true}
 
 func (s *Server) canEdit(i Item) bool {
 	if i.Kind == meta.Video {

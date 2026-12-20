@@ -124,7 +124,14 @@ const studio = `
 ALTER TABLE projects ADD COLUMN studio INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE projects ADD COLUMN rev INTEGER NOT NULL DEFAULT 0;`
 
-const version = 4
+// Version 5: files the library does not show, such as the moving part of a live photo,
+// and which files were copied from another app. A file deleted later keeps its row, so
+// importing again does not bring it back.
+const hiding = `
+ALTER TABLE files ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0; -- 1 part of a live photo
+CREATE TABLE imported (source TEXT NOT NULL, ref TEXT NOT NULL, file INTEGER NOT NULL, PRIMARY KEY (source, ref)) WITHOUT ROWID;`
+
+const version = 5
 
 // migrate brings an older database up to date, or fills a new one.
 func migrate(ctx context.Context, db *sql.DB) error {
@@ -146,20 +153,17 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'files'`).Scan(&old); err != nil {
 		return err
 	}
-	steps := []string{files, projects, rest, editing, sharing}
-	if have == 3 {
-		steps = nil
-	} else if have == 2 {
-		steps = []string{sharing}
-	} else if have == 1 {
-		steps = []string{editing, sharing}
+	later := []string{editing, sharing, studio, hiding} // versions 2 to 5
+	steps := append([]string{files, projects, rest}, later...)
+	if have > 0 {
+		steps = later[have-1:]
 	} else if old > 0 {
-		steps = []string{`ALTER TABLE files RENAME TO files_old`, files,
+		steps = append([]string{`ALTER TABLE files RENAME TO files_old`, files,
 			`INSERT INTO files (id, dir, name, size, mtime, kind, w, h, orient, dur, taken)
 				SELECT id, dir, name, size, mtime, kind, w, h, orient, dur, taken FROM files_old`,
-			`DROP TABLE files_old`, projects, rest, editing, sharing}
+			`DROP TABLE files_old`, projects, rest}, later...)
 	}
-	for _, q := range append(steps, studio, fmt.Sprintf(`PRAGMA user_version = %d`, version)) {
+	for _, q := range append(steps, fmt.Sprintf(`PRAGMA user_version = %d`, version)) {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
 			return fmt.Errorf("updating the database: %w", err)
 		}

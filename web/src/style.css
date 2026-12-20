@@ -427,6 +427,9 @@ dd { overflow-wrap: anywhere; }
 .settings .people, .settings [data-scope="collapsible"][data-part="root"] { width: 100%; }
 .people li { display: flex; align-items: center; justify-content: space-between; min-height: 42px; }
 .people small { color: var(--dim); }
+.settings .imported { display: grid; gap: 8px; width: 100%; }
+.imported ul { display: grid; gap: 4px; padding-left: 18px; list-style: disc; color: var(--dim); }
+.imported .missing { list-style: none; padding: 0; font-size: 12px; overflow-wrap: anywhere; }
 .rules li { padding: 4px 0; }
 .rules small { display: block; font-size: 13.5px; }
 .rule { width: 100%; padding: 16px; border: 1px solid var(--line); border-radius: 16px; }

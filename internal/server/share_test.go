@@ -332,7 +332,7 @@ func TestDatabaseFromPhase2(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`DROP TABLE share_files; DROP TABLE shares; DROP TABLE rule_files; DROP TABLE rules; DROP TABLE settings; DROP INDEX files_source;
-		ALTER TABLE files DROP COLUMN label; ALTER TABLE files DROP COLUMN source; ALTER TABLE jobs DROP COLUMN low;
+		ALTER TABLE files DROP COLUMN label; ALTER TABLE files DROP COLUMN source; ALTER TABLE files DROP COLUMN hidden; DROP TABLE imported; ALTER TABLE jobs DROP COLUMN low;
 		ALTER TABLE projects DROP COLUMN studio; ALTER TABLE projects DROP COLUMN rev; PRAGMA user_version = 2;
 		INSERT INTO files (id, dir, name, size, mtime, kind, taken, edit) VALUES (7, 'a', 'b.mp4', 1, 2, 2, 3, 1);
 		INSERT INTO edits (file, body, by, made) VALUES (7, '{}', 'me', 1); INSERT INTO jobs (kind, file, edit, body, name) VALUES ('edit', 7, 1, '{}', 'b.mp4');`); err != nil {

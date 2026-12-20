@@ -2,9 +2,10 @@ import { Checkbox } from "@ark-ui/react/checkbox";
 import { Dialog } from "@ark-ui/react/dialog";
 import { createListCollection, Listbox } from "@ark-ui/react/listbox";
 import { Portal } from "@ark-ui/react/portal";
+import { Progress } from "@ark-ui/react/progress";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, FolderHeartIcon, PlusIcon, TagIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { api, clock, dayShort, files, thumb, type Group, type Kind, type Library, type Status, type User } from "./api.ts";
+import { api, bytes, clock, dayShort, files, thumb, type Group, type Importing, type Kind, type Layout, type Library, type Status, type User } from "./api.ts";
 import type { Ask } from "./App.tsx";
 import { Choice } from "./Choice.tsx";
 import Convert, { Rules } from "./Convert.tsx";
@@ -180,6 +181,14 @@ function Settings({ user, status: was, onScanned }: Props) {
             say(s.added || s.removed ? `${s.added} added, ${s.removed} removed` : "Nothing has changed");
           })}>Look for new files now</Button>
         </section>
+        {user.admin && status && (
+          <section>
+            <h2>Folders for new files</h2>
+            <p>Uploads and imports are filed by the date they were taken, such as {({ month: "2024/05", year: "2024", day: "2024/05/06", none: "all in one folder" } as const)[status.layout]}. Files already filed stay where they are.</p>
+            <Switch label="Folders for new files" value={status.layout} items={[["month", "Year and month"], ["year", "Year"], ["day", "Day"], ["none", "One folder"]]}
+              onChange={(v) => { const was = status.layout; setStatus({ ...status, layout: v as Layout }); void api.layout(v as Layout).catch((e) => { setStatus((s) => s && { ...s, layout: was }); say((e as Error).message); }); }} />
+          </section>
+        )}
         <section>
           <h2>Look</h2>
           <Switch label="Look" value={look} items={[["dark", "Dark"], ["light", "Light"], ["device", "Same as device"]]} onChange={(v) => { setLook(v as Theme); setTheme(v as Theme); }} />
@@ -190,6 +199,7 @@ function Settings({ user, status: was, onScanned }: Props) {
           {user.admin && <Rules status={status} />}
         </section>
         {user.admin && <People user={user} />}
+        {user.admin && <FromImmich onDone={() => void api.status().then((s) => { setStatus(s); onScanned(s); }, () => {})} />}
         <section>
           <h2>Signed in as {user.name}</h2>
           <Password />
@@ -224,6 +234,85 @@ function Password() {
         <PasswordField label="New password" help="At least 10 characters." name="new" required minLength={10} autoComplete="new-password" />
       </Form>
     </Fold>
+  );
+}
+
+/** Copies everything from Immich into immich-import, with its albums, tags, favourites, archive and trash. */
+function FromImmich({ onDone }: { onDone: () => void }) {
+  const [at, setAt] = useState<Importing | null>(null);
+  const { busy, run, error } = useAction();
+  useEffect(() => {
+    let stop = false, timer = 0;
+    const look = () => void api.importing().then((s) => {
+      if (stop) return;
+      setAt((was) => { if (was?.running && !s.running) onDone(); return s; });
+      if (s.running) timer = window.setTimeout(look, 700);
+    }, () => {});
+    if (at === null || at.running) look();
+    return () => { stop = true; clearTimeout(timer); };
+  }, [at?.running]); // eslint-disable-line react-hooks/exhaustive-deps
+  const r = at?.result;
+  const n = (v: number) => v.toLocaleString("en");
+  const count = (v: number, one: string, many = one + "s") => `${n(v)} ${v === 1 ? one : many}`;
+  const copying = at?.running && at.totalBytes > 0;
+  return (
+    <section>
+      <h2>Import from Immich</h2>
+      <p>Copies every photo and video from Immich into the folder immich-import, filed like your uploads, with its albums, tags, favourites, archive and trash. Immich is only read, and keeps its own copies.</p>
+      {at?.running ? (
+        <div className="stack" style={{ width: "100%" }}>
+          <Progress.Root value={copying ? Math.round((100 * at.bytes) / at.totalBytes) : at.total ? Math.round((100 * at.done) / at.total) : null} aria-label="Import">
+            <Progress.Track><Progress.Range /></Progress.Track>
+          </Progress.Root>
+          <p>{at.step}{at.total ? `: ${n(at.done)} of ${n(at.total)}` : at.done ? ` (${n(at.done)})` : ""}{copying ? `, ${bytes(at.bytes)} of ${bytes(at.totalBytes)}` : ""}…</p>
+          <div><Button look="soft small" onClick={() => void api.stopImport()}>Stop</Button></div>
+        </div>
+      ) : (
+        <>
+          {at?.error && <p className="error" role="alert">{at.error}</p>}
+          {r && (
+            <div className="imported">
+              <p>{r.stopped ? "Stopped. " : ""}From Immich {r.version}: {count(r.copied, "photo or video", "photos and videos")} copied ({bytes(r.bytes)}){r.before ? `, ${n(r.before)} copied before` : ""}{r.already ? `, ${n(r.already)} you had already` : ""}, of {n(r.listed)}.</p>
+              <ul>
+                {r.albums > 0 && <li>{count(r.albums, "album")}, {count(r.inAlbums, "file")} added to them</li>}
+                {r.tags > 0 && <li>{count(r.tags, "tag")}, {count(r.tagged, "file")} tagged{r.archived ? `, ${n(r.archived)} from the archive tagged Archived` : ""}</li>}
+                {r.favourites + r.trashed > 0 && <li>{count(r.favourites, "favourite")}, {count(r.trashed, "file")} put in the trash</li>}
+                {r.liveParts > 0 && <li>{count(r.liveParts, "live photo")} kept with the video part hidden</li>}
+              </ul>
+              {r.warnings.map((w) => <p key={w} className="error">{w}</p>)}
+              {r.failed.length > 0 && (
+                <Fold title={`${count(r.failed.length, "file")} could not be copied`}>
+                  <p>Importing again tries these again.</p>
+                  <ul className="missing">{r.failed.map((m) => <li key={m}>{m}</li>)}</ul>
+                </Fold>
+              )}
+              {r.skipped.length > 0 && (
+                <Fold title={`${count(r.skipped.length, "file")} left in Immich`}>
+                  <p>Storedit does not show these kinds of file yet.</p>
+                  <ul className="missing">{r.skipped.map((m) => <li key={m}>{m}</li>)}</ul>
+                </Fold>
+              )}
+            </div>
+          )}
+          <Fold title={r ? "Import again" : "Import"}>
+            <form className="stack" onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              void run(async () => {
+                await api.importImmich(String(f.get("url")), String(f.get("key")));
+                setAt({ running: true, step: "Starting", done: 0, total: 0, bytes: 0, totalBytes: 0 });
+              });
+            }}>
+              <TextField label="Immich address" help="As you open it in a browser, such as http://192.168.1.20:2283." name="url" type="url" required autoComplete="off" />
+              <PasswordField label="API key" help="In Immich: Account settings, API keys. Each key belongs to one person, so import once for everyone with photos. Favourites go to you." name="key" required autoComplete="new-password" />
+              <p className="hint">Importing again copies only what is new in Immich since. Make sure the uploads folder has room for the whole library.</p>
+              {error}
+              <div><Button type="submit" look="soft" busy={busy}>Import from Immich</Button></div>
+            </form>
+          </Fold>
+        </>
+      )}
+    </section>
   );
 }
 

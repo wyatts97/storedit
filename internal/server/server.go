@@ -54,6 +54,7 @@ type Server struct {
 	work      worker
 	waves     sync.Mutex
 	receiving sync.Map // uploads with a piece on its way
+	immich    importing
 }
 
 // Library is column-shaped: one array per field. For 50,000 files that is
@@ -108,7 +109,7 @@ func (s *Server) Prepare(ctx context.Context) {
 		return
 	}
 	defer s.filling.Store(false)
-	all, err := collect(ctx, s.Store.R, scanItem, items+` WHERE f.gone = 0 AND f.kind < 3 ORDER BY f.taken DESC, f.id DESC`)
+	all, err := collect(ctx, s.Store.R, scanItem, items+` WHERE f.gone = 0 AND f.kind < 3 AND f.hidden = 0 ORDER BY f.taken DESC, f.id DESC`)
 	if err != nil {
 		log.Printf("thumbnails: %v", err)
 		return
@@ -294,6 +295,10 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"POST /api/studio/picture":  m(s.savePicture),
 
 		"PUT /api/password":             m(s.changePassword),
+		"GET /api/import/immich":        a(s.importStatus),
+		"POST /api/import/immich":       a(s.startImport),
+		"DELETE /api/import/immich":     a(s.stopImport),
+		"PUT /api/layout":               a(s.setLayout),
 		"GET /api/people":               a(s.listPeople),
 		"POST /api/people":              a(s.addPerson),
 		"DELETE /api/people/{id}":       a(s.removePerson),
@@ -355,7 +360,7 @@ func reply(w http.ResponseWriter, v any) {
 }
 
 func (s *Server) getTrash(w http.ResponseWriter, r *http.Request) {
-	b, err := s.build(r.Context(), `f.gone = 0 AND f.trashed > 0`)
+	b, err := s.build(r.Context(), `f.gone = 0 AND f.trashed > 0 AND f.hidden = 0`)
 	if err != nil {
 		fail(w, err)
 		return
@@ -389,10 +394,12 @@ func (s *Server) getLibrary(w http.ResponseWriter, r *http.Request) {
 	w.Write(b)
 }
 
-func (s *Server) status(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) status(w http.ResponseWriter, r *http.Request) {
+	layout := "month"
+	s.Store.R.QueryRowContext(r.Context(), `SELECT value FROM settings WHERE name = 'layout'`).Scan(&layout)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	reply(w, map[string]any{"files": s.last.Files, "added": s.last.Added, "changed": s.last.Changed, "removed": s.last.Removed,
+	reply(w, map[string]any{"layout": layout, "files": s.last.Files, "added": s.last.Added, "changed": s.last.Changed, "removed": s.last.Removed,
 		"unreadable": s.last.Unreadable, "ms": s.last.Took.Milliseconds(), "scanning": s.busy.Load(), "found": s.found.Load(),
 		"convert": s.Clips.Ready(), "encoder": s.Clips.Engine().String(), "public": len(s.URLs) > 0})
 }
@@ -446,6 +453,7 @@ type Item struct {
 }
 
 var types = map[string]string{".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".mkv": "video/x-matroska", ".webm": "video/webm",
+	".heic": "image/heic", ".heif": "image/heif", ".hif": "image/heif",
 	".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".wav": "audio/wav", ".flac": "audio/flac", ".ogg": "audio/ogg", ".opus": "audio/ogg"}
 
 const items = `SELECT f.id, f.root, f.dir, f.name, coalesce(nullif(f.label, ''), f.name), f.size, f.mtime, f.kind, f.w, f.h, f.orient, f.dur, f.taken, f.edit,
@@ -578,7 +586,7 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	if i.Kind != meta.Photo || i.Edit == 0 && (i.Type == "image/gif" || i.Type == "image/webp" || max(i.W, i.H) <= thumb.Preview) {
+	if i.Kind != meta.Photo || i.Edit == 0 && !meta.IsHEIC(i.Name) && (i.Type == "image/gif" || i.Type == "image/webp" || max(i.W, i.H) <= thumb.Preview) {
 		s.file(w, r)
 		return
 	}
@@ -627,6 +635,14 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request) {
 // sendFile sends what is shown of a file, at its full size.
 func (s *Server) sendFile(w http.ResponseWriter, r *http.Request, i Item, download bool) {
 	p, name := s.current(i), i.Name
+	if !download && i.Edit == 0 && meta.IsHEIC(s.path(i)) { // browsers other than Safari cannot show it
+		var err error
+		if p, err = s.Thumbs.Get(r.Context(), s.source(i).Full()); err != nil {
+			fail(w, err)
+			return
+		}
+		i.Type = "image/jpeg"
+	}
 	if i.Edit > 0 {
 		if i.Kind == meta.Photo {
 			var err error

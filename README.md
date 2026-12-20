@@ -36,6 +36,9 @@ editor on top.
 
 **Library**
 - Reads your existing folders in place, and finds new files by itself
+- HEIC photos from iPhones and other phones, shown as JPEG in the browser and downloaded as they are
+- Moves over from Immich: copies every photo and video, with albums, tags, favourites, archive and trash
+- Uploads and imports filed in plain folders by year and month, or by year, by day or in one folder
 - Smooth grid, full-screen viewer with zoom and swiping, videos that play when the mouse rests on them
 - Albums, tags, favourites, search and a trash with undo
 - Uploads by button or drag and drop, in pieces that carry on after a broken connection
@@ -93,6 +96,7 @@ Checked in December 2026. Corrections are welcome.
 | --- | --- | --- | --- | --- | --- | --- |
 | Made for | Storing and editing together | Phone backup and finding photos | Sorting large photo archives | Encrypted photo backup | Photos inside Nextcloud | Sharing game clips |
 | Uses your folders in place | Yes, read only | Yes, as external libraries | Yes | No, it keeps encrypted copies | Yes, Nextcloud folders | Yes |
+| HEIC photos | Yes | Yes | Yes | Yes | Yes | No |
 | Photo editing | Light, colour, filters, crop, copy to many | Crop, rotate, mirror | Rotate | Not checked | A basic editor | None found |
 | Video editing | Cuts, joins, crop, speed, and a multi-track studio | None yet | None found | Trim, crop, rotate, on phones | None found | Trim |
 | Layered designs | Yes | None found | None found | None found | None found | None found |
@@ -143,7 +147,10 @@ Measured on a 2017 laptop with an Intel i5-8350U. How each was measured is in th
 - [ ] **Phase 7, reach:** a phone app with automatic backup, optional local AI for captions and background removal,
   plugins, editing together
 
-Also not there yet: RAW files, healing, HEIC photos, and NVIDIA cards in the container.
+Also not there yet: RAW files, healing, HDR in HEIC photos (they are shown in ordinary colour), and NVIDIA cards in the
+container.
+
+Since phase 5: HEIC photos, and moving over from Immich. See [Coming from Immich](docs/guide.md#coming-from-immich).
 
 ## Documentation
 

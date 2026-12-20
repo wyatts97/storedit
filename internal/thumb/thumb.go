@@ -48,6 +48,9 @@ type job struct {
 }
 
 func New(dir, ffmpeg string) *Maker {
+	if heicFFmpeg == "" {
+		heicFFmpeg = ffmpeg
+	}
 	return &Maker{Dir: dir, FFmpeg: ffmpeg, slots: make(chan struct{}, runtime.NumCPU()), big: make(chan struct{}, 2), busy: map[string]*job{}, failed: map[string]bool{}}
 }
 
@@ -215,7 +218,15 @@ func photo(s Source) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	c, format, err := image.DecodeConfig(f)
+	var c image.Config
+	var format string
+	var hf meta.HEIF
+	if meta.IsHEIC(s.Path) {
+		c, hf, err = heicConfig(f)
+		format = "heic"
+	} else {
+		c, format, err = image.DecodeConfig(f)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +237,7 @@ func photo(s Source) ([]byte, error) {
 		return nil, err
 	}
 	if s.Recipe != nil || s.Size == Full {
-		return edited(s, f, c, format)
+		return edited(s, f, c, format, hf)
 	}
 	w, h := c.Width, c.Height
 	side, limit := h, Height
@@ -240,9 +251,12 @@ func photo(s Source) ([]byte, error) {
 		w, h = max(1, w*limit/side), max(1, h*limit/side)
 	}
 	var src image.Image
-	if format == "jpeg" {
+	switch format {
+	case "jpeg":
 		src, err = jpegscale.Decode(f, w, h)
-	} else {
+	case "heic":
+		src, err = decodeHEIC(s.Path, hf, w, h)
+	default:
 		src, _, err = image.Decode(f)
 	}
 	if err != nil {
@@ -255,7 +269,7 @@ func photo(s Source) ([]byte, error) {
 	return b.Bytes(), err
 }
 
-func edited(s Source, f *os.File, c image.Config, format string) ([]byte, error) {
+func edited(s Source, f *os.File, c image.Config, format string, hf meta.HEIF) ([]byte, error) {
 	if s.Recipe == nil {
 		s.Recipe = &edit.Recipe{}
 	}
@@ -274,9 +288,12 @@ func edited(s Source, f *os.File, c image.Config, format string) ([]byte, error)
 	w, h = max(1, int(float64(w)*k)), max(1, int(float64(h)*k))
 	var src image.Image
 	var err error
-	if format == "jpeg" {
+	switch format {
+	case "jpeg":
 		src, err = jpegscale.Decode(f, int(float64(c.Width)*k), int(float64(c.Height)*k))
-	} else {
+	case "heic":
+		src, err = decodeHEIC(s.Path, hf, max(1, int(float64(c.Width)*k)), max(1, int(float64(c.Height)*k)))
+	default:
 		src, _, err = image.Decode(f)
 	}
 	if err != nil {
@@ -291,6 +308,8 @@ func edited(s Source, f *os.File, c image.Config, format string) ([]byte, error)
 	switch {
 	case s.Ext() == ".png":
 		err = (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&b, out)
+	case s.Size == Full && format == "heic":
+		err = edit.WriteJPEGExif(&b, out, 93, hf.Exif)
 	case s.Size == Full:
 		if _, err = f.Seek(0, 0); err == nil {
 			err = edit.WriteJPEG(&b, out, 93, f)
