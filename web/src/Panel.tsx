@@ -1,6 +1,6 @@
 import { Collapsible } from "@ark-ui/react/collapsible";
 import { Editable } from "@ark-ui/react/editable";
-import { ChevronDownIcon, ClapperboardIcon, ClipboardPasteIcon, CopyIcon, LinkIcon, PaletteIcon, PencilIcon, PlusIcon, RefreshCwIcon, RotateCcwIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
+import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, CaretDownIcon, ClipboardTextIcon, CopyIcon, LinkIcon, PaintBrushIcon, PaletteIcon, PencilSimpleIcon, PlusIcon, SlidersHorizontalIcon, XIcon } from "./icons.tsx";
 import { useEffect, useState } from "react";
 import { api, bytes, clock, dayName, type Group, type Item, type Kind, type Library } from "./api.ts";
 import { lookOf, type Recipe } from "./edit/recipe.ts";
@@ -45,7 +45,7 @@ function Name({ item, onName }: { item: Item; onName: (name: string) => void }) 
       api.nameFile(item.id, name + end).then((r) => onName(r.name), (e) => { onName(item.name); fail(e); });
     }}>
       <h1><Editable.Area><Editable.Input aria-label="File name" /><Editable.Preview title="Double-click to rename">{item.name}</Editable.Preview></Editable.Area></h1>
-      <Editable.EditTrigger className="btn small icon" aria-label="Rename" title="Rename (F2)"><PencilIcon /></Editable.EditTrigger>
+      <Editable.EditTrigger className="btn small icon" aria-label="Rename" title="Rename (F2)"><PencilSimpleIcon /></Editable.EditTrigger>
       <Editable.CancelTrigger className="btn small icon" aria-label="Keep the old name"><XIcon /></Editable.CancelTrigger>
     </Editable.Root>
   );
@@ -92,11 +92,11 @@ export function Details({ lib, i, studio, changes, trashed, copied, ...on }: Pan
         </section>
       )}
       {!trashed && now && <Edits item={now} copied={copied} {...on} />}
-      {!trashed && <div className="two go"><Button look="soft" onClick={on.onShare}><LinkIcon />Share</Button><Button look="soft" onClick={on.onConvert}><RefreshCwIcon />Convert</Button></div>}
+      {!trashed && <div className="two go"><Button look="soft" onClick={on.onShare}><LinkIcon />Share</Button><Button look="soft" onClick={on.onConvert}><ArrowsClockwiseIcon />Convert</Button></div>}
       {!trashed && on.onEdit && now?.editable && <Button look="solid go" onClick={on.onEdit}><SlidersHorizontalIcon />Edit</Button>}
-      {trashed && <Button look="soft go" onClick={on.onRestore}><RotateCcwIcon />Restore</Button>}
-      {studio && lib.k[i] !== 1 && <Button asChild look="soft go"><a href={`#/studio/new?media=${id}`}><ClapperboardIcon />Open in studio</a></Button>}
-      {studio && lib.k[i] === 1 && <div className="two go"><Button asChild look="soft"><a href={`#/studio/new?media=${id}`}><ClapperboardIcon />Studio</a></Button><Button asChild look="soft"><a href={`#/design/new?media=${id}`}><PaletteIcon />Design</a></Button></div>}
+      {trashed && <Button look="soft go" onClick={on.onRestore}><ArrowCounterClockwiseIcon />Restore</Button>}
+      {studio && lib.k[i] !== 1 && <Button asChild look="soft go"><a href={`#/studio/new?media=${id}`}><PaletteIcon />Open in studio</a></Button>}
+      {studio && lib.k[i] === 1 && <div className="two go"><Button asChild look="soft"><a href={`#/studio/new?media=${id}`}><PaletteIcon />Studio</a></Button><Button asChild look="soft"><a href={`#/design/new?media=${id}`}><PaintBrushIcon />Design</a></Button></div>}
     </>
   );
 }
@@ -111,13 +111,13 @@ function Edits({ item, copied, ...on }: Pick<PanelProps, "copied" | "onCopyLook"
     <section className="chips edits">
       <h3>Edits</h3>
       <div>
-        {item.edit > 0 && <Button look="small soft" onClick={() => on.onVersion(0)}><RotateCcwIcon />Back to original</Button>}
+        {item.edit > 0 && <Button look="small soft" onClick={() => on.onVersion(0)}><ArrowCounterClockwiseIcon />Back to original</Button>}
         {photo && any && <Button look="small soft" title="Copy light and colour" onClick={() => on.onCopyLook(look)}><CopyIcon />Copy edits</Button>}
-        {photo && copied && <Button look="small soft" title="Paste light and colour" onClick={on.onPaste}><ClipboardPasteIcon />Paste edits</Button>}
+        {photo && copied && <Button look="small soft" title="Paste light and colour" onClick={on.onPaste}><ClipboardTextIcon />Paste edits</Button>}
       </div>
       {item.history.length > 0 && (
         <Collapsible.Root lazyMount unmountOnExit>
-          <Collapsible.Trigger>{item.history.length === 1 ? "1 saved version" : `${item.history.length} saved versions`}<ChevronDownIcon /></Collapsible.Trigger>
+          <Collapsible.Trigger>{item.history.length === 1 ? "1 saved version" : `${item.history.length} saved versions`}<CaretDownIcon /></Collapsible.Trigger>
           <Collapsible.Content>
             <ul>
               {[...item.history, { id: 0, by: "", made: 0 }].map((h) => (

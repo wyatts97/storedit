@@ -1,6 +1,6 @@
 import { Menu } from "@ark-ui/react/menu";
 import { Portal } from "@ark-ui/react/portal";
-import { ClapperboardIcon, ClipboardPasteIcon, CombineIcon, DownloadIcon, EyeIcon, FolderHeartIcon, FolderXIcon, HeartIcon, LinkIcon, ListChecksIcon, PaletteIcon, PencilIcon, RefreshCwIcon, RotateCcwIcon, SlidersHorizontalIcon, TagIcon, Trash2Icon } from "lucide-react";
+import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, ArrowsMergeIcon, ClipboardTextIcon, DownloadSimpleIcon, EyeIcon, FolderMinusIcon, FolderStarIcon, HeartStraightIcon, LinkIcon, ListChecksIcon, PaintBrushIcon, PaletteIcon, PencilSimpleIcon, SlidersHorizontalIcon, TagIcon, TrashIcon } from "./icons.tsx";
 import { useEffect, useState, type ReactNode } from "react";
 import { files } from "./api.ts";
 
@@ -44,19 +44,19 @@ export default function FileMenu({ n, ids, at, from, kinds, liked, trashed, past
   const link = (value: string, icon: ReactNode, text: string, href: string, p: { download?: boolean; target?: string }) => (
     <Menu.Item key={value} value={value} className="item" asChild><a href={href} {...p}>{icon}<span>{text}</span></a></Menu.Item>
   );
-  const download = one && link("download", <DownloadIcon />, "Download", `/api/file/${ids[0]}?download=1`, { download: true });
+  const download = one && link("download", <DownloadSimpleIcon />, "Download", `/api/file/${ids[0]}?download=1`, { download: true });
   const groups: ReactNode[][] = trashed ? [
     [one && item("open", <EyeIcon />, "Open"), download],
-    [item("restore", <RotateCcwIcon />, "Restore"), admin && item("erase", <Trash2Icon />, "Delete forever")],
+    [item("restore", <ArrowCounterClockwiseIcon />, "Restore"), admin && item("erase", <TrashIcon />, "Delete forever")],
   ] : [
-    [one && item("open", <EyeIcon />, "Open"), one && item("edit", <SlidersHorizontalIcon />, "Edit"), one && item("name", <PencilIcon />, "Rename", "F2")],
-    [item("share", <LinkIcon />, "Share"), item("convert", <RefreshCwIcon />, "Convert"), download, joins && item("join", <CombineIcon />, "Join"),
-      studio && link("studio", <ClapperboardIcon />, "Open in studio", `#/studio/new?media=${ids.join()}`, {}),
-      studio && kinds.some((k) => k === 1) && link("design", <PaletteIcon />, "Use in a design", `#/design/new?media=${ids.filter((_, k) => kinds[k] === 1).join()}`, {}),
-      pastes && item("paste", <ClipboardPasteIcon />, "Paste edits")],
-    [item("favourite", <HeartIcon />, liked ? "Unfavourite" : "Favourite", "F"), item("album", <FolderHeartIcon />, "Add to album"), item("tag", <TagIcon />, "Add tag"),
-      one && from.matches(".tile") && item("select", <ListChecksIcon />, "Select"), group && item("take", <FolderXIcon />, `Take out of ${group}`)],
-    [item("trash", <Trash2Icon />, "Move to trash", "Del")],
+    [one && item("open", <EyeIcon />, "Open"), one && item("edit", <SlidersHorizontalIcon />, "Edit"), one && item("name", <PencilSimpleIcon />, "Rename", "F2")],
+    [item("share", <LinkIcon />, "Share"), item("convert", <ArrowsClockwiseIcon />, "Convert"), download, joins && item("join", <ArrowsMergeIcon />, "Join"),
+      studio && link("studio", <PaletteIcon />, "Open in studio", `#/studio/new?media=${ids.join()}`, {}),
+      studio && kinds.some((k) => k === 1) && link("design", <PaintBrushIcon />, "Use in a design", `#/design/new?media=${ids.filter((_, k) => kinds[k] === 1).join()}`, {}),
+      pastes && item("paste", <ClipboardTextIcon />, "Paste edits")],
+    [item("favourite", <HeartStraightIcon />, liked ? "Unfavourite" : "Favourite", "F"), item("album", <FolderStarIcon />, "Add to album"), item("tag", <TagIcon />, "Add tag"),
+      one && from.matches(".tile") && item("select", <ListChecksIcon />, "Select"), group && item("take", <FolderMinusIcon />, `Take out of ${group}`)],
+    [item("trash", <TrashIcon />, "Move to trash", "Del")],
   ];
   return (
     <Menu.Root open={open} onOpenChange={(d) => setOpen(d.open)} onExitComplete={() => onClose(n)} lazyMount unmountOnExit

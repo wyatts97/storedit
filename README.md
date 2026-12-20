@@ -85,7 +85,7 @@ Pick Storedit for a fast library you also edit, convert and share from.
 | Server | Go, one binary with the web app embedded |
 | Database | SQLite ([modernc.org/sqlite](https://modernc.org/sqlite), pure Go) |
 | Media | ffmpeg and ffprobe, with VAAPI and Quick Sync for AMD and Intel graphics |
-| Web app | React, TypeScript and Vite, with [Ark UI](https://ark-ui.com) and [Lucide](https://lucide.dev) icons |
+| Web app | React, TypeScript and Vite, with [Ark UI](https://ark-ui.com) and [Phosphor](https://phosphoricons.com) icons |
 | Studio and designs | WebGL 2 and Web Audio in the browser; exports by ffmpeg on the server |
 | Container | Alpine Linux with ffmpeg and the graphics drivers you pick |
 
@@ -108,4 +108,5 @@ Pick Storedit for a fast library you also edit, convert and share from.
 [AGPL-3.0](LICENSE). You can use, change and share Storedit. If you run a changed version for other people over a
 network, you must offer them its source code.
 
-`internal/jpegscale` is adapted from Go's JPEG decoder and keeps its BSD licence.
+`internal/jpegscale` is adapted from Go's JPEG decoder and keeps its BSD licence. The icons in `web/src/icons.tsx` are
+from [Phosphor](https://phosphoricons.com), under the MIT licence.

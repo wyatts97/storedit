@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { clock, dayHead, dayMark, dayName, files, monthName, original, thumb, year, type Library } from "./api.ts";
+import { FileIcon, FolderIcon } from "./icons.tsx";
 import { GAP, HEADING, layout, rowAt, rowOf, type Layout } from "./layout.ts";
 
 const AHEAD = 700; // pixels drawn above and below the window
@@ -181,7 +182,7 @@ const Row = memo(function Row({ lib, l, r, fast, mark, playing }: { lib: Library
         {show && <img src={thumb(lib, i)} alt="" decoding="async" draggable={false} onError={(e) => { e.currentTarget.hidden = true; }} />}
         {i === playing && <video src={original(lib, i)} autoPlay muted loop playsInline disablePictureInPicture onPlaying={(e) => { e.currentTarget.style.opacity = "1"; }} />}
         {video && <span className="time">{clock(lib.d[i] / 10)}</span>}
-        {m > 1 && <svg className="heart" viewBox="0 0 24 24" aria-hidden><path d="M12 21 3.5 12.6a5.4 5.4 0 0 1 7.6-7.7l.9.9.9-.9a5.4 5.4 0 0 1 7.6 7.7z" /></svg>}
+        {m > 1 && <svg className="heart" viewBox="0 0 256 256" aria-hidden><path d="M240,98a57.63,57.63,0,0,1-17,41L133.7,229.62a8,8,0,0,1-11.4,0L33,139a58,58,0,0,1,82-82.1L128,69.05l13.09-12.19A58,58,0,0,1,240,98Z" /></svg>}
       </button>,
     );
     x += w + GAP;
@@ -197,7 +198,7 @@ function Day({ lib, l, r }: { lib: Library; l: Layout; r: number }) {
   const to = l.end[next - 1], folder = lib.f[l.order[from]];
   let shared = lib.dirs[folder].split("/").pop();
   for (let k = from; k < to && shared; k++) if (lib.f[l.order[k]] !== folder) shared = "";
-  return <div className="day" style={{ top: l.top[r] }}><h2>{dayHead(lib.t[l.order[from]])}</h2><span>{shared && `${shared}, `}{files(to - from)}</span></div>;
+  return <div className="day" style={{ top: l.top[r] }}><h2>{dayHead(lib.t[l.order[from]])}</h2>{shared && <span className="meta"><FolderIcon aria-label="Folder" /><span>{shared}</span></span>}<span className="meta"><FileIcon aria-hidden />{files(to - from)}</span></div>;
 }
 
 const APART = 24; // pixels between two dates
@@ -241,9 +242,17 @@ const Dates = memo(function Dates({ lib, l, box, body }: { lib: Library; l: Layo
       if (here.current!.textContent !== text) { here.current!.textContent = text; bar.current!.ariaValueText = text; }
       bar.current!.ariaValueNow = String(Math.round((100 * y) / l.total));
     };
+    // The date shows while scrolling, then fades so it never sits over anything for long.
+    let quiet = 0;
+    const scrolled = () => {
+      move();
+      bar.current!.dataset.live = "";
+      clearTimeout(quiet);
+      quiet = window.setTimeout(() => delete bar.current?.dataset.live, 1200);
+    };
     move();
-    el.addEventListener("scroll", move, { passive: true });
-    return () => el.removeEventListener("scroll", move);
+    el.addEventListener("scroll", scrolled, { passive: true });
+    return () => { el.removeEventListener("scroll", scrolled); clearTimeout(quiet); };
   }, [lib, l, height, box, body]);
 
   const to = (e: React.PointerEvent) => { box.current!.scrollTop = ((e.clientY - bar.current!.getBoundingClientRect().top) / height) * l.total; };

@@ -1,6 +1,6 @@
 import { Collapsible } from "@ark-ui/react/collapsible";
 import { Progress } from "@ark-ui/react/progress";
-import { ChevronDownIcon, XIcon } from "lucide-react";
+import { CaretDownIcon, XIcon } from "./icons.tsx";
 import { bytes, files } from "./api.ts";
 import { Button } from "./ui.tsx";
 import { cancel, clear, retry, type Progress as Uploads } from "./uploads.ts";
@@ -26,7 +26,7 @@ export default function Tray({ u }: { u: Uploads }) {
       {!u.active && u.duplicates > 0 && <p>{files(u.duplicates)} already in your library</p>}
       {n > 0 && (
         <Collapsible.Root lazyMount>
-          <Collapsible.Trigger>{files(n)} could not be uploaded<ChevronDownIcon /></Collapsible.Trigger>
+          <Collapsible.Trigger>{files(n)} could not be uploaded<CaretDownIcon /></Collapsible.Trigger>
           <Collapsible.Content><ul>{u.failed.slice(0, 100).map((f, i) => <li key={i}><b>{f.name}</b> {f.error}</li>)}</ul></Collapsible.Content>
         </Collapsible.Root>
       )}

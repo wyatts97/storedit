@@ -1,5 +1,5 @@
 import { Tabs } from "@ark-ui/react/tabs";
-import { ImagesIcon, MusicIcon, PauseIcon, PlayIcon, PlusIcon, SearchIcon, Trash2Icon, TypeIcon, UploadIcon } from "lucide-react";
+import { ImagesIcon, MagnifyingGlassIcon, MusicNoteIcon, PauseIcon, PlayIcon, PlusIcon, TextTIcon, TrashIcon, UploadSimpleIcon } from "../icons.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as Press } from "react";
 import { api, clock, type Group, type Library } from "../api.ts";
 import { Choice } from "../Choice.tsx";
@@ -27,8 +27,8 @@ export default function Shelf(p: Props) {
     <Tabs.Root className="shelf" defaultValue="files" lazyMount>
       <Tabs.List aria-label="Add to the timeline">
         <Tabs.Trigger value="files"><ImagesIcon />Library</Tabs.Trigger>
-        <Tabs.Trigger value="sounds"><MusicIcon />Music</Tabs.Trigger>
-        <Tabs.Trigger value="words"><TypeIcon />Text</Tabs.Trigger>
+        <Tabs.Trigger value="sounds"><MusicNoteIcon />Music</Tabs.Trigger>
+        <Tabs.Trigger value="words"><TextTIcon />Text</Tabs.Trigger>
       </Tabs.List>
       <Tabs.Content value="files"><Files lib={lib} onCarry={(e, f) => p.onCarry(e, carried(f, p.fps))} onAdd={(f) => p.onAdd(carried(f, p.fps))} /></Tabs.Content>
       <Tabs.Content value="sounds"><Sounds list={sounds} onChange={load} {...p} /></Tabs.Content>
@@ -46,7 +46,7 @@ export function Upload({ accept, children }: { accept: string; children: string 
   const input = useRef<HTMLInputElement>(null), u = useUploads();
   return (
     <>
-      <Button look="soft small" busy={u?.active} onClick={() => input.current!.click()}>{!u?.active && <UploadIcon />}{u?.active ? `${Math.round((100 * u.sent) / Math.max(1, u.bytes))}%` : children}</Button>
+      <Button look="soft small" busy={u?.active} onClick={() => input.current!.click()}>{!u?.active && <UploadSimpleIcon />}{u?.active ? `${Math.round((100 * u.sent) / Math.max(1, u.bytes))}%` : children}</Button>
       <input ref={input} type="file" multiple hidden accept={accept} onChange={(e) => { add([...e.target.files!], ""); e.target.value = ""; }} />
       {!u?.active && !!u?.failed.length && <p className="hint error">{u.failed[0].name}: {u.failed[0].error}</p>}
     </>
@@ -85,7 +85,7 @@ export function Files({ lib, onCarry, onAdd, photos }: FilesProps) {
   return (
     <>
       <div className="seek">
-        <label className="input"><SearchIcon /><input type="search" placeholder="Search" aria-label="Search the library" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
+        <label className="input"><MagnifyingGlassIcon /><input type="search" placeholder="Search" aria-label="Search the library" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
         <Upload accept={ACCEPT}>Upload</Upload>
       </div>
       {!photos && <Switch label="Kind" value={kind} items={[["0", "All"], ["2", "Videos"], ["1", "Photos"]]} onChange={setKind} />}
@@ -124,7 +124,7 @@ function Sounds({ list, onChange, fps, onCarry, onAdd }: Props & { list: Medium[
   return (
     <>
       <div className="seek">
-        <label className="input"><SearchIcon /><input type="search" placeholder="Search" aria-label="Search music" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
+        <label className="input"><MagnifyingGlassIcon /><input type="search" placeholder="Search" aria-label="Search music" value={query} onChange={(e) => setQuery(e.target.value)} /></label>
         <Upload accept={SOUNDS}>Upload</Upload>
       </div>
       <audio ref={audio} onEnded={() => setPlaying(0)} />
@@ -135,7 +135,7 @@ function Sounds({ list, onChange, fps, onCarry, onAdd }: Props & { list: Medium[
             <div key={m.id} className="sound" onPointerDown={(e) => onCarry(e, make())} onDoubleClick={() => onAdd(make())}>
               <Button look="small icon" aria-label={playing === m.id ? `Stop ${m.name}` : `Listen to ${m.name}`} onPointerDown={(e) => e.stopPropagation()} onClick={() => listen(m.id)}>{playing === m.id ? <PauseIcon /> : <PlayIcon />}</Button>
               <span><b>{m.name.replace(/\.[^.]+$/, "")}</b>{m.seconds > 0 && <small>{clock(m.seconds)}</small>}</span>
-              {m.uploaded && <Button look="small icon quiet" aria-label={`Remove ${m.name}`} title="Move to the trash" onPointerDown={(e) => e.stopPropagation()} onClick={() => bin(m)}><Trash2Icon /></Button>}
+              {m.uploaded && <Button look="small icon quiet" aria-label={`Remove ${m.name}`} title="Move to the trash" onPointerDown={(e) => e.stopPropagation()} onClick={() => bin(m)}><TrashIcon /></Button>}
               <Button look="small icon" aria-label={`Add ${m.name}`} title="Add to the timeline" onPointerDown={(e) => e.stopPropagation()} onClick={() => onAdd(make())}><PlusIcon /></Button>
             </div>
           );

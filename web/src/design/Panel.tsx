@@ -1,4 +1,4 @@
-import { ArrowDownIcon, ArrowUpIcon, CopyPlusIcon, EyeIcon, EyeOffIcon, Trash2Icon, TypeIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, CopySimpleIcon, EyeIcon, EyeSlashIcon, TextTIcon, TrashIcon } from "../icons.tsx";
 import { useState, type PointerEvent as Press } from "react";
 import { Choice } from "../Choice.tsx";
 import { Slide } from "../edit/parts.tsx";
@@ -52,10 +52,10 @@ export function Layers({ h, d, picked, media, onPick }: { h: H; d: Design; picke
           <li key={i.id} aria-selected={picked.has(i.id)} data-moving={drag?.id === i.id ? "" : undefined} data-hidden={i.hidden ? "" : undefined} style={{ top: at * ROW }} onPointerDown={(e) => hold(e, i, n)}>
             <span className="look">
               {i.kind === "photo" ? (m && !m.missing ? <img src={`/api/thumb/${m.id}?v=${m.v}`} alt="" draggable={false} /> : null)
-                : i.kind === "text" ? <TypeIcon /> : <i style={{ background: i.fill || "transparent", borderColor: i.line || "transparent", borderRadius: i.mask?.shape === "ellipse" ? "50%" : i.mask?.shape === "round" ? 5 : 1 }}></i>}
+                : i.kind === "text" ? <TextTIcon /> : <i style={{ background: i.fill || "transparent", borderColor: i.line || "transparent", borderRadius: i.mask?.shape === "ellipse" ? "50%" : i.mask?.shape === "round" ? 5 : 1 }}></i>}
             </span>
             <span className="name">{i.kind === "text" ? i.words!.text.split("\n")[0] || "Text" : m?.missing ? `Missing: ${i.name}` : i.name}</span>
-            <Button look="small icon quiet" aria-label={i.hidden ? `Show ${i.name}` : `Hide ${i.name}`} title={i.hidden ? "Show" : "Hide"} onClick={() => h.set((q) => change(q, i.id, { hidden: i.hidden ? undefined : true }))}>{i.hidden ? <EyeOffIcon /> : <EyeIcon />}</Button>
+            <Button look="small icon quiet" aria-label={i.hidden ? `Show ${i.name}` : `Hide ${i.name}`} title={i.hidden ? "Show" : "Hide"} onClick={() => h.set((q) => change(q, i.id, { hidden: i.hidden ? undefined : true }))}>{i.hidden ? <EyeSlashIcon /> : <EyeIcon />}</Button>
           </li>
         );
       })}
@@ -72,8 +72,8 @@ export function Details({ h, d, picked, writing, onStep, onTwin, onDrop, onDelet
     <div className="shapes acts">
       <Button look="small icon" aria-label="Up a layer" title="Up a layer (])" onClick={() => onStep(-1)}><ArrowUpIcon /></Button>
       <Button look="small icon" aria-label="Down a layer" title="Down a layer ([)" onClick={() => onStep(1)}><ArrowDownIcon /></Button>
-      <Button look="small icon" aria-label="Duplicate" title="Duplicate (Ctrl+D)" onClick={onTwin}><CopyPlusIcon /></Button>
-      <Button look="small icon" aria-label="Delete" title="Delete (Del)" onClick={onDrop}><Trash2Icon /></Button>
+      <Button look="small icon" aria-label="Duplicate" title="Duplicate (Ctrl+D)" onClick={onTwin}><CopySimpleIcon /></Button>
+      <Button look="small icon" aria-label="Delete" title="Delete (Del)" onClick={onDrop}><TrashIcon /></Button>
     </div>
   );
   if (i) return <>{acts}<One key={i.id} {...{ h, d, i, writing }} /></>;

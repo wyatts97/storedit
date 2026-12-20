@@ -1,6 +1,6 @@
 import { Checkbox } from "@ark-ui/react/checkbox";
 import { Dialog } from "@ark-ui/react/dialog";
-import { CheckIcon, XIcon } from "lucide-react";
+import { CheckIcon, XIcon } from "./icons.tsx";
 import { useEffect, useState } from "react";
 import { api, bytes, files, type Conversion, type Item, type Library, type Rule, type Status, type Want } from "./api.ts";
 import { Choice } from "./Choice.tsx";

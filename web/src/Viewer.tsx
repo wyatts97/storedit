@@ -1,6 +1,6 @@
 import { Dialog } from "@ark-ui/react/dialog";
 import { Portal } from "@ark-ui/react/portal";
-import { ArrowLeftIcon, CameraIcon, ChevronLeftIcon, ChevronRightIcon, DownloadIcon, HeartIcon, InfoIcon, MaximizeIcon, PanelRightIcon, SlidersHorizontalIcon, Trash2Icon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowsOutIcon, CameraIcon, CaretLeftIcon, CaretRightIcon, DownloadSimpleIcon, HeartStraightIcon, InfoIcon, SidebarSimpleIcon, SlidersHorizontalIcon, TrashIcon, XIcon } from "./icons.tsx";
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { api, dayName, dayShort, original, preview, thumb, type Library } from "./api.ts";
 import { Details, type PanelProps } from "./Panel.tsx";
@@ -98,9 +98,9 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
   }, []);
 
   const full = () => void (document.fullscreenElement ? document.exitFullscreen() : box.current!.requestFullscreen()).catch(() => {});
-  const like = !trashed && <Button look="icon" data-liked={favourite || undefined} aria-pressed={favourite} aria-label="Favourite" title="Favourite (f)" onClick={onFavourite}><HeartIcon /></Button>;
-  const download = <Button asChild look="icon" aria-label="Download" title="Download"><a href={`/api/file/${id}?download=1`} download><DownloadIcon /></a></Button>;
-  const bin = !trashed && <Button look="icon" aria-label="Move to trash" title="Move to trash (Delete)" onClick={onTrash}><Trash2Icon /></Button>;
+  const like = !trashed && <Button look="icon" data-liked={favourite || undefined} aria-pressed={favourite} aria-label="Favourite" title="Favourite (f)" onClick={onFavourite}><HeartStraightIcon /></Button>;
+  const download = <Button asChild look="icon" aria-label="Download" title="Download"><a href={`/api/file/${id}?download=1`} download><DownloadSimpleIcon /></a></Button>;
+  const bin = !trashed && <Button look="icon" aria-label="Move to trash" title="Move to trash (Delete)" onClick={onTrash}><TrashIcon /></Button>;
 
   const frame = !trashed && video && <Button look="icon" aria-label="Save this frame as a photo" title="Save this frame as a photo" onClick={() => {
     api.frame(id, box.current!.querySelector("video")!.currentTime).then(onSaved).then(() => say("Saved the frame as a photo"), fail);
@@ -127,7 +127,7 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
               <div className="top">
                 <Button onClick={onClose}><ArrowLeftIcon />Library</Button>
                 <strong>{dayName(lib.t[i])}</strong>
-                <Button look="icon" aria-label="Details" aria-pressed={!wide} title="Show or hide details (i)" onClick={() => setWide(!wide)}><PanelRightIcon /></Button>
+                <Button look="icon" aria-label="Details" aria-pressed={!wide} title="Show or hide details (i)" onClick={() => setWide(!wide)}><SidebarSimpleIcon /></Button>
               </div>
             )}
             <div className={close ? "look close" : "look"} ref={box} {...swipe}>
@@ -142,11 +142,11 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
               <div className="tools">
                 <div>{like}{download}{frame}{bin}</div>
                 <div>
-                  <Button look="icon" aria-label="Previous" disabled={before < 0} onClick={() => onMove(before)}><ChevronLeftIcon /></Button>
+                  <Button look="icon" aria-label="Previous" disabled={before < 0} onClick={() => onMove(before)}><CaretLeftIcon /></Button>
                   <span>{(at + 1).toLocaleString("en")} of {order.length.toLocaleString("en")}</span>
-                  <Button look="icon" aria-label="Next" disabled={after < 0} onClick={() => onMove(after)}><ChevronRightIcon /></Button>
+                  <Button look="icon" aria-label="Next" disabled={after < 0} onClick={() => onMove(after)}><CaretRightIcon /></Button>
                 </div>
-                <div><Button look="icon" aria-label="Full screen" title="Full screen" onClick={full}><MaximizeIcon /></Button></div>
+                <div><Button look="icon" aria-label="Full screen" title="Full screen" onClick={full}><ArrowsOutIcon /></Button></div>
               </div>
               <Strip lib={lib} order={order} at={at} onMove={onMove} />
               <section className="side" aria-label="Details"><Details {...details} /></section>

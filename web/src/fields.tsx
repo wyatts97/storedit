@@ -1,6 +1,6 @@
 import { Field } from "@ark-ui/react/field";
 import { PasswordInput } from "@ark-ui/react/password-input";
-import { EyeIcon, EyeOffIcon } from "lucide-react";
+import { EyeIcon, EyeSlashIcon } from "./icons.tsx";
 import type { ComponentProps } from "react";
 
 type Props = Omit<ComponentProps<"input">, "ref"> & { label: string; help?: string };
@@ -23,7 +23,7 @@ export function PasswordField({ label, help, required, autoComplete, ...p }: Pro
         <PasswordInput.Control className="input">
           <PasswordInput.Input required={required} {...p} />
           <PasswordInput.VisibilityTrigger>
-            <PasswordInput.Indicator fallback={<EyeIcon />}><EyeOffIcon /></PasswordInput.Indicator>
+            <PasswordInput.Indicator fallback={<EyeIcon />}><EyeSlashIcon /></PasswordInput.Indicator>
           </PasswordInput.VisibilityTrigger>
         </PasswordInput.Control>
       </PasswordInput.Root>

@@ -1,5 +1,5 @@
 import { Checkbox } from "@ark-ui/react/checkbox";
-import { CheckIcon, PauseIcon, PlayIcon, ScissorsIcon, Trash2Icon } from "lucide-react";
+import { CheckIcon, PauseIcon, PlayIcon, ScissorsIcon, TrashIcon } from "../icons.tsx";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, clock } from "../api.ts";
 import { Switch } from "../Switch.tsx";
@@ -135,7 +135,7 @@ export function VideoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindP
               <Button look="soft" title="i" onClick={() => edge(0)}>Start here</Button>
               <Button look="soft" title="o" onClick={() => edge(1)}>End here</Button>
               <Button look="soft" title="s" onClick={cut}><ScissorsIcon />Split</Button>
-              <Button look="soft" title="Delete" disabled={parts.length < 2} onClick={remove}><Trash2Icon />Delete part</Button>
+              <Button look="soft" title="Delete" disabled={parts.length < 2} onClick={remove}><TrashIcon />Delete part</Button>
             </div>
             <p className="hint">Split twice and delete the middle to cut it out.</p>
             {cuts && (r.exact || fast) && <>

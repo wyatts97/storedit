@@ -9,7 +9,7 @@ import { Editable } from "@ark-ui/react/editable";
 import { Menu } from "@ark-ui/react/menu";
 import { Portal } from "@ark-ui/react/portal";
 import { Slider } from "@ark-ui/react/slider";
-import { ArrowLeftIcon, CopyPlusIcon, FoldHorizontalIcon, MagnetIcon, MaximizeIcon, PauseIcon, PlayIcon, Redo2Icon, ScissorsIcon, Trash2Icon, Undo2Icon, Volume2Icon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
+import { ArrowArcLeftIcon, ArrowArcRightIcon, ArrowLeftIcon, ArrowsInLineHorizontalIcon, ArrowsOutIcon, CopySimpleIcon, MagnetIcon, MagnifyingGlassMinusIcon, MagnifyingGlassPlusIcon, PauseIcon, PlayIcon, ScissorsIcon, SpeakerHighIcon, TrashIcon } from "../icons.tsx";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent as Press, type ReactNode } from "react";
 import { api } from "../api.ts";
 import { useKeys } from "../edit/parts.tsx";
@@ -166,9 +166,9 @@ function Editor({ id, name: first, rev, p: start, kept }: Open) {
 
   const one = chosen.size === 1 ? find(p, [...chosen][0]) : undefined;
   const acts: [key: string, icon: ReactNode, text: string, hint: string, act: () => void][] = [
-    ["cut", <ScissorsIcon />, "Split here", "S", cut], ["twin", <CopyPlusIcon />, "Duplicate", "Ctrl D", twin],
-    ["detach", <Volume2Icon />, "Move sound to its own track", "", () => h.set((q) => detach(q, one!.id))],
-    ["drop", <Trash2Icon />, "Delete", "Del", () => drop()], ["close", <FoldHorizontalIcon />, "Delete and close the gap", "Shift Del", () => drop(true)],
+    ["cut", <ScissorsIcon />, "Split here", "S", cut], ["twin", <CopySimpleIcon />, "Duplicate", "Ctrl D", twin],
+    ["detach", <SpeakerHighIcon />, "Move sound to its own track", "", () => h.set((q) => detach(q, one!.id))],
+    ["drop", <TrashIcon />, "Delete", "Del", () => drop()], ["close", <ArrowsInLineHorizontalIcon />, "Delete and close the gap", "Shift Del", () => drop(true)],
   ];
 
   return (
@@ -182,8 +182,8 @@ function Editor({ id, name: first, rev, p: start, kept }: Open) {
           <span className="saved" data-bad={saved === "failed" || saved === "conflict" ? "" : undefined} role="status">{savedText[saved]}</span>
         </div>
         <div>
-          <Button look="icon small" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!h.undo} onClick={h.undo}><Undo2Icon /></Button>
-          <Button look="icon small" aria-label="Redo" title="Redo (Ctrl+Y)" disabled={!h.redo} onClick={h.redo}><Redo2Icon /></Button>
+          <Button look="icon small" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!h.undo} onClick={h.undo}><ArrowArcLeftIcon /></Button>
+          <Button look="icon small" aria-label="Redo" title="Redo (Ctrl+Y)" disabled={!h.redo} onClick={h.redo}><ArrowArcRightIcon /></Button>
         </div>
         <div>
           {light > 0 && <span className="saved">Getting {light === 1 ? "a file" : `${light} files`} ready</span>}
@@ -197,8 +197,8 @@ function Editor({ id, name: first, rev, p: start, kept }: Open) {
       <div className="bar">
         <div>
           <Button look="small" title="Split at the playhead (S)" disabled={!total} onClick={cut}><ScissorsIcon />Split</Button>
-          <Button look="icon small" aria-label="Duplicate" title="Duplicate (Ctrl+D)" disabled={!chosen.size} onClick={twin}><CopyPlusIcon /></Button>
-          <Button look="icon small" aria-label="Delete" title="Delete (Del)" disabled={!chosen.size} onClick={() => drop()}><Trash2Icon /></Button>
+          <Button look="icon small" aria-label="Duplicate" title="Duplicate (Ctrl+D)" disabled={!chosen.size} onClick={twin}><CopySimpleIcon /></Button>
+          <Button look="icon small" aria-label="Delete" title="Delete (Del)" disabled={!chosen.size} onClick={() => drop()}><TrashIcon /></Button>
           <Button look="icon small" aria-label="Snap" aria-pressed={magnet} title="Snap to edges (N)" onClick={() => setMagnet(!magnet)}><MagnetIcon /></Button>
         </div>
         <div>
@@ -207,12 +207,12 @@ function Editor({ id, name: first, rev, p: start, kept }: Open) {
           <span className="clock">{timecode(total, p.fps)}</span>
         </div>
         <div>
-          <Button look="icon small" aria-label="Zoom out" title="Zoom out (-)" onClick={() => line.current!.zoom(1 / 1.4)}><ZoomOutIcon /></Button>
+          <Button look="icon small" aria-label="Zoom out" title="Zoom out (-)" onClick={() => line.current!.zoom(1 / 1.4)}><MagnifyingGlassMinusIcon /></Button>
           <Slider.Root className="zoom" aria-label={["Zoom"]} min={0} max={100} value={[(100 * Math.log(z / FARTHEST)) / Math.log(NEAREST / FARTHEST)]} onValueChange={(d) => line.current!.zoom((FARTHEST * (NEAREST / FARTHEST) ** (d.value[0] / 100)) / z)}>
             <Slider.Control><Slider.Track><Slider.Range /></Slider.Track><Slider.Thumb index={0}><Slider.HiddenInput /></Slider.Thumb></Slider.Control>
           </Slider.Root>
-          <Button look="icon small" aria-label="Zoom in" title="Zoom in (+)" onClick={() => line.current!.zoom(1.4)}><ZoomInIcon /></Button>
-          <Button look="icon small" aria-label="Show all of it" title="Show all of it" onClick={() => line.current!.fit()}><MaximizeIcon /></Button>
+          <Button look="icon small" aria-label="Zoom in" title="Zoom in (+)" onClick={() => line.current!.zoom(1.4)}><MagnifyingGlassPlusIcon /></Button>
+          <Button look="icon small" aria-label="Show all of it" title="Show all of it" onClick={() => line.current!.fit()}><ArrowsOutIcon /></Button>
         </div>
       </div>
       <Timeline ref={line} {...{ h, p, beat, media, magnet, z }} picked={chosen} onPick={setPicked} onDraft={setDraft} onSeek={seek} onZoom={setZ} onMenu={(_, x, y) => setMenu((m) => ({ x, y, n: (m?.n ?? 0) + 1, open: true }))} />

@@ -1,4 +1,4 @@
-import { TrianglesCenterlineDashedVerticalIcon, RotateCwIcon } from "lucide-react";
+import { ArrowClockwiseIcon, FlipHorizontalIcon } from "../icons.tsx";
 import { useRef, useState } from "react";
 import { Button } from "../ui.tsx";
 import { fit, mirror, shaped, turned, turnRight, type Box, type Recipe } from "./recipe.ts";
@@ -94,8 +94,8 @@ export function CropPanel({ r, w, h, lock, onLock, onChange, video }: Props & { 
   return (
     <div className="stack">
       <div className="two">
-        <Button look="soft" onClick={() => { before.current = null; onLock(0); onChange(turnRight(r)); }}><RotateCwIcon />Turn</Button>
-        <Button look="soft" onClick={() => { before.current = null; onChange(mirror(r)); }}><TrianglesCenterlineDashedVerticalIcon />Mirror</Button>
+        <Button look="soft" onClick={() => { before.current = null; onLock(0); onChange(turnRight(r)); }}><ArrowClockwiseIcon />Turn</Button>
+        <Button look="soft" onClick={() => { before.current = null; onChange(mirror(r)); }}><FlipHorizontalIcon />Mirror</Button>
       </div>
       {!video && (
         <Slide label="Straighten" min={-45} max={45} step={0.5} value={r.tilt ?? 0} text={(v) => `${v.toFixed(1)}°`}

@@ -1,5 +1,5 @@
 import { createToaster, Toast, Toaster } from "@ark-ui/react/toast";
-import { XIcon } from "lucide-react";
+import { XIcon } from "./icons.tsx";
 import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { Message } from "./ui.tsx";

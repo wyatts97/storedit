@@ -47,7 +47,8 @@ img, svg, video { display: block; }
 .btn.soft { background: var(--raise); }
 .btn.danger { background: light-dark(#b3261e, #c93c32); color: #fff; }
 .btn[data-liked] { color: var(--ink); }
-.btn[data-liked] svg { fill: currentColor; }
+svg .on, [data-liked] svg .off { display: none; }
+[data-liked] svg .on { display: inline; }
 @media (hover: hover) {
   .btn:not(.solid, .danger):enabled:hover, a.btn:not(.solid):hover { background: var(--raise); }
   .btn.soft:enabled:hover { background: color-mix(in srgb, var(--raise), var(--text) 9%); }
@@ -98,7 +99,10 @@ img, svg, video { display: block; }
 .title.bare { position: absolute; z-index: 1; right: 92px; min-height: 0; padding-top: 4px; }
 .day { position: absolute; left: 0; right: 180px; display: flex; align-items: baseline; gap: 14px; padding-top: 16px; white-space: nowrap; }
 .day h2 { font-size: 24px; letter-spacing: -0.02em; }
-.day span { overflow: hidden; text-overflow: ellipsis; color: var(--dim); font-size: 14px; }
+.day .meta { display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: var(--dim); font-size: 14px; }
+.day .meta svg { flex: none; width: 15px; height: 15px; opacity: 0.8; }
+.day .meta span { overflow: hidden; text-overflow: ellipsis; }
+.day .meta + .meta { margin-left: -4px; }
 .row { position: absolute; left: 0; right: 0; contain: layout style; }
 .tile { position: absolute; top: 0; height: 100%; border-radius: 4px; background: var(--raise); overflow: hidden; user-select: none; -webkit-touch-callout: none; }
 .tile img { width: 100%; height: 100%; object-fit: cover; }
@@ -116,14 +120,15 @@ img, svg, video { display: block; }
 @media (hover: hover) { .tile:hover::before { opacity: 1; } }
 
 /* Dates down the side, in place of a scrollbar. */
-.dates { position: absolute; z-index: 2; right: 0; top: 104px; bottom: 40px; width: 78px; color: var(--dim); font-size: 12.5px; font-variant-numeric: tabular-nums; cursor: pointer; touch-action: none; user-select: none; }
+.dates { position: absolute; z-index: 2; right: 0; top: 172px; bottom: 40px; width: 78px; color: var(--dim); font-size: 12.5px; font-variant-numeric: tabular-nums; cursor: pointer; touch-action: none; user-select: none; }
 .dates:focus-visible { outline: 0; }
 .dates:focus-visible b { outline: 2px solid var(--text); outline-offset: 2px; }
 .dates span { position: absolute; right: 22px; display: flex; align-items: center; gap: 8px; translate: 0 -50%; }
 .dates span::after { content: ""; width: 6px; height: 2px; border-radius: 1px; background: var(--edge); }
 .dates span[data-year] { color: var(--text); font-weight: 600; }
 .dates span[data-year]::after { width: 12px; background: var(--dim); }
-.dates b { position: absolute; top: 0; right: 22px; padding: 4px 11px; border-radius: 14px; background: var(--accent); color: var(--on-accent); font-weight: 650; white-space: nowrap; will-change: transform; }
+.dates b { position: absolute; top: 0; right: 22px; padding: 4px 11px; border-radius: 14px; background: var(--accent); color: var(--on-accent); font-weight: 650; white-space: nowrap; will-change: transform; opacity: 0; transition: opacity 0.25s; }
+.dates:hover b, .dates[data-live] b, .dates:focus-visible b { opacity: 1; }
 
 .note { display: grid; place-content: center; justify-items: center; gap: 6px; min-height: 60%; padding: 24px; text-align: center; color: var(--dim); text-wrap: balance; }
 .note strong { color: var(--text); font-size: 22px; font-weight: 650; letter-spacing: -0.02em; }

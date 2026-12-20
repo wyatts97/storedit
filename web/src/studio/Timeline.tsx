@@ -1,4 +1,4 @@
-import { EyeIcon, EyeOffIcon, Volume2Icon, VolumeXIcon } from "lucide-react";
+import { EyeIcon, EyeSlashIcon, SpeakerHighIcon, SpeakerXIcon } from "../icons.tsx";
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as Press, type RefObject } from "react";
 import { end, find, free, id as newID, inside, length, put, shift, snap, trim, type Clip, type Project, type Track } from "./project.ts";
 import { timecode, type Beat, type History, type Medium } from "./state.ts";
@@ -213,7 +213,7 @@ export function Timeline({ ref, h, p, beat, media, picked, magnet, onPick, onDra
         <div ref={area} className="tracks" style={{ height: deep + 30 }} onPointerDown={(e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).className === "track") { onPick(new Set()); scrub(e); } }}>
           {p.tracks.map((t, i) => (
             <div key={t.id} className="track" data-off={t.off ? "" : undefined} style={{ top: rows[i].y, height: rows[i].h }}>
-              <div className="lead"><button aria-label={off(t)} title={off(t)} onClick={() => toggle(t.id)}>{t.kind === "sound" ? (t.off ? <VolumeXIcon /> : <Volume2Icon />) : t.off ? <EyeOffIcon /> : <EyeIcon />}</button></div>
+              <div className="lead"><button aria-label={off(t)} title={off(t)} onClick={() => toggle(t.id)}>{t.kind === "sound" ? (t.off ? <SpeakerXIcon /> : <SpeakerHighIcon />) : t.off ? <EyeSlashIcon /> : <EyeIcon />}</button></div>
               {t.clips.map((c) => HEAD + end(c) * z >= view[0] - 100 && HEAD + c.at * z <= view[1] + 100 || held?.id === c.id ? (
                 <Piece key={c.id} c={c} z={z} tall={rows[i].h} fps={p.fps} m={c.file ? media.get(c.file) : undefined} on={picked.has(c.id)} held={held?.id === c.id ? held : null}
                   from={Math.max(0, Math.floor((view[0] - HEAD - c.at * z) / 400) * 400)} to={Math.ceil((view[1] - HEAD - c.at * z) / 400) * 400}

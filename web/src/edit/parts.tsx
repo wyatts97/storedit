@@ -1,7 +1,7 @@
 import { Dialog } from "@ark-ui/react/dialog";
 import { Portal } from "@ark-ui/react/portal";
 import { Slider } from "@ark-ui/react/slider";
-import { CopyPlusIcon, Redo2Icon, Undo2Icon } from "lucide-react";
+import { ArrowArcLeftIcon, ArrowArcRightIcon, CopySimpleIcon } from "../icons.tsx";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Button } from "../ui.tsx";
 import { equal, tidy, type Recipe } from "./recipe.ts";
@@ -109,15 +109,15 @@ export function Frame({ edits, name, leaving, onClose, onSave, onCopy, stage, to
         <Button disabled={!!busy} onClick={() => { if (leave()) onClose(); }}>Cancel</Button>
         <strong>{name}</strong>
         <div>
-          <Button aria-label="Save as a copy" title="Save as a new file" busy={busy === "copy"} disabled={!edits.changed || !!busy} onClick={() => run("copy", onCopy)}>{busy !== "copy" && <CopyPlusIcon />}<span>Save as a copy</span></Button>
+          <Button aria-label="Save as a copy" title="Save as a new file" busy={busy === "copy"} disabled={!edits.changed || !!busy} onClick={() => run("copy", onCopy)}>{busy !== "copy" && <CopySimpleIcon />}<span>Save as a copy</span></Button>
           <Button look="solid" busy={busy === "save"} disabled={!edits.changed || !!busy} onClick={() => run("save", onSave)}>Save</Button>
         </div>
       </div>
       {stage}
       <div className="tools">
         <div>
-          <Button look="icon" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!edits.undo} onClick={edits.undo}><Undo2Icon /></Button>
-          <Button look="icon" aria-label="Redo" title="Redo (Ctrl+Y)" disabled={!edits.redo} onClick={edits.redo}><Redo2Icon /></Button>
+          <Button look="icon" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!edits.undo} onClick={edits.undo}><ArrowArcLeftIcon /></Button>
+          <Button look="icon" aria-label="Redo" title="Redo (Ctrl+Y)" disabled={!edits.redo} onClick={edits.redo}><ArrowArcRightIcon /></Button>
         </div>
         {tools}
       </div>

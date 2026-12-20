@@ -1,7 +1,7 @@
 import { Checkbox } from "@ark-ui/react/checkbox";
 import { Dialog } from "@ark-ui/react/dialog";
 import { Progress } from "@ark-ui/react/progress";
-import { CheckIcon, CopyIcon, ExternalLinkIcon, LockIcon, LockOpenIcon, SendIcon } from "lucide-react";
+import { ArrowSquareOutIcon, CheckIcon, CopyIcon, LockIcon, LockOpenIcon, PaperPlaneRightIcon } from "./icons.tsx";
 import { useEffect, useRef, useState } from "react";
 import { api, dayShort, files, type Share, type Terms } from "./api.ts";
 import { Choice } from "./Choice.tsx";
@@ -147,8 +147,8 @@ function Link({ x, fresh, onChange, onClose }: { x: Share; fresh: boolean; onCha
         <div className="row2">
           {sure ? <Button look="danger" onClick={() => void run(async () => { await api.removeShare(x.id); say("Link removed"); onClose(); })}>Remove it for everyone</Button>
             : <Button onClick={() => setSure(true)}>Remove link</Button>}
-          {"share" in navigator && matchMedia("(pointer: coarse)").matches && <Button look="soft" onClick={() => void navigator.share({ url }).catch(() => {})}><SendIcon />Send</Button>}
-          <Button asChild look="soft"><a href={url} target="_blank"><ExternalLinkIcon />Open</a></Button>
+          {"share" in navigator && matchMedia("(pointer: coarse)").matches && <Button look="soft" onClick={() => void navigator.share({ url }).catch(() => {})}><PaperPlaneRightIcon />Send</Button>}
+          <Button asChild look="soft"><a href={url} target="_blank"><ArrowSquareOutIcon />Open</a></Button>
         </div>
       </div>
     </>

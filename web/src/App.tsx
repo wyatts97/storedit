@@ -1,4 +1,4 @@
-import { ClapperboardIcon, EllipsisIcon, FolderHeartIcon, FolderIcon, HeartIcon, ImagesIcon, LinkIcon, MenuIcon, PlusIcon, RefreshCwIcon, RotateCcwIcon, SearchIcon, SlidersHorizontalIcon, TagIcon, Trash2Icon, UploadIcon, XIcon } from "lucide-react";
+import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, DotsThreeIcon, FolderIcon, FolderStarIcon, HeartStraightIcon, ImagesIcon, LinkIcon, ListIcon, MagnifyingGlassIcon, PaletteIcon, PlusIcon, SlidersHorizontalIcon, TagIcon, TrashIcon, UploadSimpleIcon, XIcon } from "./icons.tsx";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api, files, thumb, type Choice, type Group, type Kind, type Library, type Project, type Share, type Status, type User } from "./api.ts";
 import type { Act, MenuFor } from "./FileMenu.tsx";
@@ -388,13 +388,13 @@ export function App({ user }: { user: User }) {
         <header className="head">
           <strong className="brand"><Mark /><span>Storedit</span></strong>
           <label className="search float">
-            <SearchIcon aria-hidden />
+            <MagnifyingGlassIcon aria-hidden />
             <input ref={search} type="search" aria-label="Search names, folders and tags" placeholder={lib ? `Search ${files(lib.id.length)}` : "Search"} value={query} onChange={(e) => setQuery(e.target.value)} />
             {query ? <Button look="small icon" aria-label="Clear search" onClick={() => { setQuery(""); search.current?.focus(); }}><XIcon /></Button> : <kbd aria-hidden>/</kbd>}
           </label>
           <div className="mine">
             {status?.scanning && !!lib?.id.length && <span className="spin" role="status" aria-label="Checking for changes" title="Checking for changes" />}
-            <Button look="solid" onClick={() => chooser.current?.click()}><UploadIcon />Upload</Button>
+            <Button look="solid" onClick={() => chooser.current?.click()}><UploadSimpleIcon />Upload</Button>
             <Button className="me" aria-label="Settings" title="Settings" onClick={() => setAsk({ do: "settings" })}>{user.name.slice(0, 1)}</Button>
           </div>
           <input ref={chooser} type="file" multiple accept={ACCEPT} hidden onChange={(e) => { add([...e.target.files!], into); e.target.value = ""; }} />
@@ -402,23 +402,23 @@ export function App({ user }: { user: User }) {
         {!phone && (
           <nav className="rail float" aria-label="Library">
             {tab("All files", <ImagesIcon />, "all")}
-            {tab("Favourites", <HeartIcon />, "favourites")}
-            {menu("Albums", <FolderHeartIcon />, "albums", view.at === "albums")}
+            {tab("Favourites", <HeartStraightIcon />, "favourites")}
+            {menu("Albums", <FolderStarIcon />, "albums", view.at === "albums")}
             {menu("Folders", <FolderIcon />, "folders", view.at === "folder")}
             {menu("Tags", <TagIcon />, "tags", view.at === "tags")}
             {menu("Shared links", <LinkIcon />, "links")}
-            {studio && menu("Studio", <ClapperboardIcon />, "studio")}
+            {studio && menu("Studio", <PaletteIcon />, "studio")}
             <hr />
-            {tab("Trash", <Trash2Icon />, "trash")}
+            {tab("Trash", <TrashIcon />, "trash")}
           </nav>
         )}
         {phone && !picking && (
           <div className="dock">
             <nav className="float" aria-label="Library">
               {tab("All files", <ImagesIcon />, "all")}
-              {tab("Favourites", <HeartIcon />, "favourites")}
-              {menu("Albums, folders and tags", <FolderHeartIcon />, "lists", "id" in view || view.at === "folder")}
-              {menu("More", <MenuIcon />, "more", view.at === "trash")}
+              {tab("Favourites", <HeartStraightIcon />, "favourites")}
+              {menu("Albums, folders and tags", <FolderStarIcon />, "lists", "id" in view || view.at === "folder")}
+              {menu("More", <ListIcon />, "more", view.at === "trash")}
             </nav>
             <Button look="solid" aria-label="Upload" onClick={() => chooser.current?.click()}><PlusIcon /></Button>
           </div>
@@ -430,17 +430,17 @@ export function App({ user }: { user: User }) {
               {picked.size.toLocaleString("en")} selected
             </strong>
             {view.at === "trash" ? <>
-              <Button aria-label="Restore" disabled={!picked.size} onClick={() => { hide(chosen); setPicked(none); void restore(chosen); }}><RotateCcwIcon /><span>Restore</span></Button>
-              {user.admin && <Button aria-label="Delete forever" disabled={!picked.size} onClick={() => setAsk({ do: "erase", ids: chosen })}><Trash2Icon /><span>Delete forever</span></Button>}
+              <Button aria-label="Restore" disabled={!picked.size} onClick={() => { hide(chosen); setPicked(none); void restore(chosen); }}><ArrowCounterClockwiseIcon /><span>Restore</span></Button>
+              {user.admin && <Button aria-label="Delete forever" disabled={!picked.size} onClick={() => setAsk({ do: "erase", ids: chosen })}><TrashIcon /><span>Delete forever</span></Button>}
             </> : <>
-              <Button aria-label={allLiked ? "Unfavourite" : "Favourite"} data-liked={allLiked || undefined} disabled={!picked.size} onClick={() => act("favourite", chosen)}><HeartIcon /><span>Favourite</span></Button>
-              <Button aria-label="Album" disabled={!picked.size} onClick={() => act("album", chosen)}><FolderHeartIcon /><span>Album</span></Button>
+              <Button aria-label={allLiked ? "Unfavourite" : "Favourite"} data-liked={allLiked || undefined} disabled={!picked.size} onClick={() => act("favourite", chosen)}><HeartStraightIcon /><span>Favourite</span></Button>
+              <Button aria-label="Album" disabled={!picked.size} onClick={() => act("album", chosen)}><FolderStarIcon /><span>Album</span></Button>
               <Button aria-label="Share" disabled={!picked.size} onClick={() => act("share", chosen)}><LinkIcon /><span>Share</span></Button>
-              {!phone && <Button aria-label="Convert" disabled={!picked.size} onClick={() => act("convert", chosen)}><RefreshCwIcon /><span>Convert</span></Button>}
-              <Button aria-label="Trash" disabled={!picked.size} onClick={() => act("trash", chosen)}><Trash2Icon /><span>Trash</span></Button>
-              <Button look="icon" aria-label="More" aria-haspopup="menu" disabled={!picked.size} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); showMenu(chosen, r, e.currentTarget); }}><EllipsisIcon /></Button>
+              {!phone && <Button aria-label="Convert" disabled={!picked.size} onClick={() => act("convert", chosen)}><ArrowsClockwiseIcon /><span>Convert</span></Button>}
+              <Button aria-label="Trash" disabled={!picked.size} onClick={() => act("trash", chosen)}><TrashIcon /><span>Trash</span></Button>
+              <Button look="icon" aria-label="More" aria-haspopup="menu" disabled={!picked.size} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); showMenu(chosen, r, e.currentTarget); }}><DotsThreeIcon /></Button>
               {picked.size === 1 && !phone && <Button look="solid" onClick={() => act("edit", chosen)}><SlidersHorizontalIcon />Edit</Button>}
-              {studio && picked.size > 1 && picked.size <= AT_ONCE && <Button asChild look="solid"><a href={`#/studio/new?media=${chosen.join()}`}><ClapperboardIcon />Studio</a></Button>}
+              {studio && picked.size > 1 && picked.size <= AT_ONCE && <Button asChild look="solid"><a href={`#/studio/new?media=${chosen.join()}`}><PaletteIcon />Studio</a></Button>}
             </>}
             <Button look="icon" aria-label="Stop selecting" onClick={clear}><XIcon /></Button>
           </div>

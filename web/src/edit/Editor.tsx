@@ -1,4 +1,4 @@
-import { EyeIcon, SparklesIcon } from "lucide-react";
+import { EyeIcon, SparkleIcon } from "../icons.tsx";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api, type Item, type Library } from "../api.ts";
 import { follow } from "../jobs.ts";
@@ -123,7 +123,7 @@ function PhotoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindProps & 
               {sliders.map(([k, label]) => <Slide key={k} label={label} value={r[k] ?? 0} onChange={(x) => set({ ...r, [k]: x }, k)} />)}
             </div>
             <div className="two">
-              <Button look="soft" disabled={!sample} onClick={() => set({ ...r, ...auto(sample!.data) })}><SparklesIcon />Auto</Button>
+              <Button look="soft" disabled={!sample} onClick={() => set({ ...r, ...auto(sample!.data) })}><SparkleIcon />Auto</Button>
               <Button look="soft" disabled={!coloured} onClick={reset}>Reset</Button>
             </div>
           </div>

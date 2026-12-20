@@ -3,7 +3,7 @@ import { Dialog } from "@ark-ui/react/dialog";
 import { createListCollection, Listbox } from "@ark-ui/react/listbox";
 import { Portal } from "@ark-ui/react/portal";
 import { Progress } from "@ark-ui/react/progress";
-import { ArrowDownIcon, ArrowUpIcon, CheckIcon, FolderHeartIcon, PlusIcon, TagIcon, XIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, CheckIcon, FolderStarIcon, PlusIcon, TagIcon, XIcon } from "./icons.tsx";
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { api, bytes, clock, dayShort, files, thumb, type Group, type Importing, type Kind, type Layout, type Library, type Status, type User } from "./api.ts";
 import type { Ask } from "./App.tsx";
@@ -84,7 +84,7 @@ function Pick({ ask, groups, onClose, onChanged }: Props & { ask: Extract<Ask, {
   const [name, setName] = useState("");
   const { busy, run, error } = useAction();
   const typed = name.trim().replace(/\s+/g, " ");
-  const Icon = ask.kind === "albums" ? FolderHeartIcon : TagIcon;
+  const Icon = ask.kind === "albums" ? FolderStarIcon : TagIcon;
   const collection = useMemo(() => {
     const low = typed.toLowerCase(), found = groups[ask.kind].filter((g) => g.name.toLowerCase().includes(low));
     const items: (Group & { fresh?: boolean })[] = typed && !found.some((g) => g.name.toLowerCase() === low) ? [...found, { id: 0, name: typed, count: 0, fresh: true }] : found;

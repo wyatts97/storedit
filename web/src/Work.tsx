@@ -1,5 +1,5 @@
 import { Progress } from "@ark-ui/react/progress";
-import { PauseIcon, PlayIcon, XIcon } from "lucide-react";
+import { PauseIcon, PlayIcon, XIcon } from "./icons.tsx";
 import type { Queue } from "./api.ts";
 import { drop, dropAll, pause } from "./jobs.ts";
 import { Button } from "./ui.tsx";

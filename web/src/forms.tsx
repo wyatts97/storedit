@@ -1,5 +1,5 @@
 import { Collapsible } from "@ark-ui/react/collapsible";
-import { ChevronDownIcon } from "lucide-react";
+import { CaretDownIcon } from "./icons.tsx";
 import { useState, type ReactNode } from "react";
 
 /** Runs a form's action, showing what went wrong. */
@@ -17,7 +17,7 @@ export function useAction() {
 export function Fold({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Collapsible.Root lazyMount unmountOnExit>
-      <Collapsible.Trigger>{title}<ChevronDownIcon /></Collapsible.Trigger>
+      <Collapsible.Trigger>{title}<CaretDownIcon /></Collapsible.Trigger>
       <Collapsible.Content>{children}</Collapsible.Content>
     </Collapsible.Root>
   );

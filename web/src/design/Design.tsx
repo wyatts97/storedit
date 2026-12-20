@@ -9,7 +9,7 @@ import { Dialog } from "@ark-ui/react/dialog";
 import { Editable } from "@ark-ui/react/editable";
 import { Portal } from "@ark-ui/react/portal";
 import { Tabs } from "@ark-ui/react/tabs";
-import { ArrowLeftIcon, ImagesIcon, PlusIcon, Redo2Icon, ShapesIcon, TypeIcon, Undo2Icon } from "lucide-react";
+import { ArrowArcLeftIcon, ArrowArcRightIcon, ArrowLeftIcon, ImagesIcon, PlusIcon, ShapesIcon, TextTIcon } from "../icons.tsx";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent as Press } from "react";
 import { api, type Library } from "../api.ts";
 import { useKeys } from "../edit/parts.tsx";
@@ -178,8 +178,8 @@ function Editor({ id, name: first, rev, d: start, kept }: Open) {
           <span className="saved" data-bad={saved === "failed" || saved === "conflict" ? "" : undefined} role="status">{savedText[saved]}</span>
         </div>
         <div>
-          <Button look="icon small" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!h.undo} onClick={h.undo}><Undo2Icon /></Button>
-          <Button look="icon small" aria-label="Redo" title="Redo (Ctrl+Y)" disabled={!h.redo} onClick={h.redo}><Redo2Icon /></Button>
+          <Button look="icon small" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!h.undo} onClick={h.undo}><ArrowArcLeftIcon /></Button>
+          <Button look="icon small" aria-label="Redo" title="Redo (Ctrl+Y)" disabled={!h.redo} onClick={h.redo}><ArrowArcRightIcon /></Button>
         </div>
         <div><Button look="solid small" onClick={() => setSaving(true)}>Save picture</Button></div>
       </header>
@@ -219,7 +219,7 @@ function Shelf({ onCarry, onAdd }: { onCarry: (e: Press, c: Carry) => void; onAd
     <Tabs.Root className="shelf" defaultValue="files" lazyMount>
       <Tabs.List aria-label="Add to the design">
         <Tabs.Trigger value="files"><ImagesIcon />Photos</Tabs.Trigger>
-        <Tabs.Trigger value="words"><TypeIcon />Text</Tabs.Trigger>
+        <Tabs.Trigger value="words"><TextTIcon />Text</Tabs.Trigger>
         <Tabs.Trigger value="shapes"><ShapesIcon />Shapes</Tabs.Trigger>
       </Tabs.List>
       <Tabs.Content value="files"><Files lib={lib} photos onCarry={(e, f) => onCarry(e, { kind: "photo", f })} onAdd={(f) => onAdd({ kind: "photo", f })} /></Tabs.Content>

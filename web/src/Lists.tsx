@@ -1,5 +1,5 @@
 import { createTreeCollection, TreeView } from "@ark-ui/react/tree-view";
-import { ChevronRightIcon, ClapperboardIcon, FolderHeartIcon, FolderIcon, LockIcon, PaletteIcon, PlusIcon, TagIcon } from "lucide-react";
+import { CaretRightIcon, FolderIcon, FolderStarIcon, LockIcon, PaintBrushIcon, PaletteIcon, PlusIcon, TagIcon } from "./icons.tsx";
 import { useEffect, useMemo, useState } from "react";
 import { api, dayShort, files, type Group, type Kind, type Library, type Project, type Share } from "./api.ts";
 import type { View } from "./App.tsx";
@@ -24,7 +24,7 @@ export function List({ section, ...p }: ListsProps & { section: Section }) {
 
 function Groups({ kind, groups, view, onGo }: ListsProps & { kind: Kind }) {
   const [find, setFind] = useState("");
-  const all = groups[kind], Icon = kind === "albums" ? FolderHeartIcon : TagIcon;
+  const all = groups[kind], Icon = kind === "albums" ? FolderStarIcon : TagIcon;
   if (!all.length) return <p className="hint">{kind === "albums" ? "No albums yet. Select some files and choose Album." : "No tags yet. Select some files and choose Tag."}</p>;
   return (
     <>
@@ -102,7 +102,7 @@ function Branch({ node, path }: { node: Node; path: number[] }) {
     <TreeView.NodeProvider node={node} indexPath={path}>
       {node.children.length ? (
         <TreeView.Branch>
-          <TreeView.BranchControl className="item"><TreeView.BranchTrigger><ChevronRightIcon /></TreeView.BranchTrigger>{label}</TreeView.BranchControl>
+          <TreeView.BranchControl className="item"><TreeView.BranchTrigger><CaretRightIcon /></TreeView.BranchTrigger>{label}</TreeView.BranchControl>
           <TreeView.NodeContext>
             {(n) => n.expanded && <TreeView.BranchContent>{node.children.map((c, i) => <Branch key={c.path} node={c} path={[...path, i]} />)}</TreeView.BranchContent>}
           </TreeView.NodeContext>
@@ -118,8 +118,8 @@ function Projects({ projects }: ListsProps) {
       <a className="item" href="#/studio/new"><PlusIcon /><span>New video</span></a>
       <a className="item" href="#/design/new"><PlusIcon /><span>New design</span></a>
       {projects.map((p) => p.kind === "design"
-        ? <a key={p.id} className="item" href={`#/design/${p.id}`}><PaletteIcon /><span>{p.name}</span></a>
-        : <a key={p.id} className="item" href={`#/studio/${p.id}`}><ClapperboardIcon /><span>{p.name}</span></a>)}
+        ? <a key={p.id} className="item" href={`#/design/${p.id}`}><PaintBrushIcon /><span>{p.name}</span></a>
+        : <a key={p.id} className="item" href={`#/studio/${p.id}`}><PaletteIcon /><span>{p.name}</span></a>)}
     </div>
   );
 }

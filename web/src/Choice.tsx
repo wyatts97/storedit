@@ -1,5 +1,5 @@
 import { createListCollection, Select } from "@ark-ui/react/select";
-import { ChevronsUpDownIcon } from "lucide-react";
+import { CaretUpDownIcon } from "./icons.tsx";
 import { useMemo } from "react";
 
 /** One of several, from a list that opens. */
@@ -10,7 +10,7 @@ export function Choice({ label, value, items, name, onChange }: { label: string;
     <Select.Root name={name} collection={collection} {...(value === undefined ? { defaultValue: [items[0][0]] } : { value: [value] })}
       onValueChange={(d) => { if (d.value[0] !== undefined) onChange?.(d.value[0]); }} positioning={{ strategy: "fixed" }}>
       <Select.Label>{label}</Select.Label>
-      <Select.Control><Select.Trigger className="input"><Select.ValueText /><ChevronsUpDownIcon /></Select.Trigger></Select.Control>
+      <Select.Control><Select.Trigger className="input"><Select.ValueText /><CaretUpDownIcon /></Select.Trigger></Select.Control>
       <Select.Positioner>
         <Select.Content className="float">
           {collection.items.map((i) => <Select.Item key={i[0]} item={i} className="item"><Select.ItemText>{i[1]}</Select.ItemText></Select.Item>)}
