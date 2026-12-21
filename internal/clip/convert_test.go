@@ -258,8 +258,17 @@ func TestBrake(t *testing.T) {
 		t.Fatalf("it went on while paused: %v", err)
 	case <-time.After(2 * time.Second):
 	}
+	for n := range 300 { // quick jobs come and go, and it must never be left frozen
+		tool.Brake.Set(n%2 == 1)
+		time.Sleep(time.Duration(n%4) * time.Millisecond)
+	}
 	tool.Brake.Set(false)
-	if err := <-end; err != nil {
-		t.Fatal(err)
+	select {
+	case err := <-end:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Minute):
+		t.Fatal("it stayed frozen")
 	}
 }

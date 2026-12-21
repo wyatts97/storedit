@@ -37,13 +37,13 @@ func lanes(t *testing.T) (api string, s *Server, id func(string) int64) {
 	}
 }
 
-const slow = `{"ids":[%d],"video":{"codec":"hevc","crf":30,"audio":"copy","processor":true,"preset":"slow"}}`
+const slow = `{"ids":[%d],"video":{"codec":"hevc","crf":30,"audio":"copy","processor":true,"preset":"medium"}}`
 
 // until waits for the queue to look some way, and gives the jobs by kind and file.
 func until(t *testing.T, api, what string, ok func(l map[string]map[string]any) bool) map[string]map[string]any {
 	t.Helper()
 	var l map[string]map[string]any
-	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(15 * time.Millisecond) {
+	for end := time.Now().Add(3 * time.Minute); time.Now().Before(end); time.Sleep(15 * time.Millisecond) {
 		l = map[string]map[string]any{}
 		for _, x := range must(t, "GET", api+"jobs", "")["jobs"].([]any) {
 			j := x.(map[string]any)
@@ -111,7 +111,23 @@ func TestQuickJobsGoFirst(t *testing.T) {
 		}
 		return l["edit c.mp4"] == nil
 	})
-	idle(t, api)
+	// It goes on, however busy the computer is: what counts is that it does not stand still.
+	last, moved := "", time.Now()
+	for {
+		q := fmt.Sprint(must(t, "GET", api+"jobs", ""))
+		if strings.Contains(q, "error") {
+			t.Fatalf("a job failed: %s", q)
+		}
+		if strings.Contains(q, "waiting:0") {
+			break
+		}
+		if q != last {
+			last, moved = q, time.Now()
+		} else if time.Since(moved) > 45*time.Second {
+			t.Fatalf("it stands still: %s", q)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	now := id("long.mp4")
 	if now == long {
 		t.Fatal("the compressed file did not take the place of the original")

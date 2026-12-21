@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 
@@ -20,7 +21,10 @@ import (
 
 const ownerPassword = "only for tests"
 
-var cookies = map[string]string{} // by server, sent unless a test says otherwise
+var (
+	cookies = map[string]string{} // by server, sent unless a test says otherwise
+	baking  sync.Mutex            // some tests run side by side
+)
 
 func start(t *testing.T) (*httptest.Server, *Server, []byte) {
 	t.Helper()
@@ -51,18 +55,22 @@ func start(t *testing.T) (*httptest.Server, *Server, []byte) {
 	if c != 200 {
 		t.Fatalf("setup gave %d: %s", c, body)
 	}
+	baking.Lock()
 	cookies[h.URL] = cookieOf(head)
+	baking.Unlock()
 	return h, s, b.Bytes()
 }
 
 func do(t *testing.T, method, url, body string, head ...string) (int, string, http.Header) {
 	t.Helper()
 	r, _ := http.NewRequest(method, url, strings.NewReader(body))
+	baking.Lock()
 	for at, c := range cookies {
 		if strings.HasPrefix(url, at+"/") {
 			r.Header.Set("Cookie", c)
 		}
 	}
+	baking.Unlock()
 	for i := 0; i+1 < len(head); i += 2 {
 		r.Header.Set(head[i], head[i+1])
 	}
