@@ -2,6 +2,7 @@ import { Dialog } from "@ark-ui/react/dialog";
 import { Progress } from "@ark-ui/react/progress";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, bytes, files } from "./api.ts";
+import { ADVICE, Chooser, iphone, NOTHING } from "./Chooser.tsx";
 import { forgetRun, keepRun, lastRun, type Run } from "./saved.ts";
 import { sample } from "./sums.ts";
 import { Button } from "./ui.tsx";
@@ -49,6 +50,7 @@ export default function Backup() {
     setError("");
     const list = picked.filter((f) => canSend(f.name));
     if (!list.length) { setError("There were no photos or videos in that."); return; }
+    if (live) { setLast(live.run); live = null; changed(); } // it has ended, and its outcome would hide this one
     let done = 0;
     setStep({ at: "checking", done, total: list.length });
     try {
@@ -107,7 +109,7 @@ export default function Backup() {
     changed();
   };
 
-  const picker = <input ref={chooser} type="file" multiple accept={ACCEPT} hidden onChange={(e) => { void check([...e.target.files!]); e.target.value = ""; }} />;
+  const picker = <Chooser input={chooser} accept={ACCEPT} onFiles={(l) => void check(l)} onNothing={() => setError(`${NOTHING}. ${ADVICE}`)} />;
   const choose = (label: string, look = "solid") => <Button look={look} onClick={() => chooser.current?.click()}>{label}</Button>;
   const stayOpen = <p className="hint">Keep Storedit open with the screen on until this finishes. Phones pause web apps that are in the background.</p>;
 
@@ -130,6 +132,7 @@ export default function Backup() {
             <p>{files(r.sent)} sent{r.already ? `, ${n(r.already)} already in Storedit` : ""}.</p>
             {r.failed > 0 && <p className="error">{files(r.failed)} could not be sent. Choose them again to try once more.</p>}
             {picker}
+            {error && <p className="error" role="alert">{error}</p>}
             <div className="buttons">{choose("Choose more")}<Button look="soft" onClick={() => { live = null; changed(); }}>Done</Button></div>
           </>}
         </div>
@@ -154,6 +157,7 @@ export default function Backup() {
           {last && last.left.length === 0 && <p>Last backup, {day(last.started)}: {files(last.sent)} sent, {n(last.already)} already here.</p>}
           {error && <p className="error" role="alert">{error}</p>}
           <div>{choose("Choose photos and videos")}</div>
+          {iphone() && <p className="hint">After you tap the tick, your iPhone prepares every file before Storedit sees any, and shows no progress. Wait for the picker to close. It is quicker with up to 20 at a time, and with Options, Format set to Current.</p>}
           {!isSecureContext && <p className="hint">This address is not https, so the screen cannot be kept on while sending. Use your https address for large backups.</p>}
         </>}
         {step.at === "checking" && <>

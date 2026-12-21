@@ -7,6 +7,7 @@ import type { Section } from "./Lists.tsx";
 import type { Recipe } from "./edit/recipe.ts";
 import { follow as makes, onReady, useJobs } from "./jobs.ts";
 import { Switch } from "./Switch.tsx";
+import { Chooser } from "./Chooser.tsx";
 import { Button, fail, Mark, Note, say } from "./ui.tsx";
 import { ACCEPT, add, dropped, onArrival, useUploads } from "./uploads.ts";
 
@@ -436,7 +437,7 @@ export function App({ user }: { user: User }) {
             <Button look="solid" onClick={() => chooser.current?.click()}><UploadSimpleIcon />Upload</Button>
             <Button className="me" aria-label="Settings" title="Settings" onClick={() => setAsk({ do: "settings" })}>{user.name.slice(0, 1)}</Button>
           </div>
-          <input ref={chooser} type="file" multiple accept={ACCEPT} hidden onChange={(e) => { add([...e.target.files!], into); e.target.value = ""; }} />
+          <Chooser input={chooser} accept={ACCEPT} onFiles={(l) => add(l, into)} />
         </header>
         {!phone && (
           <nav className="rail float" aria-label="Library">

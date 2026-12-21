@@ -144,6 +144,20 @@ skipped, and a video that was halfway carries on from where it got to, even if t
 Backup window says how many were left last time. Each file is checked once it has all arrived; one that changed on the
 way is sent again. Files you moved to the trash count as backed up and are not brought back.
 
+### If an iPhone seems stuck after picking
+
+After you tap the tick (or Add), iOS copies the files out of Photos one at a time, and converts them if it thinks it must.
+The picker stays open without showing any progress, and Storedit is told nothing until the last one is ready. If a single
+file fails, for example because it cannot be fetched from iCloud, iOS drops all of them. So:
+
+- **Tap the tick once and wait** for the picker to close. Long videos can take minutes.
+- **Tap Options in the picker and set Format to Current.** That should send the originals and skip the converting, which is
+  the slow part.
+- **Pick up to 20 at a time**, and videos separately from photos.
+- **Still nothing?** In Photos, share the files with **Save to Files**. Then upload them in Storedit with **Choose Files**
+  instead of Photo Library. Files are not converted. Delete the copies in Files afterwards, above all if they came from
+  your Hidden album: Files does not ask for your face.
+
 On Android you can also **share** photos and videos from the gallery or another app to Storedit, once it is on the home
 screen. They are uploaded as soon as Storedit opens.
 

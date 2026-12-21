@@ -7,6 +7,7 @@ import { useRoom } from "../edit/parts.tsx";
 import { onReady } from "../jobs.ts";
 import { Switch } from "../Switch.tsx";
 import { Button, fail, say } from "../ui.tsx";
+import { Chooser } from "../Chooser.tsx";
 import { ACCEPT, add, onArrival, SOUNDS, useUploads } from "../uploads.ts";
 import { id as newID, type Clip, type Words } from "./project.ts";
 import { styles, type Medium } from "./state.ts";
@@ -47,7 +48,7 @@ export function Upload({ accept, children }: { accept: string; children: string 
   return (
     <>
       <Button look="soft small" busy={u?.active} onClick={() => input.current!.click()}>{!u?.active && <UploadSimpleIcon />}{u?.active ? `${Math.round((100 * u.sent) / Math.max(1, u.bytes))}%` : children}</Button>
-      <input ref={input} type="file" multiple hidden accept={accept} onChange={(e) => { add([...e.target.files!], ""); e.target.value = ""; }} />
+      <Chooser input={input} accept={accept} onFiles={(l) => add(l, "")} />
       {!u?.active && !!u?.failed.length && <p className="hint error">{u.failed[0].name}: {u.failed[0].error}</p>}
     </>
   );
