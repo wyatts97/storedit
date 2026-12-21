@@ -155,9 +155,7 @@ func (s *Server) pause(on bool) {
 	s.work.mu.Lock()
 	s.work.paused = on
 	s.work.mu.Unlock()
-	if s.Clips.Brake != nil {
-		s.Clips.Brake.Set(on)
-	}
+	s.work.settle()
 }
 
 // setPause stops the queue where it is, or lets it go on. It stays that way

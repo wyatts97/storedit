@@ -31,7 +31,7 @@ export default function Work({ jobs, waiting, paused, made }: Queue) {
       <ul>
         {l.map((j) => (
           <li key={j.id} className="job">
-            <span><b>{j.name}</b> {j.error ?? (j.progress < 0 ? "Waiting" : `${doing[j.kind]}, ${Math.round(100 * j.progress)}%`)}</span>
+            <span><b>{j.name}</b> {j.error ?? (j.held === "same" ? "Waiting until it is compressed" : j.progress < 0 ? "Waiting" : j.held && !paused ? `Waiting for a quick job, ${Math.round(100 * j.progress)}%` : `${doing[j.kind]}, ${Math.round(100 * j.progress)}%`)}</span>
             <Button look="small icon" aria-label={j.error ? `Clear ${j.name}` : `Cancel ${j.name}`} onClick={() => void drop(j.id)}><XIcon /></Button>
             {j.progress >= 0 && <Progress.Root value={Math.round(100 * j.progress)} aria-label={j.name}><Progress.Track><Progress.Range /></Progress.Track></Progress.Root>}
           </li>

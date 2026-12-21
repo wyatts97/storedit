@@ -31,16 +31,18 @@
 {{- end}}
 </head>
 <body{{if $one}} class="one"{{end}}>
-<header>{{template "mark"}}<div><h1>{{.Title}}</h1>{{if and (not $one) (ne .Title .About)}}<p>{{.About}}</p>{{end}}</div>
+<header>{{template "mark"}}<b>Storedit</b>
 {{- if and $one .Originals}}{{range .Files}}<a class="btn" href="{{.Path}}/original" download>{{template "down"}}Download</a>{{end}}{{end}}</header>
 {{- if $one}}{{range .Files}}
 <main class="stage" style="--r:{{.W}}/{{.H}};--w:{{if .Video}}9999{{else}}{{.W}}{{end}}">
+<h1>{{$.Title}}</h1>
 {{- if not .Video}}<img src="{{.Path}}/large.jpg?v={{.Version}}" alt="{{$.Title}}" width="{{.CW}}" height="{{.CH}}">
 {{- else if .Ready}}<video src="{{.Path}}/video.mp4" poster="{{.Path}}/large.jpg?v={{.Version}}" controls playsinline preload="metadata" width="{{.W}}" height="{{.H}}"></video>
 {{- else}}<div class="wait" data-wait><img src="{{.Path}}/large.jpg?v={{.Version}}" alt="" width="{{.CW}}" height="{{.CH}}"><p role="status">This video is being made ready. It shows up here by itself.</p></div>
 {{- end}}
 </main>{{end}}
 {{- else}}
+<div class="title"><h1>{{.Title}}</h1>{{if ne .Title .About}}<p>{{.About}}</p>{{end}}</div>
 <main class="wall">
 {{- range .Files}}
 <a href="{{.Path}}/{{if .Video}}video.mp4{{else}}large.jpg?v={{.Version}}{{end}}" style="--r:{{printf "%.3f" .Ratio}}"{{if .Video}} data-video{{if not .Ready}} data-wait{{end}}{{end}}{{if $.Originals}} data-original="{{.Path}}/original"{{end}} aria-label="{{if .Video}}Video{{else}}Photo{{end}}"><img src="{{.Path}}/small.jpg?v={{.Version}}" alt="" loading="lazy" decoding="async">{{if .Video}}<span>{{clock .Dur}}</span>{{end}}</a>

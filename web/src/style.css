@@ -213,7 +213,7 @@ svg .on, [data-liked] svg .off { display: none; }
 .drop { position: fixed; z-index: 40; inset: 10px; display: grid; place-items: center; border: 3px dashed var(--accent); border-radius: 22px; background: rgb(0 0 0 / 0.66); color: #fff; font-size: 26px; font-weight: 650; letter-spacing: -0.02em; pointer-events: none; }
 
 /* Lists of albums, folders and tags, in the menu beside the rail and in the phone drawer. */
-.list { display: grid; align-content: start; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+.list { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 .item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 12px; border-radius: 11px; cursor: pointer; }
 .item svg { width: 17px; height: 17px; flex: none; color: var(--dim); }
 .item > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -229,10 +229,12 @@ svg .on, [data-liked] svg .off { display: none; }
 [data-scope="popover"][data-part="content"][data-state="open"] { animation: slide 0.14s ease-out; }
 [data-scope="popover"][data-part="content"][data-state="closed"] { animation: fade 0.1s reverse both; }
 @keyframes slide { from { opacity: 0; transform: translateX(-8px); } }
+[data-scope="popover"][data-part="content"]:has(> .links) { width: 370px; }
 .links .item { min-height: 60px; }
 .links img, .links i { flex: none; width: 46px; height: 46px; border-radius: 9px; object-fit: cover; background: var(--raise); }
 .links .item span { display: grid; }
-.links b { overflow: hidden; text-overflow: ellipsis; font-weight: 550; }
+.links b, .links small { overflow: hidden; text-overflow: ellipsis; }
+.links b { font-weight: 550; }
 .links .item svg { width: 15px; }
 
 /* What can be done with a file: a right click on it, or More under a selection. */

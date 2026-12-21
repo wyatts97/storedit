@@ -545,8 +545,14 @@ type Brake struct {
 }
 
 func (b *Brake) Set(on bool) {
+	if b == nil {
+		return
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.on == on {
+		return
+	}
 	if b.on = on; b.now != nil {
 		hold(b.now, on)
 	}

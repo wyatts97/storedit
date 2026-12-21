@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -20,8 +22,10 @@ import (
 	"storedit/internal/meta"
 )
 
-// Videos, and converted photos, are made one at a time. The queue is a table, so what was waiting or
-// half done when the server stopped is made after it starts again.
+// Videos, and converted photos, are made in two lanes. What someone is likely to be waiting for goes
+// in the quick one, and what can take hours in the big one. Each makes one at a time, and a big job
+// is frozen while a quick one runs. The queue is a table, so what was waiting or half done when the
+// server stopped is made after it starts again.
 
 type job struct {
 	ID       int64   `json:"id"`
@@ -31,27 +35,52 @@ type job struct {
 	Body     string  `json:"-"`
 	Name     string  `json:"name"`
 	Error    string  `json:"error,omitempty"`
-	Progress float64 `json:"progress"` // 0 to 1, or -1 while waiting
+	Progress float64 `json:"progress"`       // 0 to 1, or -1 while waiting
+	Held     string  `json:"held,omitempty"` // quick: frozen while a quick job runs; same: waits until its own video is compressed
 	low      int     // below 0 goes first; 1 was asked for by a rule
+	quick    bool
+	disk     string // the file's name
+	recipe   string // of an edit
 }
 
-const jobs = `SELECT id, kind, file, edit, body, name, error, low FROM jobs`
+// swift tells the quick jobs from the big ones.
+const swift = `(j.kind IN ('edit', 'copy', 'join', 'share', 'standin') OR j.kind = 'convert' AND j.low <= 0 AND f.kind = 1)`
+
+const jobs = `SELECT j.id, j.kind, j.file, j.edit, j.body, j.name, j.error, j.low, ` + swift + `, f.name, CASE j.kind WHEN 'copy' THEN j.body ELSE coalesce(e.body, '') END
+	FROM jobs j JOIN files f ON f.id = j.file LEFT JOIN edits e ON e.id = j.edit AND j.kind = 'edit'`
 
 func scanJob(rows *sql.Rows) (j job, err error) {
-	err = rows.Scan(&j.ID, &j.Kind, &j.File, &j.Edit, &j.Body, &j.Name, &j.Error, &j.low)
+	err = rows.Scan(&j.ID, &j.Kind, &j.File, &j.Edit, &j.Body, &j.Name, &j.Error, &j.low, &j.quick, &j.disk, &j.recipe)
 	return
+}
+
+// rank puts edits that only copy the video, which takes seconds, before those that encode it.
+func (j job) rank() int {
+	if j.recipe != "" {
+		if r, err := edit.Read([]byte(j.recipe)); err == nil && clip.Copies(r, j.disk) {
+			return 0
+		}
+	}
+	return 1
 }
 
 // worker is what the queue is doing now.
 type worker struct {
-	mu       sync.Mutex
+	mu         sync.Mutex
+	quick, big lane
+	made       int // since the start; tells pages to look again
+	paused     bool
+	wake       chan struct{}
+	once       sync.Once
+}
+
+type lane struct {
 	id       int64 // 0 when resting
 	progress float64
-	made     int // since the start; tells pages to look again
-	paused   bool
 	stop     context.CancelFunc
-	wake     chan struct{}
-	once     sync.Once
+	mark     string // what its unfinished files are called
+	replaces int64  // the file it will take the place of
+	brake    *clip.Brake
 }
 
 func (q *worker) bell() chan struct{} {
@@ -90,72 +119,129 @@ func (s *Server) ring() {
 	}
 }
 
-// dropStopped stops the running job if it was taken off the queue.
+// dropStopped stops the running jobs that were taken off the queue.
 func (s *Server) dropStopped(ctx context.Context) {
 	s.work.mu.Lock()
 	defer s.work.mu.Unlock()
-	if s.work.id == 0 {
-		return
-	}
-	var n int
-	if err := s.Store.W.QueryRowContext(ctx, `SELECT count(*) FROM jobs WHERE id = ?`, s.work.id).Scan(&n); err == nil && n == 0 {
-		s.work.stop()
+	for _, l := range []*lane{&s.work.quick, &s.work.big} {
+		var n int
+		if l.id == 0 {
+			continue
+		}
+		if err := s.Store.W.QueryRowContext(ctx, `SELECT count(*) FROM jobs WHERE id = ?`, l.id).Scan(&n); err == nil && n == 0 {
+			l.stop()
+		}
 	}
 }
 
 // Work makes videos until ctx ends.
 func (s *Server) Work(ctx context.Context) {
+	var running sync.WaitGroup
+	defer running.Wait()
+	q := &s.work
+	q.mu.Lock()
+	q.quick.brake, q.big.brake = &clip.Brake{}, s.Clips.Brake
+	q.mu.Unlock()
 	s.pause(s.paused(ctx))
 	for ctx.Err() == nil {
 		err := errors.Join(s.applyRules(ctx), s.lightCopies(ctx))
-		var l []job
-		if err == nil && !s.work.held() {
-			l, err = collect(ctx, s.Store.W, scanJob, jobs+` WHERE error = '' ORDER BY low, id LIMIT 1`)
+		if err == nil && !q.held() {
+			err = s.next(ctx, &q.quick, &running)
+			q.settle() // before a big one starts or goes on
+			if err == nil {
+				err = s.next(ctx, &q.big, &running)
+			}
 		}
+		q.settle() // whatever went wrong, nothing stays frozen for a quick job that ended
 		if err != nil && ctx.Err() == nil {
 			log.Printf("queue: %v", err)
 		}
-		if len(l) == 0 {
-			select {
-			case <-s.work.bell():
-			case <-time.After(time.Minute):
-			case <-ctx.Done():
-			}
-			continue
+		select {
+		case <-q.bell():
+		case <-time.After(time.Minute):
+		case <-ctx.Done():
 		}
-		j, start := l[0], time.Now()
-		run, stop := context.WithCancel(ctx)
-		s.work.mu.Lock()
-		s.work.id, s.work.progress, s.work.stop = j.ID, 0, stop
-		s.work.mu.Unlock()
-		s.dropStopped(ctx) // it may have been taken off in the meantime
-		err = s.perform(run, j)
-		if err != nil { // whatever stops Storedit can stop ffmpeg a moment sooner, and that is no failure
-			select {
-			case <-run.Done():
-			case <-time.After(300 * time.Millisecond):
-			}
-		}
-		stopped := run.Err() != nil
-		stop()
-		if a := clip.Already(""); j.low > 0 && errors.As(err, &a) {
-			err = nil // a rule does not complain that there is nothing to do
-		}
-		switch {
-		case stopped: // taken off the queue, or shutting down and staying on it
-		case err != nil:
-			log.Printf("making %s: %v", j.Name, err)
-			s.Store.W.ExecContext(ctx, `UPDATE jobs SET error = ? WHERE id = ?`, plain(err), j.ID)
-		default:
-			log.Printf("made %s in %v", j.Name, time.Since(start).Round(100*time.Millisecond))
-			s.Store.W.ExecContext(ctx, `DELETE FROM jobs WHERE id = ?`, j.ID)
-			s.learn(ctx)
-		}
-		s.work.mu.Lock()
-		s.work.id = 0
-		s.work.made++
-		s.work.mu.Unlock()
 	}
+}
+
+// settle freezes the big job while a quick one runs, and everything while the queue is paused.
+func (q *worker) settle() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.quick.brake.Set(q.paused)
+	q.big.brake.Set(q.paused || q.quick.id != 0)
+}
+
+// next starts the job whose turn it is, if the lane is free. Only Work calls it.
+func (s *Server) next(ctx context.Context, on *lane, running *sync.WaitGroup) error {
+	q := &s.work
+	q.mu.Lock()
+	quick, taken, replaces := on == &q.quick, on.id != 0 || on == &q.big && q.quick.id != 0, q.big.replaces
+	q.mu.Unlock()
+	if taken {
+		return nil
+	}
+	order := `j.kind <> 'studio', j.low, j.id LIMIT 1`
+	if quick {
+		order = `j.kind NOT IN ('edit', 'copy'), j.low, j.id LIMIT 100`
+	}
+	l, err := collect(ctx, s.Store.W, scanJob, jobs+` WHERE j.error = '' AND `+swift+` = ? AND NOT (j.kind = 'edit' AND j.file = ?) ORDER BY `+order, quick, replaces)
+	if err != nil || len(l) == 0 {
+		return err
+	}
+	j := slices.MinFunc(l, func(a, b job) int {
+		return cmp.Or(cmp.Compare(a.rank(), b.rank()), cmp.Compare(a.low, b.low), cmp.Compare(a.ID, b.ID))
+	})
+	run, stop := context.WithCancel(ctx)
+	q.mu.Lock()
+	on.id, on.progress, on.stop, on.replaces = j.ID, 0, stop, 0
+	on.mark = fmt.Sprintf("job-%d-%x", j.ID, time.Now().UnixNano())
+	if j.Kind == "compress" {
+		var in compression
+		if json.Unmarshal([]byte(j.Body), &in) == nil && !in.Keep {
+			on.replaces = j.File
+		}
+	}
+	q.mu.Unlock()
+	s.dropStopped(ctx) // it may have been taken off in the meantime
+	running.Add(1)
+	go func() {
+		defer running.Done()
+		defer s.ring()
+		s.carryOut(ctx, run, stop, j, on)
+	}()
+	return nil
+}
+
+// carryOut makes one job and takes it off the queue.
+func (s *Server) carryOut(ctx, run context.Context, stop context.CancelFunc, j job, on *lane) {
+	start := time.Now()
+	err := s.perform(run, j, on)
+	if err != nil { // whatever stops Storedit can stop ffmpeg a moment sooner, and that is no failure
+		select {
+		case <-run.Done():
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	stopped := run.Err() != nil
+	stop()
+	if a := clip.Already(""); j.low > 0 && errors.As(err, &a) {
+		err = nil // a rule does not complain that there is nothing to do
+	}
+	switch {
+	case stopped: // taken off the queue, or shutting down and staying on it
+	case err != nil:
+		log.Printf("making %s: %v", j.Name, err)
+		s.Store.W.ExecContext(ctx, `UPDATE jobs SET error = ? WHERE id = ?`, plain(err), j.ID)
+	default:
+		log.Printf("made %s in %v", j.Name, time.Since(start).Round(100*time.Millisecond))
+		s.Store.W.ExecContext(ctx, `DELETE FROM jobs WHERE id = ?`, j.ID)
+		s.learn(ctx)
+	}
+	s.work.mu.Lock()
+	on.id, on.replaces, on.mark = 0, 0, ""
+	s.work.made++
+	s.work.mu.Unlock()
 }
 
 func plain(err error) string {
@@ -190,10 +276,10 @@ func (s *Server) findItem(ctx context.Context, id int64) (Item, error) {
 	return l[0], nil
 }
 
-func (s *Server) perform(ctx context.Context, j job) error {
+func (s *Server) perform(ctx context.Context, j job, on *lane) error {
 	done := func(p float64) {
 		s.work.mu.Lock()
-		s.work.progress = p
+		on.progress = p
 		s.work.mu.Unlock()
 	}
 	i, err := s.findItem(ctx, j.File)
@@ -205,14 +291,21 @@ func (s *Server) perform(ctx context.Context, j job) error {
 		return err
 	}
 	// When Storedit is killed, the ffmpeg it started goes on writing. So every try
-	// has a file of its own, and what earlier ones left is cleared away.
+	// has a file of its own, and what earlier ones left is cleared away. The other
+	// lane may be halfway through a file, which has to stay.
 	old, _ := filepath.Glob(filepath.Join(partial, "job-*"))
+	s.work.mu.Lock()
+	mark, marks := on.mark, []string{s.work.quick.mark, s.work.big.mark}
+	s.work.mu.Unlock()
 	for _, p := range old {
-		os.RemoveAll(p) // some are folders
+		if !slices.ContainsFunc(marks, func(m string) bool { return m != "" && strings.HasPrefix(filepath.Base(p), m) }) {
+			os.RemoveAll(p) // some are folders
+		}
 	}
-	try := time.Now().UnixNano()
-	tmp := func(ext string) string {
-		return filepath.Join(partial, fmt.Sprintf("job-%d-%x%s", j.ID, try, ext))
+	tmp := func(ext string) string { return filepath.Join(partial, mark+ext) }
+	clips := s.Clips
+	if j.quick {
+		clips.Brake = on.brake // frozen by itself
 	}
 	switch j.Kind {
 	case "join":
@@ -232,7 +325,7 @@ func (s *Server) perform(ctx context.Context, j job) error {
 		}
 		out := tmp(clip.JoinExt(l))
 		defer os.Remove(out)
-		if err := s.Clips.Join(ctx, l, out, done); err != nil {
+		if err := clips.Join(ctx, l, out, done); err != nil {
 			return err
 		}
 		return s.keepVideo(ctx, out, "Edited", renamed(cleanName(i.Name), "joined", filepath.Ext(out)), i)
@@ -254,7 +347,7 @@ func (s *Server) perform(ctx context.Context, j job) error {
 	case "share":
 		out, to := tmp(".mp4"), s.lightPath(i)
 		defer os.Remove(out)
-		if err := s.Clips.Light(ctx, s.current(i), out, done); err != nil {
+		if err := clips.Light(ctx, s.current(i), out, done); err != nil {
 			return err
 		}
 		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
@@ -279,7 +372,7 @@ func (s *Server) perform(ctx context.Context, j job) error {
 		}
 		out := tmp(".mp4")
 		defer os.Remove(out)
-		if err := s.Clips.Standin(ctx, s.current(i), out, done); err != nil {
+		if err := clips.Standin(ctx, s.current(i), out, done); err != nil {
 			return err
 		}
 		return place(out, s.standinPath(i))
@@ -291,7 +384,7 @@ func (s *Server) perform(ctx context.Context, j job) error {
 		}
 		out := tmp(clip.Ext(r, s.path(i)))
 		defer os.Remove(out)
-		if err := s.Clips.Edit(ctx, s.path(i), out, r, done); err != nil {
+		if err := clips.Edit(ctx, s.path(i), out, r, done); err != nil {
 			return err
 		}
 		return s.keepVideo(ctx, out, "Edited", renamed(cleanName(i.Name), "edited", filepath.Ext(out)), i)
@@ -308,7 +401,7 @@ func (s *Server) perform(ctx context.Context, j job) error {
 	ext := clip.Ext(r, s.path(i))
 	out, to := tmp(ext), s.editedPath(j.File, j.Edit, ext)
 	defer os.Remove(out)
-	if err := s.Clips.Edit(ctx, s.path(i), out, r, done); err != nil {
+	if err := clips.Edit(ctx, s.path(i), out, r, done); err != nil {
 		return err
 	}
 	c, err := s.Clips.Probe(ctx, out)
@@ -341,11 +434,12 @@ func (s *Server) keepVideo(ctx context.Context, tmp, dir, name string, from Item
 }
 
 func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
-	// The one being made, then what failed, then what is next. Hundreds may be waiting.
-	s.work.mu.Lock()
-	now := s.work.id
-	s.work.mu.Unlock()
-	l, err := collect(r.Context(), s.Store.R, scanJob, jobs+` ORDER BY id <> ?, error = '', low, id LIMIT 20`, now)
+	// Those being made, then what failed, then what is next. Hundreds may be waiting.
+	q := &s.work
+	q.mu.Lock()
+	quick, big := q.quick.id, q.big.id
+	q.mu.Unlock()
+	l, err := collect(r.Context(), s.Store.R, scanJob, jobs+` ORDER BY j.id NOT IN (?, ?), j.error = '', NOT `+swift+`, j.kind <> 'studio', j.low, j.id LIMIT 20`, quick, big)
 	var total int
 	if err == nil {
 		err = s.Store.R.QueryRowContext(r.Context(), `SELECT count(*) FROM jobs WHERE error = ''`).Scan(&total)
@@ -354,15 +448,24 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	s.work.mu.Lock()
+	q.mu.Lock()
 	for n := range l {
-		l[n].Progress = -1
-		if l[n].ID == s.work.id {
-			l[n].Progress = s.work.progress
+		j := &l[n]
+		j.Progress = -1
+		switch {
+		case j.ID == q.quick.id:
+			j.Progress = q.quick.progress
+		case j.ID == q.big.id:
+			j.Progress = q.big.progress
+			if q.quick.id != 0 {
+				j.Held = "quick"
+			}
+		case j.Kind == "edit" && j.Error == "" && j.File == q.big.replaces:
+			j.Held = "same"
 		}
 	}
-	made, paused := s.work.made, s.work.paused
-	s.work.mu.Unlock()
+	made, paused := q.made, q.paused
+	q.mu.Unlock()
 	reply(w, map[string]any{"jobs": l, "waiting": total, "paused": paused, "made": made})
 }
 

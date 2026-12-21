@@ -49,7 +49,7 @@ export interface Rule { id: number; kind: 1 | 2; over: number; make: Conversion 
 export interface Share { id: number; url: string; name: string; title: string; album: number; locked: boolean; ends: number; originals: boolean; by: string; made: number; views: number; count: number; first: number; waiting: number[] }
 export interface Terms { name?: string; password?: string; ends?: number; originals?: boolean }
 /** Something the server is making. Progress goes from 0 to 1 and is -1 while waiting. */
-export interface Job { id: number; kind: "edit" | "copy" | "join" | "convert" | "compress" | "share" | "standin" | "studio"; file: number; edit: number; name: string; error?: string; progress: number }
+export interface Job { id: number; kind: "edit" | "copy" | "join" | "convert" | "compress" | "share" | "standin" | "studio"; file: number; edit: number; name: string; error?: string; progress: number; /** quick: frozen while a quick job runs. same: waits until its own video is compressed. */ held?: "quick" | "same" }
 /** Waiting counts every job that has not failed. Only the first few are listed. Made goes up with each one that ends. */
 export interface Queue { jobs: Job[]; waiting: number; paused: boolean; made: number }
 /** How a file would come out. Like is 1 when it is the same. Lost says what it would not have any more. Why says what stands in the way. Picture is a JPEG with a piece of it before on the left and after on the right. */

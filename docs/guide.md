@@ -61,7 +61,7 @@ and every saved version stays in the file's details, with the original.
   several videos to join them.
 - **Cutting an MP4 or MOV takes seconds** and loses no quality, because the video is copied. Each kept part then starts at
   the nearest earlier point where that is possible. "Exact", cropping, mirroring and speed encode the video again, which
-  is slower. Videos are made one at a time, and go on after a restart.
+  is slower. Both go before big jobs such as compressing ([how](#what-is-being-made)), and go on after a restart.
 - **Edited videos take space.** Each version is a file of its own. Versions no longer shown are removed after a day, and
   made again if you go back to them.
 - **Finalize**, under Edits in a video's details, makes the edit you see the only file. It keeps the albums, tags,
@@ -79,7 +79,14 @@ move one frame, or a second with Shift.
 - **Choose a format** makes MP4 (H.264, HEVC or AV1) or a GIF from a video, and JPEG, PNG or WebP from a photo.
 - **Rules**, in **Settings > Converting**, do it by themselves, such as a smaller copy of every video over 500 MB.
 
+### What is being made
+
 The list at the bottom shows what is being made. You can pause it, cancel one or cancel all.
+
+- **Quick jobs go first**: edits, copies, joining, photos you convert, and getting videos ready for share links or the
+  studio. A big job, such as compressing, converting a video or a studio export, waits where it is and then goes on.
+- **A quick job can still take a while** when a long video has to be encoded again. The big job waits until it is done.
+- **An edit of a video that is being compressed** waits for that, and is then made from the smaller file.
 
 ## Compress
 
