@@ -128,7 +128,9 @@ func (t Tool) Convert(ctx context.Context, path, out string, w Want, done func(f
 		w.Format, w.Level = "h264", High // what is inside does not go in an MP4
 	}
 	if w.Fit == 0 {
-		return t.render(ctx, resize(c, w.Side, c.Rate, Spec{Codec: w.Format, Level: w.Level}), out, done)
+		s := resize(c, w.Side, c.Rate, Spec{Codec: w.Format, Level: w.Level})
+		s.told = true
+		return t.render(ctx, s, out, done)
 	}
 	if c.Size > 0 && c.Size <= w.Fit {
 		return Already(fmt.Sprintf("This video is already smaller than %d MB.", w.Fit/1e6))
@@ -138,7 +140,7 @@ func (t Tool) Convert(ctx context.Context, path, out string, w Want, done func(f
 		return err
 	}
 	s := resize(c, side, fps, Spec{Codec: w.Format, Rate: rate})
-	s.sound = strconv.Itoa(sound)
+	s.sound, s.told = strconv.Itoa(sound), true
 	// With bits to spare the card does well. With few, the processor makes a
 	// clearly better picture, and the picture is small enough to be quick.
 	s.two = w.Format == "h264" && float64(rate) < 0.1*float64(s.w*s.h)*fps

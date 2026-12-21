@@ -179,6 +179,47 @@ func TestCompressKeep(t *testing.T) {
 	}
 }
 
+// A result that may not be whole never replaces the original. It is kept, so that someone can look at it.
+func TestCompressDoubt(t *testing.T) {
+	tool := clip.Find()
+	if !tool.Ready() {
+		t.Skip("ffmpeg is not installed")
+	}
+	h, s, _ := start(t)
+	api := h.URL + "/api/"
+	s.Clips, s.Thumbs.FFmpeg, s.Live = tool, tool.FFmpeg, true
+	p := filepath.Join(s.Root, "short.mp4") // says it lasts 10 seconds, and has far less
+	if b, err := exec.Command(tool.FFmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=10", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "5", "-pix_fmt", "yuv420p", "-movflags", "+faststart", p).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, b)
+	}
+	fi, _ := os.Stat(p)
+	if err := os.Truncate(p, fi.Size()/2); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Rescan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	work(t, s)
+	for n, keep := range []string{"true", "false"} {
+		must(t, "POST", api+"compress", `{"ids":[2],"keep":`+keep+`,"video":{"codec":"h264","crf":30,"audio":"copy"}}`)
+		for range 300 {
+			var left int
+			if s.Store.R.QueryRow(`SELECT count(*) FROM jobs WHERE error = ''`).Scan(&left); left == 0 {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		var why string
+		var made, gone int
+		s.Store.R.QueryRow(`SELECT error FROM jobs ORDER BY id DESC LIMIT 1`).Scan(&why)
+		s.Store.R.QueryRow(`SELECT count(*) FROM files WHERE source = 2 AND dir = 'Converted'`).Scan(&made)
+		s.Store.R.QueryRow(`SELECT count(*) FROM files WHERE id = 2 AND trashed > 0`).Scan(&gone)
+		if !strings.HasPrefix(why, "It lasts ") || !strings.Contains(why, "in Converted") || made != n+1 || gone != 0 {
+			t.Errorf("keep %s: %q, %d made, %d in the trash", keep, why, made, gone)
+		}
+	}
+}
+
 // An original that someone takes back out of the trash is no longer deleted by itself.
 func TestCompressTakenBack(t *testing.T) {
 	tool := clip.Find()

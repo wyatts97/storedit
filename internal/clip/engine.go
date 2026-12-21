@@ -265,6 +265,7 @@ type shot struct {
 	large bool     // worth reading with the card
 	extra []string // for the file that is made
 	soft  bool     // not for the graphics card
+	told  bool     // write what ffmpeg is asked to do in the log
 	two   bool     // look at everything once before encoding, to spend a fixed size well
 }
 
@@ -276,7 +277,11 @@ func (t Tool) render(ctx context.Context, s shot, out string, done func(float64)
 			ways = []string{"whole", "mixed"}
 		}
 		for _, way := range ways {
-			err := t.run(ctx, s.args(e, way == "whole", out), s.total, done)
+			args := s.args(e, way == "whole", out)
+			if s.told {
+				tell(args)
+			}
+			err := t.run(ctx, args, s.total, done)
 			if err == nil {
 				err = t.sound(ctx, s, out)
 			}
@@ -288,7 +293,11 @@ func (t Tool) render(ctx context.Context, s shot, out string, done func(float64)
 		}
 	}
 	if !s.two {
-		return t.run(ctx, s.args(nil, false, out), s.total, done)
+		args := s.args(nil, false, out)
+		if s.told {
+			tell(args)
+		}
+		return t.run(ctx, args, s.total, done)
 	}
 	notes := out + ".pass"
 	defer func() {
@@ -310,7 +319,23 @@ func (t Tool) render(ctx context.Context, s shot, out string, done func(float64)
 		return err
 	}
 	s.extra = append([]string{"-pass", "2", "-passlogfile", notes}, s.extra...)
-	return t.run(ctx, s.args(nil, false, out), s.total, part(0.4, 0.6))
+	args := s.args(nil, false, out)
+	if s.told {
+		tell(args)
+	}
+	return t.run(ctx, args, s.total, part(0.4, 0.6))
+}
+
+// tell writes a command in the log, ready to be tried by hand.
+func tell(args []string) {
+	l := []string{"ffmpeg"}
+	for _, a := range args {
+		if a == "" || strings.ContainsAny(a, " ;[]()'\"&|") {
+			a = `"` + strings.ReplaceAll(a, `"`, `\"`) + `"`
+		}
+		l = append(l, a)
+	}
+	log.Print(strings.Join(l, " "))
 }
 
 // sound out whether the card made what was asked: some drivers round sizes up

@@ -206,7 +206,7 @@ func (s *Server) compress(w http.ResponseWriter, r *http.Request) {
 }
 
 // compressOne makes the new file. It takes the place of the original only when
-// it is whole and smaller.
+// it is whole and smaller. One that may not be whole is kept beside it, to be looked at.
 func (s *Server) compressOne(ctx context.Context, i Item, in compression, tmp func(ext string) string, done func(float64)) error {
 	if why := s.compresses(i, in); why != "" {
 		return clip.Message(why)
@@ -215,6 +215,7 @@ func (s *Server) compressOne(ctx context.Context, i Item, in compression, tmp fu
 		return err
 	}
 	info, out := meta.Info{Orientation: 1}, ""
+	var doubt clip.Doubt
 	defer func() { os.Remove(out) }()
 	if i.Kind == meta.Photo {
 		p, err := s.Thumbs.Press(ctx, s.source(i), *in.Photo, false)
@@ -227,7 +228,7 @@ func (s *Server) compressOne(ctx context.Context, i Item, in compression, tmp fu
 		}
 	} else {
 		out = tmp(in.Video.Ext(s.current(i)))
-		if err := s.Clips.Shrink(ctx, s.current(i), out, *in.Video, done); err != nil {
+		if err := s.Clips.Shrink(ctx, s.current(i), out, *in.Video, done); err != nil && !errors.As(err, &doubt) {
 			return err
 		}
 		c, err := s.Clips.Probe(ctx, out)
@@ -237,8 +238,12 @@ func (s *Server) compressOne(ctx context.Context, i Item, in compression, tmp fu
 		info.Width, info.Height, info.Duration = c.W, c.H, time.Duration(c.Length*float64(time.Second))
 	}
 	ext := filepath.Ext(out)
-	if in.Keep {
+	if in.Keep || doubt.Why != "" {
 		_, err := s.keepMade(context.WithoutCancel(ctx), out, "Converted", renamed(cleanName(i.Name), "compressed", ext), info, i.ID, i.Taken)
+		if err == nil && doubt.Why != "" {
+			log.Printf("compressing %s: %v", i.Name, doubt)
+			return clip.Message(doubt.Why + " It is in Converted, so you can check it. The original stayed.")
+		}
 		return err
 	}
 	fi, err := os.Stat(out)

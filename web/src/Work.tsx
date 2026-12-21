@@ -13,7 +13,7 @@ export default function Work({ jobs, waiting, paused }: Queue) {
   return (
     <div className="tray float" role="status">
       <div>
-        <strong>{!waiting ? "Not made" : paused ? "Paused" : waiting === 1 ? "Making 1 file" : `Making ${waiting.toLocaleString("en")} files`}</strong>
+        <strong>{!waiting ? "Problems" : paused ? "Paused" : waiting === 1 ? "Making 1 file" : `Making ${waiting.toLocaleString("en")} files`}</strong>
         {waiting > 0 && <Button look="small icon" aria-label={paused ? "Go on" : "Pause"} title={paused ? "Go on" : "Pause"} onClick={() => void pause(!paused)}>{paused ? <PlayIcon /> : <PauseIcon />}</Button>}
         {jobs.length > 1 && <Button look="small" onClick={() => void dropAll()}>{waiting ? "Cancel all" : "Clear"}</Button>}
       </div>

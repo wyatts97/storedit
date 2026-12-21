@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"os"
 	"path/filepath"
@@ -18,7 +19,9 @@ import (
 // a trial encodes a few moments and shows them beside the original. All that is
 // insisted on is that the finished file is whole.
 
-const broken = 0.35 // likeness (SSIM of the brightness, 1 is the same) of a picture that came out wrong; heavy compression stays far above
+// broken is how little a picture that came out wrong resembles the original (see resembles).
+// Heavy noise that was smoothed away gives 0.92, and a wrong colour or another film at most 0.4.
+const broken = 0.6
 
 // Trial is how a video would come out.
 type Trial struct {
@@ -134,13 +137,16 @@ func (t Tool) Shrink(ctx context.Context, path, out string, w Settings, done fun
 		}
 	}
 	s := c.shot(w)
+	s.told = true
 	if w.Codec == "copy" {
 		s.w, s.h = c.W, c.H
 		args := []string{"-i", "file:" + path, "-map", "0:" + strconv.Itoa(c.video), "-c:v", "copy"}
 		if e := strings.ToLower(filepath.Ext(out)); c.Codec == "hevc" && (e == ".mp4" || e == ".mov") {
 			args = append(args, "-tag:v", "hvc1")
 		}
-		err = t.run(ctx, append(append(args, rest...), finish(out)...), c.Length, part)
+		args = append(append(args, rest...), finish(out)...)
+		tell(args)
+		err = t.run(ctx, args, c.Length, part)
 	} else {
 		if w.Most > 0 && w.Rate == 0 {
 			dir := out + ".look"
@@ -151,6 +157,7 @@ func (t Tool) Shrink(ctx context.Context, path, out string, w Settings, done fun
 			if s, _, err = t.settle(ctx, c, w, dir, false); err != nil {
 				return err
 			}
+			s.told = true
 		}
 		s.extra = append(s.extra, rest...)
 		err = t.render(ctx, s, out, part)
@@ -164,32 +171,69 @@ func (t Tool) Shrink(ctx context.Context, path, out string, w Settings, done fun
 	if err != nil {
 		return err
 	}
-	return t.stands(ctx, c, w, s, k.sound, out)
+	err = t.stands(ctx, c, w, s, k.sound, out)
+	if d := (Doubt{}); errors.As(err, &d) && w.Codec != "copy" && !s.soft && t.Engine() != nil && strings.HasPrefix(d.Why, "The picture") {
+		log.Printf("%s Trying the processor.", d)
+		s.soft = true // the graphics card may be to blame
+		if err = t.render(ctx, s, out, part); err == nil {
+			err = t.stands(ctx, c, w, s, k.sound, out)
+		}
+	}
+	return err
 }
 
+// Doubt says that a file was made but may not be right. The file is there to be
+// looked at, and the original must stay.
+type Doubt struct {
+	Why  string // for people
+	Note string // for the log
+}
+
+func (d Doubt) Error() string { return d.Why + " " + d.Note }
+
 // stands says whether a finished file is whole, as the original may be deleted.
+// The answer is a Doubt when it does not seem to be.
 func (t Tool) stands(ctx context.Context, c Clip, w Settings, s shot, sound int, out string) error {
 	n, err := t.Probe(ctx, out)
 	if err != nil {
 		return err
 	}
 	paced := w.FPS > 0 && c.Rate > w.FPS+0.5 || w.Deinterlace
-	if n.W != s.w || n.H != s.h || n.HDR != w.hdr(c) || len(n.Sounds) != sound || math.Abs(n.Length-c.Length) > 0.5+c.Length/500 ||
-		!paced && c.Frames > 0 && n.Frames > 0 && math.Abs(float64(n.Frames-c.Frames)) > 2+float64(c.Frames)/200 {
-		return fmt.Errorf("the compressed video is not whole: %+v in place of %+v", n, c)
+	why := ""
+	switch {
+	case math.Abs(n.Length-c.Length) > 0.5+c.Length/500:
+		why = fmt.Sprintf("It lasts %.1f seconds in place of %.1f.", n.Length, c.Length)
+	case len(n.Sounds) != sound:
+		why = fmt.Sprintf("It has %d of %d sound tracks.", len(n.Sounds), sound)
+	case !paced && c.Frames > 0 && n.Frames > 0 && math.Abs(float64(n.Frames-c.Frames)) > 2+float64(c.Frames)/200:
+		why = fmt.Sprintf("It has %d pictures in place of %d.", n.Frames, c.Frames)
+	case n.W != s.w || n.H != s.h:
+		why = fmt.Sprintf("It is %d by %d in place of %d by %d.", n.W, n.H, s.w, s.h)
+	case n.HDR != w.hdr(c):
+		why = "Its HDR did not come out right."
+	}
+	if why != "" {
+		return Doubt{why, fmt.Sprintf("Made %+v from %+v", n, c)}
 	}
 	if !w.same(c) {
 		return nil
 	}
 	at, size := c.moments(1)
 	for _, a := range at {
-		l, err := t.likeness(ctx, c, a, size, out, a)
-		if err != nil {
-			return err
+		l, err := t.resembles(ctx, c, a, size, out)
+		if err == nil && l >= broken {
+			continue
 		}
-		if l < broken {
-			return Message("The picture came out damaged, so the original was left as it is.")
+		// Some files are hard to jump around in. Going through both from the start settles it.
+		all, bad := t.resembles(ctx, c, -1, 0, out)
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
+		log.Printf("%s looks %.2f like the original at %.1f s (%v) and %.2f as a whole (%v); below %.2f counts as damaged", filepath.Base(out), l, a, err, all, bad, broken)
+		if bad != nil || all < broken {
+			return Doubt{"The picture may be damaged.", fmt.Sprintf("It looks %.2f like the original (%v)", all, bad)}
+		}
+		return nil
 	}
 	return nil
 }
@@ -303,7 +347,7 @@ func (t Tool) look(ctx context.Context, c Clip, w Settings, s shot, dir string, 
 		}
 		took += time.Since(start).Seconds()
 		if measure {
-			like, err := t.likeness(ctx, c, a, l.size, part, -1)
+			like, err := t.likeness(ctx, c, a, l.size, part)
 			if err != nil {
 				return l, err
 			}
@@ -356,36 +400,74 @@ func (t Tool) weigh(ctx context.Context, c Clip, at, size, keys float64) (float6
 	return sum, nil
 }
 
-// likeness compares a moment of c with the same moment of another file, from 0
-// to 1. from is where that is, or -1 when the other file holds only the moment.
-func (t Tool) likeness(ctx context.Context, c Clip, at, size float64, other string, from float64) (float64, error) {
+// likeness compares a moment of c with a file that holds only that moment, from
+// 0 to 1, in full detail.
+func (t Tool) likeness(ctx context.Context, c Clip, at, size float64, other string) (float64, error) {
 	pix := "yuv420p"
 	if c.deep() {
 		pix = "yuv420p10le"
 	}
-	in, same := []string{"-i", "file:" + other}, ",setpts=PTS-STARTPTS" // both begin with the same picture
-	if from >= 0 {
-		in, same = append([]string{"-ss", secs(from), "-t", secs(size)}, in...), ""
-	}
+	const same = ",setpts=PTS-STARTPTS"                    // both begin with the same picture
 	size0 := fmt.Sprintf("scale=%d:%d,", c.W/2*2, c.H/2*2) // the other may be smaller
-	args := append([]string{"-v", "error", "-nostdin", "-ss", secs(at), "-t", secs(size), "-i", "file:" + c.Path}, in...)
+	args := []string{"-v", "error", "-nostdin", "-ss", secs(at), "-t", secs(size), "-i", "file:" + c.Path, "-i", "file:" + other}
 	b, err := t.output(ctx, t.FFmpeg, append(args, "-filter_complex", fmt.Sprintf("[0:%d]%sformat=%s%s[a];[1:v:0]%sformat=%s%s[b];"+
 		"[b][a]ssim=eof_action=endall:ts_sync_mode=nearest,metadata=print:key=lavfi.ssim.Y:file=-", c.video, size0, pix, same, size0, pix, same), "-f", "null", os.DevNull)...)
 	if err != nil {
 		return 0, err
 	}
-	sum, n := 0.0, 0.0
-	for _, l := range strings.Split(string(b), "\n") {
-		if v, ok := strings.CutPrefix(strings.TrimSpace(l), "lavfi.ssim.Y="); ok {
+	l := scores(b, "Y")
+	if len(l) == 0 {
+		return 0, errors.New("the two videos could not be compared")
+	}
+	sum := 0.0
+	for _, v := range l {
+		sum += v
+	}
+	return sum / float64(len(l)), nil
+}
+
+// scores reads what the ssim filter said of one plane, picture by picture.
+func scores(b []byte, plane string) (l []float64) {
+	for _, s := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(s), "lavfi.ssim."+plane+"="); ok {
 			if x, err := strconv.ParseFloat(v, 64); err == nil {
-				sum, n = sum+x, n+1
+				l = append(l, x)
 			}
 		}
 	}
-	if n == 0 {
+	return l
+}
+
+// resembles says whether another file shows the same film, from 0 to 1, at a
+// moment, or with at below 0 all through. The pictures are made tiny first, so
+// that noise and fine detail, which compressing takes away, do not count.
+func (t Tool) resembles(ctx context.Context, c Clip, at, size float64, other string) (float64, error) {
+	one, two, rate := []string{"-i", "file:" + c.Path}, []string{"-i", "file:" + other}, 8.0
+	if at >= 0 {
+		cut := []string{"-ss", secs(at), "-t", secs(size)}
+		one, two = append(slices.Clone(cut), one...), append(slices.Clone(cut), two...)
+	} else {
+		rate = min(2, 200/c.Length)
+	}
+	pix := "yuv420p"
+	if c.deep() {
+		pix = "yuv420p10le"
+	}
+	tiny := fmt.Sprintf("fps=%s,scale=160:90:flags=area,format=%s,gblur=1", secs(rate), pix)
+	b, err := t.output(ctx, t.FFmpeg, slices.Concat([]string{"-v", "error", "-nostdin"}, one, two, []string{"-filter_complex", fmt.Sprintf("[0:%d]%s[a];[1:v:0]%s[b];"+
+		"[b][a]ssim=eof_action=endall:ts_sync_mode=nearest,metadata=print:file=-", c.video, tiny, tiny), "-f", "null", os.DevNull})...)
+	if err != nil {
+		return 0, err
+	}
+	l, u, v := scores(b, "Y"), scores(b, "U"), scores(b, "V")
+	if len(l) == 0 || len(u) != len(l) || len(v) != len(l) {
 		return 0, errors.New("the two videos could not be compared")
 	}
-	return sum / n, nil
+	for n := range l { // wrong colours are as bad as a wrong shape
+		l[n] = (l[n] + u[n] + v[n]) / 3
+	}
+	slices.Sort(l)
+	return l[len(l)/10], nil // nearly all of it must be right, but a cut may fall between two pictures
 }
 
 // beside cuts the same piece out of a moment before and after, pixel for pixel.

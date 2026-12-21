@@ -123,20 +123,43 @@ func TestShrink(t *testing.T) {
 			}
 			// A picture that came out wrong is told from one that was compressed hard.
 			c, _ := tool.Probe(ctx, src)
-			bad, hard := filepath.Join(dir, "bad.mp4"), filepath.Join(dir, "hard.mp4")
-			for p, args := range map[string][]string{bad: {"-vf", "geq=random(1)*255:128:128"}, hard: {"-crf", "45"}} {
-				if b, err := exec.Command(tool.FFmpeg, append(append([]string{"-v", "error", "-i", src, "-an", "-c:v", "libx264", "-preset", "ultrafast"}, args...), p)...).CombinedOutput(); err != nil {
+			for name, x := range map[string]struct {
+				args  []string
+				right bool
+			}{
+				"noise": {[]string{"-vf", "geq=random(1)*255:128:128"}, false}, "green": {[]string{"-vf", "lutyuv=u=0:v=0"}, false},
+				"another film": {[]string{"-vf", "hflip,vflip,negate"}, false}, "hard": {[]string{"-crf", "45"}, true},
+			} {
+				p := filepath.Join(dir, name+".mp4")
+				if b, err := exec.Command(tool.FFmpeg, append(append([]string{"-v", "error", "-i", src, "-an", "-c:v", "libx264", "-preset", "ultrafast"}, x.args...), p)...).CombinedOutput(); err != nil {
 					t.Fatalf("%v: %s", err, b)
 				}
-			}
-			if l, err := tool.likeness(ctx, c, 3, 1, bad, 3); err != nil || l > broken {
-				t.Errorf("a broken picture is %.2f alike, %v", l, err)
-			}
-			if l, err := tool.likeness(ctx, c, 3, 1, hard, 3); err != nil || l < broken+0.2 {
-				t.Errorf("a heavily compressed picture is %.2f alike, %v", l, err)
+				for _, at := range []float64{3, -1} {
+					if l, err := tool.resembles(ctx, c, at, 1, p); err != nil || (l >= broken) != x.right || x.right && l < broken+0.2 {
+						t.Errorf("%s resembles it %.2f at %v, %v", name, l, at, err)
+					}
+				}
 			}
 		})
 	}
+	// Smoothing away the noise of an old tape is no damage, however little of the detail is the same.
+	t.Run("tape", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		src, out := filepath.Join(dir, "a.mov"), filepath.Join(dir, "b.mp4")
+		if b, err := exec.Command(tool.FFmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=8", "-vf", "gblur=9,eq=contrast=0.4:brightness=-0.2,noise=alls=70:allf=t,format=yuv420p",
+			"-c:v", "libx264", "-preset", "ultrafast", "-crf", "8", src).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, b)
+		}
+		w := usual
+		w.Container, w.Rate, w.CRF = "mp4", 300, 0
+		if err := tool.Shrink(ctx, src, out, w, nil); err != nil {
+			t.Fatal(err)
+		}
+		c, _ := tool.Probe(ctx, src)
+		l, err := tool.resembles(ctx, c, -1, 0, out)
+		t.Logf("resembles it %.2f, %v", l, err)
+	})
 	t.Run("subtitles", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()

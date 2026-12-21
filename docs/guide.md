@@ -92,7 +92,9 @@ select them, then choose More > Compress.
 - **Size limit** lowers the quality of files that would otherwise stay large, such as grainy videos.
 - **Extra ffmpeg arguments** takes encoder options, such as `-x265-params aq-mode=3` or `-maxrate 20M`. Filters and file
   names are refused, because they could reach other files on the server.
-- **Replace leaves the original alone** when the result is damaged, cut short or not smaller. The list says why.
+- **A result that may be damaged or cut short** never replaces the original. It is kept in **Converted**, so you can check it.
+  The list at the bottom says why, and the server log has the ffmpeg command.
+- **Replace leaves the original alone** when the result is not smaller.
 - **Some things can get lost**: Dolby Vision becomes plain HDR, and subtitles only stay in some containers. Estimate says so.
 - **Not possible**: GIFs and animated pictures.
 - **In sandboxed mode**, only Keep both works for your media folder, because that folder is never changed.
