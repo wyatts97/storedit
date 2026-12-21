@@ -11,7 +11,7 @@ export function useAction() {
     setError("");
     try { await f(); return true; } catch (e) { setError((e as Error).message); return false; } finally { setBusy(false); }
   };
-  return { busy, run, error: error && <p className="error" role="alert">{error}</p> };
+  return { busy, run, clear: () => setError(""), error: error && <p className="error" role="alert">{error}</p> };
 }
 
 export function Fold({ title, children }: { title: string; children: ReactNode }) {

@@ -207,7 +207,7 @@ func (s *Server) perform(ctx context.Context, j job) error {
 	// has a file of its own, and what earlier ones left is cleared away.
 	old, _ := filepath.Glob(filepath.Join(partial, "job-*"))
 	for _, p := range old {
-		os.Remove(p)
+		os.RemoveAll(p) // some are folders
 	}
 	try := time.Now().UnixNano()
 	tmp := func(ext string) string {

@@ -1,4 +1,6 @@
-import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, DotsThreeIcon, FolderIcon, FolderStarIcon, FunnelSimpleIcon, HeartStraightIcon, ImagesIcon, LinkIcon, ListIcon, MagnifyingGlassIcon, PaletteIcon, PlusIcon, SlidersHorizontalIcon, TagIcon, TrashIcon, UploadSimpleIcon, XIcon } from "./icons.tsx";
+import { useAbout } from "./About.tsx";
+import { brief } from "./facts.ts";
+import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, DotsThreeIcon, FolderIcon, FolderStarIcon, FunnelSimpleIcon, HeartStraightIcon, ImagesIcon, InfoIcon, LinkIcon, ListIcon, MagnifyingGlassIcon, PaletteIcon, PlusIcon, SlidersHorizontalIcon, TagIcon, TrashIcon, UploadSimpleIcon, XIcon } from "./icons.tsx";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api, bytes, files, thumb, type Choice, type Details, type Group, type Kind, type Library, type Project, type Share, type Status, type Twins, type User } from "./api.ts";
 import type { Act, MenuFor } from "./FileMenu.tsx";
@@ -168,13 +170,13 @@ export function App({ user }: { user: User }) {
   const within = group ? (members?.of === group ? members.ids : undefined) : view.at === "favourites" ? favourites : null;
   // Sizes, types and names are only fetched to sort or filter by them, and again when the library has changed since.
   const [known, setKnown] = useState<{ of: Library; d: Details } | null>(null);
-  const need = browse === "sort" || needsDetails(sort, filters);
+  const need = browse === "sort" || needsDetails(sort, filters), weigh = phone && picked.size > 1;
   useEffect(() => {
-    if (!need || !lib || known?.of === lib) return;
+    if (!(need || weigh) || !lib || known?.of === lib) return;
     let on = true;
     api.details().then((d) => { if (on) setKnown({ of: lib, d }); }, (e) => { if (on) fail(e); });
     return () => { on = false; };
-  }, [need, lib, known]);
+  }, [need, weigh, lib, known]);
   const extra = useMemo(() => (need && shown && known ? align(shown, known.d) : null), [need, shown, known]);
 
   const headings = useMemo(() => shown && heads(shown, sort, extra), [shown, sort, extra]);
@@ -345,12 +347,13 @@ export function App({ user }: { user: User }) {
     const k = order.indexOf(at), next = order[k + 1] ?? order[k - 1];
     if (next === undefined) close(); else setCurrent(shown!.id[next]);
   };
-  const details = shown && at >= 0 && {
-    lib: shown, i: at, studio: studio && view.at !== "trash", changes, trashed: view.at === "trash",
+  // For the opened file, and on phones for the one that is selected.
+  const detailsOf = (i: number, current: number, leave: () => void, onward: () => void) => ({
+    lib: shown!, i, studio: studio && view.at !== "trash", changes, trashed: view.at === "trash",
     favourite: favourites.has(current), onFavourite: () => favourite([current], !favourites.has(current)),
     onAdd: (kind: Kind) => setAsk({ do: "pick", kind, ids: [current] }),
     onTake: (kind: Kind, id: number) => void take(kind, id, [current]),
-    onGo: (kind: Kind, g: Group) => { close(); go({ at: kind, id: g.id, name: g.name }); },
+    onGo: (kind: Kind, g: Group) => { leave(); go({ at: kind, id: g.id, name: g.name }); },
     copied, onCopyLook: (r: Recipe) => { setCopied(r); say("Copied. Open or select other photos to paste it."); }, onPaste: () => void paste([current]),
     onVersion: (edit: number) => void choose([{ file: current, edit }]),
     onTrash: () => { onward(); void discard([current]); },
@@ -361,8 +364,13 @@ export function App({ user }: { user: User }) {
       if (i < 0) { say("That file is no longer in the library"); refresh(); return; }
       if (!order.includes(i)) { setView({ at: "all" }); setKind("0"); setFilters(everything); setQuery(""); setPicked(none); } // leave what hides it
       setCurrent(id);
+      if (!viewing) setPicked(new Set([id]));
     },
-  };
+  });
+  const details = shown && at >= 0 && detailsOf(at, current, close, onward);
+  const one = phone && !viewing && shown && picked.size === 1 ? shown.id.indexOf(chosen[0]) : -1;
+  const shut = () => setInfo(false);
+  if (info && !viewing && one < 0) setInfo(false); // the file went away
 
   const act = (what: Act, ids: number[]) => {
     const i = shown!.id.indexOf(ids[0]);
@@ -460,7 +468,7 @@ export function App({ user }: { user: User }) {
           <strong className="brand"><Mark /><span>Storedit</span></strong>
           <label className="search float">
             <MagnifyingGlassIcon aria-hidden />
-            <input ref={search} type="search" aria-label="Search names, folders and tags" placeholder={lib ? `Search ${files(lib.id.length)}` : "Search"} value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input ref={search} type="search" aria-label="Search names, folders and tags" placeholder={lib && !phone ? `Search ${files(lib.id.length)}` : "Search"} value={query} onChange={(e) => setQuery(e.target.value)} />
             {query ? <Button look="small icon" aria-label="Clear search" onClick={() => { setQuery(""); search.current?.focus(); }}><XIcon /></Button> : <kbd aria-hidden>/</kbd>}
           </label>
           <div className="mine">
@@ -497,10 +505,10 @@ export function App({ user }: { user: User }) {
         )}
         {picking && (
           <div className="actions float" role="toolbar" aria-label="Selected files">
-            <strong>
+            {phone ? <Chosen lib={shown!} one={one} picked={picked} sizes={known?.d ?? null} onInfo={() => setInfo(true)} /> : <strong>
               <span className="pile">{chosen.slice(-3).map((id) => { const i = shown!.id.indexOf(id); return i >= 0 && <img key={id} src={thumb(shown!, i)} alt="" />; })}</span>
               {picked.size.toLocaleString("en")} selected
-            </strong>
+            </strong>}
             {view.at === "trash" ? <>
               <Button aria-label="Restore" disabled={!picked.size} onClick={() => { hide(chosen); setPicked(none); void restore(chosen); }}><ArrowCounterClockwiseIcon /><span>Restore</span></Button>
               {user.admin && <Button aria-label="Delete forever" disabled={!picked.size} onClick={() => setAsk({ do: "erase", ids: chosen })}><TrashIcon /><span>Delete forever</span></Button>}
@@ -535,9 +543,27 @@ export function App({ user }: { user: User }) {
           {phone && <PhonePanel open={info} onOpen={setInfo} {...details} />}
         </Suspense>
       )}
+      {one >= 0 && <Suspense><PhonePanel open={info} onOpen={setInfo} {...detailsOf(one, chosen[0], shut, () => { shut(); clear(); })} /></Suspense>}
       {dialogs}
       {menuFor && shown && fileMenu()}
     </>
+  );
+}
+
+/** What is selected on a phone, above the buttons: the file and its size, or how many and their size together. */
+function Chosen({ lib, one, picked, sizes, onInfo }: { lib: Library; one: number; picked: ReadonlySet<number>; sizes: Details | null; onInfo: () => void }) {
+  const { item } = useAbout(lib, one, false);
+  const sum = useMemo(() => {
+    if (!sizes || picked.size < 2) return 0;
+    let n = 0, found = 0;
+    for (let k = 0; k < sizes.id.length; k++) if (picked.has(sizes.id[k])) { n += sizes.s[k]; found++; }
+    return found === picked.size ? n * 1000 : 0; // less would mislead
+  }, [sizes, picked]);
+  return (
+    <div className="chosen">
+      <div role="status"><strong>{one >= 0 ? item?.name ?? "\u00a0" : `${picked.size.toLocaleString("en")} selected`}</strong><small>{one >= 0 ? item && brief(item) : picked.size ? sum > 0 && bytes(sum) : "Tap files to add them"}{"\u00a0"}</small></div>
+      {one >= 0 && <Button look="icon" aria-label="Details" aria-haspopup="dialog" onClick={onInfo}><InfoIcon /></Button>}
+    </div>
   );
 }
 

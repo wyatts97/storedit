@@ -17,6 +17,8 @@ import (
 	"storedit/internal/clip"
 )
 
+const wish = `{"video":{"codec":"hevc","crf":26,"audio":"copy"},"photo":{"format":"webp","quality":80,"exact":true}}`
+
 func TestCompress(t *testing.T) {
 	tool := clip.Find()
 	if !tool.Ready() {
@@ -55,21 +57,19 @@ func TestCompress(t *testing.T) {
 	video, screen, jpg := id("IMG_1.MOV"), id("Screen.png"), id("100% sun_set.jpg")
 
 	for n, x := range map[int64]string{id("theirs.png"): "sandboxed", jpg: "sandboxed"} {
-		if got := must(t, "GET", fmt.Sprintf("%scompress/%d", api, n), ""); !strings.Contains(fmt.Sprint(got["why"]), x) || got["after"] != nil {
+		if got := must(t, "POST", fmt.Sprintf("%scompress/%d", api, n), wish); !strings.Contains(fmt.Sprint(got["why"]), x) || got["after"] != nil {
 			t.Errorf("file %d gave %v", n, got)
 		}
 	}
-	s.Live = true
-	if got := must(t, "GET", fmt.Sprintf("%scompress/%d", api, jpg), ""); !strings.Contains(fmt.Sprint(got["why"]), "PNG") {
-		t.Errorf("a JPEG gave %v", got)
+	if got := must(t, "POST", fmt.Sprintf("%scompress/%d", api, jpg), strings.Replace(wish, "{", `{"keep":true,`, 1)); got["why"] != nil || got["after"] == nil || got["picture"] == nil {
+		t.Errorf("a JPEG that stays gave %v", got)
 	}
-	s.Live = false
 	was := must(t, "GET", fmt.Sprintf("%sitems/%d", api, video), "")
-	x := must(t, "GET", fmt.Sprintf("%scompress/%d", api, video), "")
-	if x["why"] != nil || x["after"].(float64) > 0.8*x["size"].(float64) || x["picture"] == nil || x["quality"] == nil {
+	x := must(t, "POST", fmt.Sprintf("%scompress/%d", api, video), wish)
+	if x["why"] != nil || x["after"].(float64) > 0.8*x["size"].(float64) || x["picture"] == nil || x["like"] == nil {
 		t.Fatalf("the video gave %v", x["why"])
 	}
-	if y := must(t, "GET", fmt.Sprintf("%scompress/%d", api, screen), ""); y["why"] != nil || y["after"].(float64) > 0.5*y["size"].(float64) {
+	if y := must(t, "POST", fmt.Sprintf("%scompress/%d", api, screen), wish); y["why"] != nil || y["after"].(float64) > 0.5*y["size"].(float64) {
 		t.Fatalf("the PNG gave %v", y)
 	}
 	if l, _ := filepath.Glob(filepath.Join(s.Uploads, ".partial", "*")); len(l) > 0 {
@@ -78,11 +78,11 @@ func TestCompress(t *testing.T) {
 
 	must(t, "POST", api+"albums", fmt.Sprintf(`{"name":"Trip","ids":[%d]}`, video))
 	do(t, "POST", api+"favourites/add", fmt.Sprintf(`{"ids":[%d]}`, video))
-	if c, _, _ := do(t, "POST", api+"compress", fmt.Sprintf(`{"files":[{"id":%d,"quality":51}]}`, video)); c != 422 {
-		t.Errorf("a quality that does not exist gave %d", c)
+	if c, _, _ := do(t, "POST", api+"compress", fmt.Sprintf(`{"ids":[%d],"video":{"codec":"hevc","crf":26,"audio":"copy","extra":"-i a.mp4"}}`, video)); c != 422 {
+		t.Errorf("an argument that names a file gave %d", c)
 	}
-	body := fmt.Sprintf(`{"files":[{"id":%d,"quality":%v},{"id":%d}]}`, video, x["quality"], screen)
-	if n := must(t, "POST", api+"compress", body)["jobs"]; n != 2.0 {
+	body := strings.Replace(wish, "{", fmt.Sprintf(`{"ids":[%d,%d,%d],`, video, screen, jpg), 1)
+	if n := must(t, "POST", api+"compress", body); n["jobs"] != 2.0 || len(n["left"].([]any)) != 1 {
 		t.Fatalf("queued %v", n)
 	}
 	if n := must(t, "POST", api+"compress", body)["jobs"]; n != 0.0 {
@@ -157,6 +157,28 @@ func TestCompress(t *testing.T) {
 	}
 }
 
+// Keeping both makes a new file and leaves everything else alone.
+func TestCompressKeep(t *testing.T) {
+	tool := clip.Find()
+	if !tool.Ready() {
+		t.Skip("ffmpeg is not installed")
+	}
+	h, s, _ := start(t)
+	api := h.URL + "/api/"
+	s.Clips, s.Thumbs.FFmpeg = tool, tool.FFmpeg
+	work(t, s)
+	before := must(t, "GET", api+"items/1", "")
+	must(t, "POST", api+"compress", `{"ids":[1],"keep":true,"photo":{"format":"jpeg","quality":100}}`)
+	idle(t, api)
+	var name, dir string
+	if err := s.Store.R.QueryRow(`SELECT name, dir FROM files WHERE source = 1`).Scan(&name, &dir); err != nil || dir != "Converted" || !strings.HasSuffix(name, " compressed.jpg") {
+		t.Errorf("it made %s in %s, %v", name, dir, err)
+	}
+	if now := must(t, "GET", api+"items/1", ""); now["size"] != before["size"] || now["until"] != before["until"] {
+		t.Errorf("the original changed to %v", now)
+	}
+}
+
 // An original that someone takes back out of the trash is no longer deleted by itself.
 func TestCompressTakenBack(t *testing.T) {
 	tool := clip.Find()
@@ -174,7 +196,7 @@ func TestCompressTakenBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	work(t, s)
-	must(t, "POST", api+"compress", `{"files":[{"id":2}]}`)
+	must(t, "POST", api+"compress", strings.Replace(wish, "{", `{"ids":[2],`, 1))
 	idle(t, api)
 	if _, err := os.Stat(filepath.Join(s.Root, "a.webp")); err != nil {
 		t.Fatalf("in live mode the smaller file belongs beside the original: %v", err)

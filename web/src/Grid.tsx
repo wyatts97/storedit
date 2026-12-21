@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Card } from "./About.tsx";
 import { bytes, clock, dayHead, dayMark, dayName, files, monthName, original, thumb, year, type Library } from "./api.ts";
 import { CaretUpDownIcon, CopySimpleIcon, FileIcon, FolderIcon } from "./icons.tsx";
 import { GAP, HEADING, layout, rowAt, rowOf, type Layout } from "./layout.ts";
@@ -7,6 +8,7 @@ import type { Heads } from "./sorting.ts";
 const AHEAD = 700; // pixels drawn above and below the window
 const CORNER = 44; // clicking this corner of a picture adds it to the selection
 const HEAD = 92, FOOT = 110; // covered by what floats above and below
+const REST = 500; // milliseconds the mouse rests on a picture before its details show
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 
 export type How = "toggle" | "range";
@@ -47,6 +49,7 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, pl
   const [range, setRange] = useState<[number, number]>([0, 0]);
   const [fast, setFast] = useState(false);
   const [playing, setPlaying] = useState(-1);
+  const [about, setAbout] = useState<{ i: number; box: DOMRect } | null>(null);
 
   useLayoutEffect(() => {
     const el = box.current!;
@@ -69,7 +72,7 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, pl
   useLayoutEffect(() => { box.current!.scrollTop = 0; }, [place]);
 
   // While the list flies past, draw empty frames and ask for no pictures nobody will see.
-  const last = useRef({ y: 0, at: 0, timer: 0, hover: 0 });
+  const last = useRef({ y: 0, at: 0, timer: 0, hover: 0, rest: 0 });
   const onScroll = () => {
     const s = last.current, y = box.current!.scrollTop, now = performance.now();
     if (Math.abs(y - s.y) > 5 * Math.max(8, now - s.at)) setFast(true);
@@ -81,14 +84,19 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, pl
     update();
   };
 
-  // Resting the mouse on a video plays it there.
-  const stop = () => { clearTimeout(last.current.hover); setPlaying(-1); };
+  // Resting the mouse on a picture shows its details, and on a video plays it there too.
+  const quiet = useCallback(() => { clearTimeout(last.current.rest); setAbout(null); }, []);
+  const stop = () => { clearTimeout(last.current.hover); setPlaying(-1); quiet(); };
   const onOver = (e: React.PointerEvent) => {
-    const t = (e.target as Element).closest<HTMLElement>("[data-video]");
-    if (e.pointerType !== "mouse" || still.matches || t?.contains(e.relatedTarget as Node | null)) return;
+    const t = (e.target as Element).closest<HTMLElement>("[data-i]");
+    if (e.pointerType !== "mouse" || t?.contains(e.relatedTarget as Node | null)) return;
     stop();
-    if (t) last.current.hover = window.setTimeout(() => setPlaying(Number(t.dataset.i)), 300);
+    if (!t) return;
+    const i = Number(t.dataset.i);
+    if (t.dataset.video && !still.matches) last.current.hover = window.setTimeout(() => setPlaying(i), 300);
+    last.current.rest = window.setTimeout(() => setAbout({ i, box: t.getBoundingClientRect() }), REST);
   };
+  useEffect(() => quiet, [quiet, l]); // what it is about may have moved or gone
 
   const clicked = useRef(-1000);
   // Keep the current picture in view when it is moved with the arrow keys.
@@ -138,6 +146,7 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, pl
   const onDown = (e: React.PointerEvent) => {
     const x = tile(e);
     release();
+    quiet();
     hold.current.done = false;
     if (x && e.pointerType === "touch") hold.current.timer = window.setTimeout(() => { hold.current.done = true; navigator.vibrate?.(10); onPick(x.i, "toggle"); }, 420);
   };
@@ -170,6 +179,7 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, pl
         {order.length === 0 && empty}
         <div ref={body} style={{ height: l?.total ?? 0, position: "relative" }}>{rows}</div>
       </div>
+      {about && <Card key={lib.id[about.i]} lib={lib} {...about} onClose={quiet} />}
       {long && <Dates lib={lib} l={l} heads={heads} box={box} body={body} />}
     </>
   );

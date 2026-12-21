@@ -1,4 +1,5 @@
 import type { Recipe } from "./edit/recipe.ts";
+import type { Settings } from "./squeeze.ts";
 import type { Project as Timeline } from "./studio/project.ts";
 import type { Medium } from "./studio/state.ts";
 
@@ -46,8 +47,8 @@ export interface Terms { name?: string; password?: string; ends?: number; origin
 export interface Job { id: number; kind: "edit" | "copy" | "join" | "convert" | "compress" | "share" | "standin" | "studio"; file: number; edit: number; name: string; error?: string; progress: number }
 /** Waiting counts every job that has not failed. Only the first few are listed. Made goes up with each one that ends. */
 export interface Queue { jobs: Job[]; waiting: number; paused: boolean; made: number }
-/** What compressing a file would save. Why says what stands in the way. Picture is a JPEG with a piece of it before on the left and after on the right. */
-export interface Trial { name: string; size: number; after?: number; seconds?: number; quality?: number; picture?: string; why?: string }
+/** How a file would come out. Like is 1 when it is the same. Lost says what it would not have any more. Why says what stands in the way. Picture is a JPEG with a piece of it before on the left and after on the right. */
+export interface Trial { name: string; size: number; after?: number; seconds?: number; like?: number; lost?: string[]; picture?: string; why?: string }
 export interface Related { id: number; name: string; size: number }
 export interface Item {
   id: number; dir: string; name: string; size: number; kind: 1 | 2;
@@ -63,6 +64,8 @@ export interface Item {
   /** When it is deleted from the trash by itself, or 0. */
   until: number;
 }
+/** What only the file itself says. size is of an edited video, bits are a second, and taken is on the clock where it was taken, or 0. */
+export interface Facts { size: number; codec: string; fps: number; hdr: boolean; bits: number; camera: string; taken: number }
 /** Files that are the same, or look it. In each group the one most worth keeping comes first, and files with the same number in sets are the same file. */
 export interface Twins { checking: boolean; groups: { files: number[]; sets: number[]; sizes: number[] }[] }
 export interface Project { id: string; name: string; updated: number; kind: "video" | "design" }
@@ -138,6 +141,7 @@ export const api = {
   studioMedia: (ids: number[]) => get<Medium[]>(`/api/studio/media?ids=${ids.join()}`),
   makeVideo: (v: { name: string; project: Timeline; words: Record<string, string>; side: number; codec: string }) => post<{ job: number }>("/api/studio/export", v),
   item: (id: number, s?: AbortSignal) => get<Item>(`/api/items/${id}`, s),
+  facts: (id: number, s?: AbortSignal) => get<Facts>(`/api/items/${id}/facts`, s),
   /** For each file, by size and sample, the library file it already is (0 for none), and how much of it was sent before. At most 2,000 at once. */
   have: (l: { size: number; sample: string }[]) => post<{ file: number[]; offset: number[] }>("/api/uploads/have", l),
   search: (q: string, s?: AbortSignal) => get<number[]>(`/api/search?q=${encodeURIComponent(q)}`, s),
@@ -151,8 +155,8 @@ export const api = {
   join: (ids: number[]) => post<{ job: number }>("/api/join", { ids }),
   convert: (ids: number[], c: Conversion) => post<{ jobs: number }>("/api/convert", { ids, ...c }),
   /** Encodes a few moments to see. Stopping the request stops the work. */
-  tryCompress: (id: number, s?: AbortSignal) => get<Trial>(`/api/compress/${id}`, s),
-  compress: (files: { id: number; quality?: number }[]) => post<{ jobs: number }>("/api/compress", { files }),
+  tryCompress: async (id: number, how: Partial<Settings>, s?: AbortSignal): Promise<Trial> => (await call("POST", `/api/compress/${id}`, how, s)).json(),
+  compress: (ids: number[], how: Partial<Settings>) => post<{ jobs: number; left: { name: string; why: string }[] }>("/api/compress", { ids, ...how }),
   nameFile: (id: number, name: string) => call("PATCH", `/api/items/${id}`, { name }).then((r) => r.json() as Promise<{ name: string }>),
   jobs: () => get<Queue>("/api/jobs"),
   dropJobs: () => run("DELETE", "/api/jobs"),

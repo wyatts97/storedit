@@ -1,0 +1,60 @@
+import { useEffect, useState } from "react";
+import { api, clock, dayName, dayShort, type Facts, type Item, type Library } from "./api.ts";
+import { picture, rate, sizeOf } from "./facts.ts";
+
+const read = new Map<string, Facts>(); // they only change with the file, and the server has to open it for them
+
+/** What the server knows about a file, and a moment later what the file itself says. Null until then. */
+export function useAbout(lib: Library, i: number, deep: boolean, changes = 0) {
+  const id = lib.id[i], key = `${id} ${lib.v[i]}`;
+  const [item, setItem] = useState<Item | null>(null);
+  const [facts, setFacts] = useState<{ key: string; f: Facts } | null>(null);
+  useEffect(() => {
+    if (!id) return;
+    const c = new AbortController();
+    api.item(id, c.signal).then(setItem, () => {});
+    return () => c.abort();
+  }, [id, changes, key]);
+  useEffect(() => {
+    if (!deep || read.has(key)) return;
+    const c = new AbortController();
+    api.facts(id, c.signal).then((f) => { if (read.size > 2000) read.clear(); read.set(key, f); setFacts({ key, f }); }, () => {});
+    return () => c.abort();
+  }, [id, key, deep]);
+  return { item: item?.id === id ? item : null, setItem, facts: read.get(key) ?? (facts?.key === key ? facts.f : null) }; // never the last file's
+}
+
+/** Size, length, codec, camera and so on. */
+export function About({ lib, i, item, facts, short }: { lib: Library; i: number; item: Item | null; facts: Facts | null; short?: boolean }) {
+  const video = lib.k[i] === 2, day = short ? dayShort : dayName, size = item && sizeOf(item, facts);
+  const time = facts?.taken ? new Date(facts.taken * 1000).toISOString().slice(11, 16) : "";
+  return (
+    <dl>
+      {(!item || size) && <><dt>Size</dt><dd>{size || "\u00a0"}</dd></>}
+      <dt>{video ? "Video" : "Photo"}</dt><dd>{item ? picture(item, facts) : "\u00a0"}</dd>
+      {video && <><dt>Length</dt><dd>{clock(lib.d[i] / 10)}</dd></>}
+      {video && (!facts || facts.bits > 0) && <><dt>Bitrate</dt><dd>{facts ? rate(facts.bits) : "\u00a0"}</dd></>}
+      <dt>Taken</dt><dd>{day(time ? facts!.taken : lib.t[i])}{time && `, ${time}`}</dd>
+      <dt>Folder</dt><dd>{lib.dirs[lib.f[i]] || "Top folder"}</dd>
+      {facts?.camera && <><dt>Camera</dt><dd>{facts.camera}</dd></>}
+    </dl>
+  );
+}
+
+const WIDE = 272, APART = 10;
+
+/** A card beside the picture the mouse rests on. It takes no clicks, and any key or scrolling closes it. */
+export function Card({ lib, i, box, onClose }: { lib: Library; i: number; box: DOMRect; onClose: () => void }) {
+  const { item, facts } = useAbout(lib, i, true);
+  useEffect(() => {
+    addEventListener("keydown", onClose);
+    addEventListener("blur", onClose);
+    return () => { removeEventListener("keydown", onClose); removeEventListener("blur", onClose); };
+  }, [onClose]);
+  if (!item) return null;
+  const right = box.right + APART + WIDE <= innerWidth - 8, left = box.left - APART - WIDE;
+  const x = right ? box.right + APART : left >= 8 ? left : innerWidth - WIDE - 24; // over a picture as wide as the window
+  // It grows away from the nearer edge, so it always fits.
+  const y = box.top + box.height / 2 < innerHeight / 2 ? { top: Math.max(12, box.top) } : { bottom: Math.max(12, innerHeight - box.bottom) };
+  return <div className="card" role="tooltip" style={{ left: x, width: WIDE, ...y }}><strong>{item.name}</strong><About lib={lib} i={i} item={item} facts={facts} short /></div>;
+}

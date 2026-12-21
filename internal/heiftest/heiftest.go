@@ -19,6 +19,7 @@ type Picture struct {
 	Mirror int    // 0 none, 1 left to right, 2 top to bottom
 	Taken  string // EXIF date, such as "2024:05:06 07:08:09"
 	Grid   bool   // two tiles side by side, each half as wide
+	Colour string // stands in for a colour profile
 }
 
 type tile struct{ hvcC, frame []byte }
@@ -127,6 +128,9 @@ func wrap(p Picture, tiles []tile) []byte {
 	}
 	if p.Mirror != 0 {
 		picture = append(picture, prop(mk("imir", []byte{byte(2 - p.Mirror)})))
+	}
+	if p.Colour != "" {
+		picture = append(picture, prop(mk("colr", []byte("prof"+p.Colour))))
 	}
 	first := item{1, "hvc1", tiles[0].frame, picture}
 	if p.Grid {

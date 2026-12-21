@@ -18,35 +18,55 @@ import (
 	"storedit/internal/clip"
 	"storedit/internal/meta"
 	"storedit/internal/store"
+	"storedit/internal/thumb"
 )
 
-// Compressing makes files smaller with no difference to be seen, and lets the
-// smaller file take the place of the original. The original waits in the trash.
-// Nothing here runs by itself: a person picks the files.
+// Compressing makes files smaller, with settings the person picks. The new file
+// takes the place of the original, which waits in the trash, or is kept beside
+// it. Nothing here runs by itself.
 //
-//	GET /api/compress/{id}  ->  {name, size, after, seconds, quality, picture} or {name, size, why}
-//	POST /api/compress {files: [{id, quality}]}  ->  {jobs}
+//	POST /api/compress/{id} {video, photo, keep}  ->  {name, size, after, seconds, like, lost, picture} or {name, size, why}
+//	POST /api/compress {ids, video, photo, keep}  ->  {jobs, left: [{name, why}]}
 
 // waits is how long an original stays in the trash.
 const waits = 30 * 24 * time.Hour
 
 type compression struct {
-	Quality int `json:"quality"` // one of clip.Qualities; photos lose nothing, so theirs is 0
+	Video *clip.Settings `json:"video,omitempty"`
+	Photo *thumb.Press   `json:"photo,omitempty"`
+	Keep  bool           `json:"keep,omitempty"` // the original stays
+}
+
+func (in compression) check() error {
+	if in.Video == nil && in.Photo == nil {
+		return problem("Choose what to make.")
+	}
+	var err error
+	if in.Video != nil {
+		err = in.Video.Check()
+	}
+	if err == nil && in.Photo != nil {
+		err = in.Photo.Check()
+	}
+	if err != nil {
+		return problem(err.Error())
+	}
+	return nil
 }
 
 // compresses says why a file is left alone, or "".
-func (s *Server) compresses(i Item) string {
+func (s *Server) compresses(i Item, in compression) string {
 	switch {
-	case i.Root == store.Media && !s.Live:
-		return "It is in your media folder, which is never changed in sandboxed mode."
-	case i.Edit > 0:
-		return "It is edited. Go back to the original first."
 	case !s.Clips.Ready():
 		return "The server needs ffmpeg for this."
-	case i.Kind == meta.Photo && !strings.EqualFold(path.Ext(i.disk), ".png"):
-		return "Only PNG photos can get smaller without losing quality."
-	case i.Kind != meta.Photo && i.Kind != meta.Video:
-		return "Only photos and videos can be compressed."
+	case i.Kind == meta.Photo && in.Photo == nil, i.Kind == meta.Video && in.Video == nil, i.Kind != meta.Photo && i.Kind != meta.Video:
+		return "Choose settings for this kind of file."
+	case in.Keep:
+		return ""
+	case i.Root == store.Media && !s.Live:
+		return "In your media folder, which is read-only in sandboxed mode. Choose Keep both."
+	case i.Edit > 0:
+		return "Edited here. Choose Keep both, or undo the edit first."
 	}
 	return ""
 }
@@ -54,7 +74,7 @@ func (s *Server) compresses(i Item) string {
 // untouched says whether a file is in the library and on disk as the index has it.
 func (s *Server) untouched(ctx context.Context, i Item) error {
 	var n int
-	if err := s.Store.R.QueryRowContext(ctx, `SELECT count(*) FROM files f WHERE f.id = ? AND f.edit = 0 AND f.size = ? AND f.mtime = ? AND `+shown, i.ID, i.Size, i.MTime).Scan(&n); err != nil {
+	if err := s.Store.R.QueryRowContext(ctx, `SELECT count(*) FROM files f WHERE f.id = ? AND f.edit = ? AND f.size = ? AND f.mtime = ? AND `+shown, i.ID, i.Edit, i.Size, i.MTime).Scan(&n); err != nil {
 		return err
 	}
 	fi, err := os.Stat(s.path(i))
@@ -70,22 +90,31 @@ func (s *Server) untouched(ctx context.Context, i Item) error {
 // tryCompress finds out what compressing one file would save. It works only
 // while someone waits for the answer, and leaves nothing behind.
 func (s *Server) tryCompress(w http.ResponseWriter, r *http.Request) {
+	var in compression
+	if !read(w, r, &in) {
+		return
+	}
+	if err := in.check(); err != nil {
+		refuse(w, err)
+		return
+	}
 	i, err := s.findItem(r.Context(), number(r, "id"))
 	if err != nil {
 		fail(w, err)
 		return
 	}
 	var out struct {
-		Name    string  `json:"name"`
-		Size    int64   `json:"size"`
-		After   int64   `json:"after,omitempty"`
-		Seconds float64 `json:"seconds,omitempty"`
-		Quality int     `json:"quality,omitempty"`
-		Picture []byte  `json:"picture,omitempty"` // JPEG, the left half before and the right half after
-		Why     string  `json:"why,omitempty"`
+		Name    string   `json:"name"`
+		Size    int64    `json:"size"`
+		After   int64    `json:"after,omitempty"`
+		Seconds float64  `json:"seconds,omitempty"`
+		Like    float64  `json:"like,omitempty"`    // 1 is the same
+		Lost    []string `json:"lost,omitempty"`    // what it would not have any more
+		Picture []byte   `json:"picture,omitempty"` // JPEG, the left half before and the right half after
+		Why     string   `json:"why,omitempty"`
 	}
 	out.Name, out.Size = i.Name, i.Size
-	if out.Why = s.compresses(i); out.Why != "" {
+	if out.Why = s.compresses(i, in); out.Why != "" {
 		reply(w, out)
 		return
 	}
@@ -95,13 +124,10 @@ func (s *Server) tryCompress(w http.ResponseWriter, r *http.Request) {
 		err = s.untouched(r.Context(), i)
 	}
 	if err == nil && i.Kind == meta.Photo {
-		var b []byte
+		var p thumb.Pressed
 		start := time.Now()
-		if b, err = s.Thumbs.Lossless(r.Context(), s.path(i)); err == nil {
-			out.After, out.Seconds = int64(len(b)), time.Since(start).Seconds()
-			if float64(out.After) > clip.Smaller*float64(i.Size) {
-				err = clip.Already("It would hardly get smaller.")
-			}
+		if p, err = s.Thumbs.Press(r.Context(), s.source(i), *in.Photo, true); err == nil {
+			out.After, out.Seconds, out.Lost, out.Picture = int64(len(p.Bytes)), time.Since(start).Seconds(), p.Lost, p.Picture
 		}
 	} else if err == nil {
 		partial := filepath.Join(s.Uploads, ".partial")
@@ -116,8 +142,8 @@ func (s *Server) tryCompress(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			defer os.RemoveAll(dir)
 			var x clip.Trial
-			if x, err = s.Clips.Try(r.Context(), s.path(i), dir); err == nil {
-				out.After, out.Seconds, out.Quality, out.Picture = x.Size, x.Seconds, x.Quality, x.Picture
+			if x, err = s.Clips.Try(r.Context(), s.current(i), dir, *in.Video); err == nil {
+				out.After, out.Seconds, out.Like, out.Lost, out.Picture = x.Size, x.Seconds, x.Like, x.Lost, x.Picture
 			}
 		}
 	}
@@ -139,74 +165,69 @@ func (s *Server) tryCompress(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) compress(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Files []struct {
-			ID int64
-			compression
-		}
+		IDs []int64
+		compression
 	}
 	if !read(w, r, &in) {
 		return
 	}
-	ctx, n := context.WithoutCancel(r.Context()), 0
-	err := s.tx(ctx, func(tx *sql.Tx) error {
-		for _, f := range in.Files {
-			if f.Quality != 0 && !slices.Contains(clip.Qualities, f.Quality) {
-				return problem("Choose a quality from the list.")
-			}
-			body, _ := json.Marshal(f.compression)
-			res, err := tx.ExecContext(ctx, `INSERT INTO jobs (kind, file, body, name) SELECT 'compress', f.id, ?, coalesce(nullif(f.label, ''), f.name) FROM files f
-				WHERE f.id = ? AND `+shown+` AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'compress' AND j.file = f.id AND j.error = '')`, string(body), f.ID)
-			if err != nil {
-				return err
-			}
-			k, _ := res.RowsAffected()
-			n += int(k)
-		}
-		return nil
-	})
-	if p := problem(""); errors.As(err, &p) {
+	if err := in.check(); err != nil {
 		refuse(w, err)
 		return
 	}
+	ctx := context.WithoutCancel(r.Context())
+	l, err := collect(ctx, s.Store.R, scanItem, items+` JOIN json_each(?) j ON j.value = f.id WHERE `+shown+` ORDER BY j.key`, pack(in.IDs))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	type leave struct {
+		Name string `json:"name"`
+		Why  string `json:"why"`
+	}
+	left, ids := []leave{}, []int64{}
+	for _, i := range l {
+		if why := s.compresses(i, in.compression); why != "" {
+			left = append(left, leave{i.Name, why})
+		} else {
+			ids = append(ids, i.ID)
+		}
+	}
+	body, _ := json.Marshal(in.compression)
+	res, err := s.Store.W.ExecContext(ctx, `INSERT INTO jobs (kind, file, body, name) SELECT 'compress', f.id, ?, coalesce(nullif(f.label, ''), f.name) FROM json_each(?) j JOIN files f ON f.id = j.value
+		WHERE NOT EXISTS (SELECT 1 FROM jobs x WHERE x.kind = 'compress' AND x.file = f.id AND x.error = '') ORDER BY j.key`, string(body), pack(ids))
 	if err != nil {
 		fail(w, err)
 		return
 	}
 	s.ring()
-	reply(w, map[string]any{"jobs": n})
+	n, _ := res.RowsAffected()
+	reply(w, map[string]any{"jobs": n, "left": left})
 }
 
-// compressOne makes the smaller file and puts it in place of the original, but
-// only once it is known to be as good and clearly smaller.
+// compressOne makes the new file. It takes the place of the original only when
+// it is whole and smaller.
 func (s *Server) compressOne(ctx context.Context, i Item, in compression, tmp func(ext string) string, done func(float64)) error {
-	if why := s.compresses(i); why != "" {
+	if why := s.compresses(i, in); why != "" {
 		return clip.Message(why)
 	}
 	if err := s.untouched(ctx, i); err != nil {
 		return err
 	}
-	ext, info := ".webp", meta.Info{Width: i.W, Height: i.H, Orientation: 1}
-	if i.Kind == meta.Video {
-		ext = clip.ShrinkExt(i.disk)
-	}
-	out := tmp(ext)
-	defer os.Remove(out)
+	info, out := meta.Info{Orientation: 1}, ""
+	defer func() { os.Remove(out) }()
 	if i.Kind == meta.Photo {
-		b, err := s.Thumbs.Lossless(ctx, s.path(i))
-		if err == nil && float64(len(b)) > clip.Smaller*float64(i.Size) {
-			err = clip.Already("It would hardly get smaller, so it was left as it is.")
-		}
-		if err == nil {
-			err = os.WriteFile(out, b, 0o644)
-		}
+		p, err := s.Thumbs.Press(ctx, s.source(i), *in.Photo, false)
 		if err != nil {
 			return err
 		}
-	} else {
-		if !slices.Contains(clip.Qualities, in.Quality) {
-			return clip.Message("Choose a quality from the list.")
+		out, info.Width, info.Height = tmp(p.Ext), p.W, p.H
+		if err := os.WriteFile(out, p.Bytes, 0o644); err != nil {
+			return err
 		}
-		if err := s.Clips.Shrink(ctx, s.path(i), out, in.Quality, done); err != nil {
+	} else {
+		out = tmp(in.Video.Ext(s.current(i)))
+		if err := s.Clips.Shrink(ctx, s.current(i), out, *in.Video, done); err != nil {
 			return err
 		}
 		c, err := s.Clips.Probe(ctx, out)
@@ -214,6 +235,18 @@ func (s *Server) compressOne(ctx context.Context, i Item, in compression, tmp fu
 			return err
 		}
 		info.Width, info.Height, info.Duration = c.W, c.H, time.Duration(c.Length*float64(time.Second))
+	}
+	ext := filepath.Ext(out)
+	if in.Keep {
+		_, err := s.keepMade(context.WithoutCancel(ctx), out, "Converted", renamed(cleanName(i.Name), "compressed", ext), info, i.ID, i.Taken)
+		return err
+	}
+	fi, err := os.Stat(out)
+	if err != nil {
+		return err
+	}
+	if float64(fi.Size()) > 0.98*float64(i.Size) {
+		return clip.Already("It came out no smaller, so the original was kept. Try a lower quality.")
 	}
 	key, err := sample(s.path(i), i.Size)
 	if err != nil {

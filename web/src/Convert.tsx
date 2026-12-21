@@ -13,10 +13,10 @@ import { Button, say } from "./ui.tsx";
 const MB = 1e6;
 const formats = {
   h264: ["MP4, H.264", "Plays everywhere."],
-  hevc: ["MP4, HEVC", "Smaller. Older devices may not play it."],
-  av1: ["MP4, AV1", "Smallest and slowest. Older devices may not play it."],
-  same: ["MP4, same picture", "Fast, with no quality lost."],
-  gif: ["GIF", "No sound, up to 60 seconds."],
+  hevc: ["MP4, HEVC", "Smaller. Needs a recent device."],
+  av1: ["MP4, AV1", "Smallest and slowest. Needs a recent device."],
+  same: ["MP4, same picture", "Fast and lossless."],
+  gif: ["GIF", "Up to 60 seconds, no sound."],
 } as const;
 const levels: [string, string][] = [["1", "High"], ["2", "Good"], ["3", "Small file"]];
 
@@ -80,9 +80,9 @@ export default function Convert({ ids, lib, status, onClose }: { ids: number[]; 
   return (
     <form onSubmit={submit}>
       <Dialog.Title>Convert {one ? (videos ? "video" : "photo") : files(ids.length)}</Dialog.Title>
-      <Dialog.Description>{item ? `${item.name} is ${item.edit ? "" : `${bytes(item.size)}${item.w ? ", " : ""}`}${item.w ? `${item.w} by ${item.h}` : ""}.` : one ? "\u00a0" : "Each file gets its own copy."} {one ? "It stays" : "Your files stay"} as {one ? "it is" : "they are"}.</Dialog.Description>
+      <Dialog.Description>{item ? [item.edit ? "" : bytes(item.size), item.w ? `${item.w} × ${item.h}` : ""].filter(Boolean).join(", ") + ". " : ""}Makes {one ? "a copy" : "copies"}.</Dialog.Description>
       <div className="body stack">
-        {videos > 0 && (!can ? <p className="error">Videos cannot be converted: ffmpeg is not installed.</p> : <>
+        {videos > 0 && (!can ? <p className="error">Videos need ffmpeg on the server.</p> : <>
           {photos > 0 && <h2>Videos</h2>}
           <VideoWish value={video} onChange={setVideo} short={Math.min(w, h)} />
         </>)}
@@ -91,7 +91,7 @@ export default function Convert({ ids, lib, status, onClose }: { ids: number[]; 
           <PhotoWish value={photo} onChange={setPhoto} long={Math.max(w === Infinity ? 0 : w, h === Infinity ? 0 : h) || Infinity} />
         </>}
         {error}
-        <Button type="submit" look="solid" busy={busy} disabled={!can && !photos}>Make {one ? "the copy" : "the copies"}</Button>
+        <Button type="submit" look="solid" busy={busy} disabled={!can && !photos}>Convert</Button>
       </div>
     </form>
   );
@@ -129,7 +129,7 @@ export function Rules({ status }: { status: Status | null }) {
           {l.map((r) => (
             <li key={r.id}>
               <span>{r.kind === 2 ? "Videos" : "Photos"} over {bytes(r.over)}<small>Copy: {said(r.make)}</small></span>
-              <Button look="small icon" aria-label="Remove this rule" onClick={() => void run(async () => { await api.removeRule(r.id); follow(); await load(); say("Rule removed. The copies it made stay."); })}><XIcon /></Button>
+              <Button look="small icon" aria-label="Remove this rule" onClick={() => void run(async () => { await api.removeRule(r.id); follow(); await load(); say("Rule removed. Its copies stay."); })}><XIcon /></Button>
             </li>
           ))}
         </ul>
@@ -142,7 +142,7 @@ export function Rules({ status }: { status: Status | null }) {
           <TextField label="Put the copies in an album" name="album" maxLength={80} placeholder="No album" autoComplete="off" />
           <Checkbox.Root name="existing">
             <Checkbox.Control><Checkbox.Indicator><CheckIcon /></Checkbox.Indicator></Checkbox.Control>
-            <Checkbox.Label>Also for files that are here already</Checkbox.Label>
+            <Checkbox.Label>Include files already here</Checkbox.Label>
             <Checkbox.HiddenInput />
           </Checkbox.Root>
           {error}

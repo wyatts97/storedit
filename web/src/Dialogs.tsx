@@ -56,7 +56,7 @@ export default function Dialogs({ onClose, ...rest }: Props) {
         <Dialog.Positioner>
           <Dialog.Content className="float pop" style={ask.do === "settings" || ask.do === "twins" ? { "--wide": ask.do === "twins" ? "960px" : "560px" } as CSSProperties : undefined}>
             {ask.do === "pick" ? <Pick {...p} ask={ask} /> : ask.do === "settings" ? <Settings {...p} /> : ask.do === "backup" ? <Backup onClose={p.onClose} /> : ask.do === "twins" ? <Duplicates id={ask.id} lib={p.all} twins={p.twins} onTrashed={p.onTrashed} onChanged={p.onLook} onClose={p.onClose} /> : ask.do === "join" ? <Join {...p} ask={ask} />
-              : ask.do === "convert" ? <Convert {...p} ids={ask.ids} /> : ask.do === "compress" ? <Compress ids={ask.ids} lib={p.lib} onStarted={p.onCompressed} onClose={p.onClose} /> : ask.do === "share" ? <ShareWindow {...ask} onClose={p.onClose} /> : <Sure {...p} ask={ask} />}
+              : ask.do === "convert" ? <Convert {...p} ids={ask.ids} /> : ask.do === "compress" ? <Compress ids={ask.ids} lib={p.lib} encoder={p.status?.encoder} onStarted={p.onCompressed} onClose={p.onClose} /> : ask.do === "share" ? <ShareWindow {...ask} onClose={p.onClose} /> : <Sure {...p} ask={ask} />}
             <Dialog.CloseTrigger className="btn icon shut" aria-label="Close"><XIcon /></Dialog.CloseTrigger>
           </Dialog.Content>
         </Dialog.Positioner>
@@ -73,7 +73,7 @@ function Join({ ask, lib, onClose }: Props & { ask: Extract<Ask, { do: "join" }>
   return (
     <>
       <Dialog.Title>Join {l.length} videos</Dialog.Title>
-      <Dialog.Description>Joined in this order into a new video.</Dialog.Description>
+      <Dialog.Description>Makes a new video, in this order.</Dialog.Description>
       <div className="body stack">
         <ol className="order">
           {l.map((i, k) => (
@@ -177,9 +177,9 @@ function Sure({ ask, status, onClose, onChanged, onRenamed, onRemoved, onErased 
 function Mode({ status }: { status: Status }) {
   const live = status.mode === "live";
   return (
-    <Tip tip={live ? "Live: deleting and renaming here change the files in your media folder, and new files go there."
-      : status.readOnly ? "Sandboxed: live mode is set, but the media folder is mounted read-only. Storedit never changes your files."
-      : "Sandboxed: Storedit never changes the files in your media folder."}>
+    <Tip tip={live ? "Live: deleting and renaming here change your media folder."
+      : status.readOnly ? "Sandboxed: the media folder is mounted read-only, so live mode is off."
+      : "Sandboxed: your media folder is never changed."}>
       <button type="button" className="secure" data-live={live || undefined}>{live ? <PencilSimpleIcon /> : <LockIcon />}{live ? "Live" : "Sandboxed"}</button>
     </Tip>
   );
@@ -220,7 +220,7 @@ function Settings({ user, status: was, onScanned, onBackup, twins, onReview, onT
         )}
         <section>
           <h2>Back up</h2>
-          <p>Send a phone's photos and videos. Only those Storedit does not have yet are sent, so it can be stopped and started again.</p>
+          <p>Sends only what Storedit does not have yet.</p>
           <Button look="soft" onClick={onBackup}>Back up photos and videos</Button>
         </section>
         <section>
@@ -229,7 +229,7 @@ function Settings({ user, status: was, onScanned, onBackup, twins, onReview, onT
         </section>
         <section>
           <h2>Converting</h2>
-          <p>{status?.convert ? `Encoder: ${status.encoder || "processor"}` : "Not available: ffmpeg is not installed."}</p>
+          <p>{status?.convert ? `Encoder: ${status.encoder || "processor"}` : "Needs ffmpeg on the server."}</p>
           {user.admin && <Rules status={status} />}
         </section>
         {user.admin && <People user={user} />}
@@ -292,7 +292,7 @@ function FromImmich({ onDone }: { onDone: () => void }) {
   return (
     <section>
       <h2>Import from Immich</h2>
-      <p>Copies photos, videos, albums and tags into <code>immich-import</code>. Immich is left as it is.</p>
+      <p>Copies photos, videos, albums and tags into <code>immich-import</code>.</p>
       {at?.running ? (
         <div className="stack" style={{ width: "100%" }}>
           <Progress.Root value={copying ? Math.round((100 * at.bytes) / at.totalBytes) : at.total ? Math.round((100 * at.done) / at.total) : null} aria-label="Import">

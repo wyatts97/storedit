@@ -71,7 +71,10 @@ func (m *Maker) Lossless(ctx context.Context, path string) ([]byte, error) {
 // usual is where a PNG says the colours of any screen lie.
 var usual = []byte{0, 0, 0x7a, 0x26, 0, 0, 0x80, 0x84, 0, 0, 0xfa, 0, 0, 0, 0x80, 0xe8, 0, 0, 0x75, 0x30, 0, 0, 0xea, 0x60, 0, 0, 0x3a, 0x98, 0, 0, 0x17, 0x70}
 
-type notes struct{ profile, exif, xmp []byte }
+type notes struct {
+	profile, exif, xmp []byte
+	text               bool // a PNG has more to say, which only a PNG can keep
+}
 
 // pngNotes reads what a PNG says beside its pixels.
 func pngNotes(b []byte) (n notes, err error) {
@@ -111,7 +114,7 @@ func pngNotes(b []byte) (n notes, err error) {
 			if v, ok := bytes.CutPrefix(body, []byte("XML:com.adobe.xmp\x00\x00\x00\x00\x00")); ok {
 				n.xmp = v
 			} else if size > 200 { // image generators keep what they were asked here
-				return n, clip.Already("It holds text that would be lost.")
+				n.text = true
 			}
 		case "IEND":
 			if odd && !plain && n.profile == nil {
@@ -126,14 +129,14 @@ func pngNotes(b []byte) (n notes, err error) {
 
 // withNotes puts them in a WebP that has only a picture.
 func withNotes(b []byte, w, h int, n notes) ([]byte, error) {
-	if len(b) < 20 || string(b[:4]) != "RIFF" || string(b[12:16]) != "VP8L" {
-		return nil, errors.New("ffmpeg did not make a lossless WebP")
+	if len(b) < 25 || string(b[:4]) != "RIFF" {
+		return nil, errors.New("ffmpeg did not make a WebP")
 	}
 	if len(n.profile)+len(n.exif)+len(n.xmp) == 0 {
 		return b, nil
 	}
 	var out bytes.Buffer
-	chunk := func(kind string, body []byte) {
+	put := func(kind string, body []byte) {
 		out.WriteString(kind)
 		binary.Write(&out, binary.LittleEndian, uint32(len(body)))
 		out.Write(body)
@@ -142,8 +145,11 @@ func withNotes(b []byte, w, h int, n notes) ([]byte, error) {
 		}
 	}
 	head := make([]byte, 10)
-	if b[24]&0x10 != 0 { // the picture says it is see-through
-		head[0] |= 1 << 4
+	l := chunks(b)
+	for _, c := range l {
+		if c.kind == "ALPH" || c.kind == "VP8L" && len(c.body) > 4 && c.body[4]&0x10 != 0 { // the picture says it is see-through
+			head[0] |= 1 << 4
+		}
 	}
 	if n.profile != nil {
 		head[0] |= 1 << 5
@@ -156,19 +162,20 @@ func withNotes(b []byte, w, h int, n notes) ([]byte, error) {
 	}
 	head[4], head[5], head[6] = byte(w-1), byte((w-1)>>8), byte((w-1)>>16)
 	head[7], head[8], head[9] = byte(h-1), byte((h-1)>>8), byte((h-1)>>16)
-	chunk("VP8X", head)
+	put("VP8X", head)
 	if n.profile != nil {
-		chunk("ICCP", n.profile)
+		put("ICCP", n.profile)
 	}
-	out.Write(b[12:])
-	if len(b)%2 > 0 {
-		out.WriteByte(0)
+	for _, c := range l {
+		if c.kind == "ALPH" || c.kind == "VP8 " || c.kind == "VP8L" {
+			put(c.kind, c.body)
+		}
 	}
 	if n.exif != nil {
-		chunk("EXIF", n.exif)
+		put("EXIF", n.exif)
 	}
 	if n.xmp != nil {
-		chunk("XMP ", n.xmp)
+		put("XMP ", n.xmp)
 	}
 	return append(binary.LittleEndian.AppendUint32([]byte("RIFF"), uint32(out.Len()+4)), append([]byte("WEBP"), out.Bytes()...)...), nil
 }

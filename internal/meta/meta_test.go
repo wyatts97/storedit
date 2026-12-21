@@ -85,3 +85,52 @@ func FuzzRead(f *testing.F) {
 		Read(bytes.NewReader(b), int64(len(b)), name)
 	})
 }
+
+// shot is the EXIF of a photo that names its camera and the time.
+func shot(bo binary.AppendByteOrder, maker, model string) []byte {
+	b := []byte("II*\x00")
+	if bo == binary.AppendByteOrder(binary.BigEndian) {
+		b = []byte("MM\x00*")
+	}
+	b = bo.AppendUint16(bo.AppendUint32(b, 8), 3)
+	var after []byte
+	const end = 8 + 2 + 3*12 + 4
+	for _, e := range []struct {
+		tag uint16
+		s   string
+	}{{0x010F, maker}, {0x0110, model}, {0x0132, "2024:02:29 23:59:58"}} {
+		s := e.s + "\x00"
+		b = bo.AppendUint32(bo.AppendUint16(bo.AppendUint16(b, e.tag), 2), uint32(len(s)))
+		if len(s) <= 4 {
+			b = append(b, (s + "\x00\x00\x00")[:4]...)
+			continue
+		}
+		b = bo.AppendUint32(b, uint32(end+len(after)))
+		after = append(after, s...)
+	}
+	return append(append(b, 0, 0, 0, 0), after...)
+}
+
+func TestCamera(t *testing.T) {
+	for _, x := range [][3]string{
+		{"Apple", "iPhone 14 Pro", "iPhone 14 Pro"}, {"Canon", "Canon EOS R5", "Canon EOS R5"}, {"NIKON CORPORATION", "NIKON Z 6", "NIKON Z 6"},
+		{"SONY", "ILCE-7M3", "SONY ILCE-7M3"}, {"LG", "X1", "LG X1"}, {"", "Pixel 8", "Pixel 8"}, {"Apple", "", ""}, {"Sony ", " A\x00junk", "Sony A"},
+	} {
+		for _, bo := range []binary.AppendByteOrder{binary.LittleEndian, binary.BigEndian} {
+			exif := shot(bo, x[0], x[1])
+			jpg := binary.BigEndian.AppendUint16([]byte{0xFF, 0xD8, 0xFF, 0xE1}, uint16(len(exif)+8))
+			jpg = append(append(append(jpg, "Exif\x00\x00"...), exif...), 0xFF, 0xC0, 0, 9, 8, 0, 4, 0, 8, 1, 0)
+			body := append([]byte("VP8X\x03\x00\x00\x00abc\x00EXIF"), binary.LittleEndian.AppendUint32(nil, uint32(len(exif)))...)
+			webp := append(append([]byte("RIFF....WEBP"), body...), exif...)
+			for name, b := range map[string][]byte{"a.JPG": jpg, "a.webp": webp} {
+				camera, taken := Shot(bytes.NewReader(b), int64(len(b)), name)
+				if camera != x[2] || taken.Format("2006-01-02 15:04:05") != "2024-02-29 23:59:58" {
+					t.Errorf("%s by %q %q: %q at %v", name, x[0], x[1], camera, taken)
+				}
+			}
+			for n := range exif { // cut short, it must not fail
+				readEXIF(exif[:n], &Info{})
+			}
+		}
+	}
+}

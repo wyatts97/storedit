@@ -58,7 +58,7 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 - Lossless MP4 cuts in seconds; every version kept, the original always one click away
 
 **Convert and share**
-- Compress your biggest files with no visible difference: see the saving and compare before and after, then replace the originals
+- Compress videos and photos with your own settings, from three presets to CRF, bitrate, codec and ffmpeg options: see the saving and compare before and after
 - Fit a video under a size such as Discord's limit, or convert to H.264, HEVC, AV1, GIF, JPEG, PNG or WebP
 - Hardware encoding on AMD and Intel graphics, with a queue that survives restarts
 - Share links for files and albums with password, expiry and download options, with previews in Discord

@@ -14,126 +14,181 @@ import (
 	"time"
 )
 
-// Making a video smaller so that it can take the place of the original. No one
-// setting suits every video, so a few moments are encoded first and compared
-// with the original. HDR, every sound track, the date and the place are kept.
+// Compressing a video as someone asked. How good it looks is theirs to judge:
+// a trial encodes a few moments and shows them beside the original. All that is
+// insisted on is that the finished file is whole.
 
-const (
-	alike   = 0.97 // least likeness (SSIM of the brightness, 1 is the same) that passes for the original
-	Worth   = 0.8  // of the size: a video that would stay larger than this is left alone
-	Smaller = 0.9  // the same for the finished file, as moments only say so much
-)
-
-// Qualities that Shrink takes, best first. A trial starts in the middle.
-var Qualities = []int{20, 24, 28}
+const broken = 0.35 // likeness (SSIM of the brightness, 1 is the same) of a picture that came out wrong; heavy compression stays far above
 
 // Trial is how a video would come out.
 type Trial struct {
-	Quality int
 	Size    int64
-	Seconds float64 // that making it would take
-	Picture []byte  // JPEG: a piece of the original, and beside it the same piece afterwards
+	Seconds float64  // that making it would take
+	Like    float64  // likeness, 0 when it was not measured
+	Picture []byte   // JPEG: a piece of the original, and beside it the same piece afterwards
+	Lost    []string // what the new file would not have
 }
-
-// NoLoss is why a video is left alone after a trial.
-const NoLoss = Already("It cannot be made smaller without losing quality you could see.")
 
 var seeThrough = regexp.MustCompile(`^(yuva|gbra|ya\d|argb|rgba|abgr|bgra|ayuv|vuya|pal8)`)
-
-var copied = []string{"aac", "mp3", "ac3", "eac3", "alac"} // sound that goes in an MP4 or MOV as it is
-
-// shrinks says what stands in the way of replacing this video, if anything.
-func (c Clip) shrinks() error {
-	switch {
-	case c.Length <= 0:
-		return Already("It does not say how long it is.")
-	case c.Texts > 0:
-		return Already("It has subtitles, which would be lost.")
-	case seeThrough.MatchString(c.Pix):
-		return Already("Parts of it are see-through, which would be lost.")
-	case c.W%2+c.H%2 > 0:
-		return Already("It has an odd number of pixels, which HEVC cannot keep.")
-	}
-	for _, s := range c.Sounds {
-		if s == "" || s == "none" || s == "unknown" || s == "apac" {
-			return Already("It has a kind of sound that would be lost, such as spatial audio.")
-		}
-	}
-	return nil
-}
 
 func (c Clip) deep() bool {
 	return c.HDR || strings.Contains(c.Pix, "10") || strings.Contains(c.Pix, "12")
 }
 
-// ShrinkExt is the kind of file it makes.
-func ShrinkExt(path string) string {
-	if e := strings.ToLower(filepath.Ext(path)); e == ".mov" || e == ".mp4" {
-		return filepath.Ext(path)
-	}
-	return ".mp4"
+// hdr says whether the new file is HDR.
+func (w Settings) hdr(c Clip) bool {
+	return c.HDR && (w.Codec == "copy" || !w.SDR && w.Codec != "h264")
 }
 
-func shrunk(c Clip, q int) shot {
-	s := shot{in: [][]string{{"-i", "file:" + c.Path}}, graph: fmt.Sprintf("[0:%d]null", c.video), w: c.W, h: c.H, total: c.Length,
-		spec: Spec{Codec: "hevc", Num: q, Deep: c.deep()}, large: c.W*c.H >= 1920*1080,
-		plain: !c.HDR && c.Rotation == 0 && c.video == 0 && c.square && c.Pix == "yuv420p"}
-	// Phones do not take pictures at an even pace: keep the moment of each as it is.
-	s.extra = []string{"-enc_time_base:v", "demux", "-fps_mode", "vfr"}
+// lost lists what the new file would not have.
+func (c Clip) lost(w Settings, t tracks) []string {
+	l := t.lost
+	if c.HDR && !w.hdr(c) {
+		l = append(l, "HDR becomes SDR.")
+	}
+	if w.Codec != "copy" && seeThrough.MatchString(c.Pix) {
+		l = append(l, "See-through parts are filled in.")
+	}
+	return l
+}
+
+func (c Clip) shrinks(w Settings, out string) error {
+	if err := w.Check(); err != nil {
+		return err
+	}
+	if c.Length <= 0 {
+		return Already("It does not say how long it is.")
+	}
+	if kind := strings.ToLower(strings.TrimPrefix(filepath.Ext(out), ".")); w.Codec == "copy" && !slices.Contains(holds[kind].video, c.Codec) {
+		return Already(fmt.Sprintf("Its video cannot go in a %s file as it is.", strings.ToUpper(kind)))
+	}
+	return nil
+}
+
+func (c Clip) shot(w Settings) shot {
+	pw, ph := smaller(c.W, c.H, w.Side)
+	extra, _ := extras(w.Extra)
+	s := shot{in: [][]string{{"-i", "file:" + c.Path}}, w: pw, h: ph, total: c.Length, large: c.W*c.H >= 1920*1080,
+		spec: Spec{Codec: w.Codec, Num: w.CRF, Rate: w.Rate * 1000, Keys: w.Keys, Preset: w.Preset, Tune: w.Tune,
+			Deep: w.Codec != "h264" && (w.hdr(c) || w.Bits == 10 || w.Bits == 0 && c.deep())},
+		// These mean something to the processor's encoders alone.
+		soft: w.Processor || w.Preset != "" || w.Tune != "" || len(extra) > 0}
+	f := []string{}
+	if w.Deinterlace {
+		f = append(f, "bwdif=mode=send_frame:deint=interlaced")
+	}
+	if pw != c.W || ph != c.H {
+		f = append(f, fmt.Sprintf("scale=%d:%d:flags=lanczos", pw, ph))
+		if c.square {
+			f = append(f, "setsar=1")
+		}
+	}
+	switch w.Denoise {
+	case 1:
+		f = append(f, "hqdn3d=2:1.5:3:2.5")
+	case 2:
+		f = append(f, "hqdn3d=5:4:8:7")
+	}
+	if w.FPS > 0 && c.Rate > w.FPS+0.5 {
+		f = append(f, "fps="+secs(w.FPS))
+	} else { // phones do not take pictures at an even pace: keep the moment of each as it is
+		s.extra = []string{"-enc_time_base:v", "demux", "-fps_mode", "vfr"}
+	}
+	if c.HDR && !w.hdr(c) {
+		f = append(f, flatten)
+	}
+	s.graph = fmt.Sprintf("[0:%d]%s", c.video, strings.Join(append(f, "null"), ","))
+	s.plain = len(f) == 0 && !c.HDR && c.Rotation == 0 && c.video == 0 && c.square && c.Pix == "yuv420p" && !s.spec.Deep
+	s.extra = append(s.extra, extra...)
 	return s
 }
 
-// Shrink writes the smaller video to out, whose name ends in ShrinkExt, and
-// makes sure that it can stand in for the original.
-func (t Tool) Shrink(ctx context.Context, path, out string, q int, done func(float64)) error {
+// same says whether the new pictures can be compared with the old ones, one by one.
+func (w Settings) same(c Clip) bool {
+	return w.Codec != "copy" && w.hdr(c) == c.HDR && !w.Deinterlace && (w.FPS == 0 || c.Rate <= w.FPS+0.5) && !seeThrough.MatchString(c.Pix)
+}
+
+// Shrink writes the compressed video to out, whose name ends in w.Ext, and
+// makes sure that it is whole.
+func (t Tool) Shrink(ctx context.Context, path, out string, w Settings, done func(float64)) error {
 	c, err := t.Probe(ctx, path)
 	if err == nil {
-		err = c.shrinks()
+		err = c.shrinks(w, out)
 	}
 	if err != nil {
 		return err
 	}
-	s := shrunk(c, q)
-	for n, k := range c.Sounds {
-		s.extra = append(s.extra, "-map", fmt.Sprintf("0:a:%d", n))
-		if slices.Contains(copied, k) {
-			s.extra = append(s.extra, fmt.Sprintf("-c:a:%d", n), "copy")
-		} else {
-			s.extra = append(s.extra, fmt.Sprintf("-c:a:%d", n), "aac", fmt.Sprintf("-b:a:%d", n), "256k")
+	k := c.tracks(w, out)
+	rest := append([]string{}, k.args...)
+	if w.Strip {
+		rest = append(rest, nameless...)
+	} else {
+		rest = append(rest, "-map_metadata", "0")
+		if e := strings.ToLower(filepath.Ext(out)); e == ".mp4" || e == ".mov" {
+			rest = append(rest, "-movflags", "+use_metadata_tags")
 		}
 	}
-	s.extra = append(s.extra, "-map_metadata", "0", "-movflags", "+use_metadata_tags")
-	if err := t.render(ctx, s, out, func(p float64) {
+	part := func(p float64) {
 		if done != nil {
 			done(p * 0.97)
 		}
-	}); err != nil {
+	}
+	s := c.shot(w)
+	if w.Codec == "copy" {
+		s.w, s.h = c.W, c.H
+		args := []string{"-i", "file:" + path, "-map", "0:" + strconv.Itoa(c.video), "-c:v", "copy"}
+		if e := strings.ToLower(filepath.Ext(out)); c.Codec == "hevc" && (e == ".mp4" || e == ".mov") {
+			args = append(args, "-tag:v", "hvc1")
+		}
+		err = t.run(ctx, append(append(args, rest...), finish(out)...), c.Length, part)
+	} else {
+		if w.Most > 0 && w.Rate == 0 {
+			dir := out + ".look"
+			if err = os.MkdirAll(dir, 0o755); err != nil {
+				return err
+			}
+			defer os.RemoveAll(dir)
+			if s, _, err = t.settle(ctx, c, w, dir, false); err != nil {
+				return err
+			}
+		}
+		s.extra = append(s.extra, rest...)
+		err = t.render(ctx, s, out, part)
+		if fi, e := os.Stat(out); err == nil && e == nil && w.Most > 0 && s.spec.Rate == 0 {
+			if other := float64(c.Size) - c.picture() + float64(k.bits)*c.Length/8; float64(fi.Size())-other > 1.15*c.limit(w) { // the moments were easier than the rest
+				s.spec.Rate = c.rate(w)
+				err = t.render(ctx, s, out, part)
+			}
+		}
+	}
+	if err != nil {
 		return err
 	}
-	return t.stands(ctx, c, out)
+	return t.stands(ctx, c, w, s, k.sound, out)
 }
 
-// stands says whether a finished file can take the place of c.
-func (t Tool) stands(ctx context.Context, c Clip, out string) error {
+// stands says whether a finished file is whole, as the original may be deleted.
+func (t Tool) stands(ctx context.Context, c Clip, w Settings, s shot, sound int, out string) error {
 	n, err := t.Probe(ctx, out)
 	if err != nil {
 		return err
 	}
-	if n.W != c.W || n.H != c.H || n.HDR != c.HDR || len(n.Sounds) != len(c.Sounds) || math.Abs(n.Length-c.Length) > 0.2+c.Length/1000 ||
-		c.Frames > 0 && n.Frames > 0 && math.Abs(float64(n.Frames-c.Frames)) > 2+float64(c.Frames)/200 {
-		return fmt.Errorf("the smaller video is not the same: %+v in place of %+v", n, c)
+	paced := w.FPS > 0 && c.Rate > w.FPS+0.5 || w.Deinterlace
+	if n.W != s.w || n.H != s.h || n.HDR != w.hdr(c) || len(n.Sounds) != sound || math.Abs(n.Length-c.Length) > 0.5+c.Length/500 ||
+		!paced && c.Frames > 0 && n.Frames > 0 && math.Abs(float64(n.Frames-c.Frames)) > 2+float64(c.Frames)/200 {
+		return fmt.Errorf("the compressed video is not whole: %+v in place of %+v", n, c)
 	}
-	if c.Size > 0 && float64(n.Size) > Smaller*float64(c.Size) {
-		return Already("It came out hardly any smaller, so it was left as it is.")
+	if !w.same(c) {
+		return nil
 	}
-	at, size := c.moments(2)
+	at, size := c.moments(1)
 	for _, a := range at {
 		l, err := t.likeness(ctx, c, a, size, out, a)
 		if err != nil {
 			return err
 		}
-		if l < alike-0.01 { // a little is lost by not starting on the same picture
-			return NoLoss
+		if l < broken {
+			return Message("The picture came out damaged, so the original was left as it is.")
 		}
 	}
 	return nil
@@ -148,101 +203,132 @@ func (c Clip) moments(size float64) ([]float64, float64) {
 	return []float64{0.15 * c.Length, 0.5 * c.Length, 0.8 * c.Length}, size
 }
 
-// Try finds how small a video can be made with no difference to be seen. It
-// writes what it needs into dir.
-func (t Tool) Try(ctx context.Context, path, dir string) (x Trial, err error) {
+// picture is how many bytes of the file are its picture, as far as it says.
+func (c Clip) picture() float64 {
+	if c.Bits > 0 {
+		return min(float64(c.Size), float64(c.Bits)*c.Length/8)
+	}
+	return float64(c.Size)
+}
+
+func (c Clip) limit(w Settings) float64 { return c.picture() * float64(w.Most) / 100 }
+func (c Clip) rate(w Settings) int      { return max(50_000, int(c.limit(w)*0.97*8/c.Length)) }
+
+// Try finds out how a video would come out. It writes what it needs into dir.
+func (t Tool) Try(ctx context.Context, path, dir string, w Settings) (x Trial, err error) {
 	t.Brake = nil // someone is waiting, and the queue may be paused
 	c, err := t.Probe(ctx, path)
+	out := "x" + w.Ext(path)
 	if err == nil {
-		err = c.shrinks()
+		err = c.shrinks(w, out)
 	}
 	if err != nil {
 		return x, err
 	}
-	long := 2.0
-	if e := t.Engine(); e == nil || !e.Codecs["hevc"] || c.W*c.H > 2560*1440 {
-		long = 1 // this takes its time
+	k := c.tracks(w, out)
+	x.Lost = c.lost(w, k)
+	sound := float64(k.bits) * c.Length / 8
+	if w.Codec == "copy" {
+		x.Size, x.Seconds = max(1, c.Size+int64(sound)), c.Length/100
+		return x, nil
 	}
-	at, size := c.moments(long)
-	// A moment starts with a complete picture, which is large. The whole video has one only every so often.
-	keys := 1.0
-	if c.Rate > 0 {
-		keys = min(1, math.Ceil(c.Length*c.Rate/120)*size/c.Length)
-	}
-	was := 0.0 // bytes of the picture in those moments
-	for _, a := range at {
-		n, err := t.weigh(ctx, c, a, size, 1)
-		if err != nil {
-			return x, err
-		}
-		was += n
-	}
-	if was == 0 {
-		return x, errors.New("no pictures were found where they should be")
-	}
-	part := func(q, n int) string { return filepath.Join(dir, fmt.Sprintf("%d-%d.mp4", q, n)) }
-	try := func(q int) (share, took, like float64, err error) {
-		like = 1
-		for n, a := range at {
-			s := shrunk(c, q)
-			s.in, s.total = [][]string{{"-ss", secs(a), "-t", secs(size), "-i", "file:" + path}}, size
-			start := time.Now()
-			if err := t.render(ctx, s, part(q, n), nil); err != nil {
-				return 0, 0, 0, err
-			}
-			took += time.Since(start).Seconds()
-			l, err := t.likeness(ctx, c, a, size, part(q, n), -1)
-			if err != nil {
-				return 0, 0, 0, err
-			}
-			if like = min(like, l); like < alike {
-				return 0, 0, like, NoLoss
-			}
-			b, err := t.Probe(ctx, part(q, n))
-			if err != nil {
-				return 0, 0, 0, err
-			}
-			w, err := t.weigh(ctx, b, 0, size+1, keys)
-			if err != nil {
-				return 0, 0, 0, err
-			}
-			share += w / was
-		}
-		return share, took, like, nil
-	}
-	mid := len(Qualities) / 2
-	x.Quality = Qualities[mid]
-	share, took, like, err := try(x.Quality)
-	switch { // a step makes a difference of 0.005 to 0.02 in a picture full of detail
-	case err == nil && like > alike+0.004:
-		if s, k, _, e := try(Qualities[mid+1]); e == nil && s < share {
-			x.Quality, share, took = Qualities[mid+1], s, k
-		} else if e != nil && e != NoLoss {
-			return x, e
-		}
-	case err == NoLoss && like > alike-0.02:
-		x.Quality = Qualities[mid-1]
-		share, took, _, err = try(x.Quality)
-	}
+	_, l, err := t.settle(ctx, c, w, dir, true)
 	if err != nil {
 		return x, err
 	}
-	picture := float64(c.Size)
-	if c.Bits > 0 {
-		picture = min(picture, float64(c.Bits)*c.Length/8)
-	}
-	x.Size = c.Size - int64(picture*(1-share))
-	took = max(took/4, took-0.4*float64(len(at))) // starting ffmpeg takes a moment that a whole video needs only once
-	x.Seconds = took / (size * float64(len(at))) * c.Length
-	if float64(x.Size) > Worth*float64(c.Size) {
-		if share > Worth {
-			return x, NoLoss
-		}
-		return x, Already("It would hardly get smaller.")
-	}
-	n := len(at) / 2
-	x.Picture, err = t.beside(ctx, c, at[n], size, part(x.Quality, n))
+	x.Size, x.Like, x.Seconds = max(1, c.Size-int64(c.picture()-l.after)+int64(sound)), l.like, l.seconds
+	n := len(l.at) / 2
+	x.Picture, err = t.beside(ctx, c, l.at[n], l.size, moment(dir, n), w)
 	return x, err
+}
+
+// look is what a few moments say about the whole video.
+type look struct {
+	after   float64 // bytes of the picture
+	seconds float64
+	like    float64 // 0 when it was not measured
+	at      []float64
+	size    float64 // of each moment, in seconds
+}
+
+func moment(dir string, n int) string { return filepath.Join(dir, fmt.Sprintf("%d.mkv", n)) }
+
+// settle encodes a few moments, and turns to a bitrate when they come out
+// larger than they may: grain and rain take far more than they are worth.
+func (t Tool) settle(ctx context.Context, c Clip, w Settings, dir string, measure bool) (shot, look, error) {
+	s := c.shot(w)
+	l, err := t.look(ctx, c, w, s, dir, measure)
+	if err != nil || w.Most == 0 || w.Rate > 0 || l.after <= c.limit(w) {
+		return s, l, err
+	}
+	s.spec.Rate = c.rate(w)
+	first := l.seconds
+	l, err = t.look(ctx, c, w, s, dir, measure)
+	l.seconds = max(l.seconds, first/2)
+	return s, l, err
+}
+
+func (t Tool) look(ctx context.Context, c Clip, w Settings, s shot, dir string, measure bool) (l look, err error) {
+	long, group := 2.0, 120
+	if e := t.Engine(); s.soft || e == nil || !e.Codecs[w.Codec] {
+		long, group = 1, 250 // this takes its time
+	} else if c.W*c.H > 2560*1440 {
+		long = 1
+	}
+	if w.Keys > 0 {
+		group = w.Keys
+	}
+	l.at, l.size = c.moments(long)
+	// A moment starts with a complete picture, which is large. The whole video has one only every so often.
+	whole := 1.0
+	if c.Rate > 0 {
+		whole = min(1, math.Ceil(c.Length*c.Rate/float64(group))*l.size/c.Length)
+	}
+	measure = measure && w.same(c)
+	if measure {
+		l.like = 1
+	}
+	was, is, took := 0.0, 0.0, 0.0 // bytes of the picture in those moments, before and after
+	for n, a := range l.at {
+		b, err := t.weigh(ctx, c, a, l.size, 1)
+		if err != nil {
+			return l, err
+		}
+		was += b
+		one, part := s, moment(dir, n)
+		one.in, one.total = [][]string{{"-ss", secs(a), "-t", secs(l.size), "-i", "file:" + c.Path}}, l.size
+		start := time.Now()
+		if err := t.render(ctx, one, part, nil); err != nil {
+			return l, err
+		}
+		took += time.Since(start).Seconds()
+		if measure {
+			like, err := t.likeness(ctx, c, a, l.size, part, -1)
+			if err != nil {
+				return l, err
+			}
+			l.like = min(l.like, like)
+		}
+		p, err := t.Probe(ctx, part)
+		if err == nil {
+			b, err = t.weigh(ctx, p, 0, l.size+1, whole)
+		}
+		if err != nil {
+			return l, err
+		}
+		is += b
+	}
+	if was == 0 || is == 0 {
+		return l, errors.New("no pictures were found where they should be")
+	}
+	l.after = c.picture() * is / was
+	if s.spec.Rate > 0 { // a moment is too short to settle on a rate
+		l.after = min(l.after*2, float64(s.spec.Rate)*c.Length/8)
+	}
+	moments := float64(len(l.at))
+	took = max(took/4, took-0.4*moments) // starting ffmpeg takes a moment that a whole video needs only once
+	l.seconds = took / (l.size * moments) * c.Length
+	return l, nil
 }
 
 // weigh counts the bytes of the picture between two moments. Complete pictures count for only this part.
@@ -281,9 +367,10 @@ func (t Tool) likeness(ctx context.Context, c Clip, at, size float64, other stri
 	if from >= 0 {
 		in, same = append([]string{"-ss", secs(from), "-t", secs(size)}, in...), ""
 	}
+	size0 := fmt.Sprintf("scale=%d:%d,", c.W/2*2, c.H/2*2) // the other may be smaller
 	args := append([]string{"-v", "error", "-nostdin", "-ss", secs(at), "-t", secs(size), "-i", "file:" + c.Path}, in...)
-	b, err := t.output(ctx, t.FFmpeg, append(args, "-filter_complex", fmt.Sprintf("[0:%d]format=%s%s[a];[1:v:0]format=%s%s[b];"+
-		"[b][a]ssim=eof_action=endall:ts_sync_mode=nearest,metadata=print:key=lavfi.ssim.Y:file=-", c.video, pix, same, pix, same), "-f", "null", os.DevNull)...)
+	b, err := t.output(ctx, t.FFmpeg, append(args, "-filter_complex", fmt.Sprintf("[0:%d]%sformat=%s%s[a];[1:v:0]%sformat=%s%s[b];"+
+		"[b][a]ssim=eof_action=endall:ts_sync_mode=nearest,metadata=print:key=lavfi.ssim.Y:file=-", c.video, size0, pix, same, size0, pix, same), "-f", "null", os.DevNull)...)
 	if err != nil {
 		return 0, err
 	}
@@ -302,12 +389,16 @@ func (t Tool) likeness(ctx context.Context, c Clip, at, size float64, other stri
 }
 
 // beside cuts the same piece out of a moment before and after, pixel for pixel.
-func (t Tool) beside(ctx context.Context, c Clip, at, size float64, other string) ([]byte, error) {
+func (t Tool) beside(ctx context.Context, c Clip, at, size float64, other string, s Settings) ([]byte, error) {
 	w, h := min(c.W, 1200)/2*2, min(c.H, 900)/2*2
-	f := fmt.Sprintf("setpts=PTS-STARTPTS,trim=start=%s,setpts=PTS-STARTPTS,crop=%d:%d", secs(size/2), w, h)
+	f := fmt.Sprintf("setpts=PTS-STARTPTS,trim=start=%s,setpts=PTS-STARTPTS,scale=%d:%d,setsar=1,crop=%d:%d", secs(size/2), c.W/2*2, c.H/2*2, w, h)
+	g := f
 	if c.HDR {
 		f += "," + flatten
 	}
+	if s.hdr(c) {
+		g += "," + flatten
+	}
 	return t.output(ctx, t.FFmpeg, "-v", "error", "-nostdin", "-ss", secs(at), "-t", secs(size), "-i", "file:"+c.Path, "-i", "file:"+other,
-		"-filter_complex", fmt.Sprintf("[0:%d]%s,format=yuv420p[a];[1:v:0]%s,format=yuv420p[b];[a][b]hstack", c.video, f, f), "-frames:v", "1", "-q:v", "2", "-f", "mjpeg", "pipe:1")
+		"-filter_complex", fmt.Sprintf("[0:%d]%s,format=yuv420p[a];[1:v:0]%s,format=yuv420p[b];[a][b]hstack", c.video, f, g), "-frames:v", "1", "-q:v", "2", "-f", "mjpeg", "pipe:1")
 }

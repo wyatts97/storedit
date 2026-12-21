@@ -80,7 +80,7 @@ func TestLossless(t *testing.T) {
 	}
 	deep := image.NewNRGBA64(image.Rect(0, 0, 20, 20))
 	for name, in := range map[string][]byte{"16 bits": draw(deep), "HDR": withChunk(draw(solid), "cICP", []byte{9, 16, 0, 1}), "animated": withChunk(draw(solid), "acTL", make([]byte, 8)),
-		"text": withChunk(draw(solid), "tEXt", append([]byte("parameters\x00"), bytes.Repeat([]byte("a castle "), 40)...)), "gamma": withChunk(draw(solid), "gAMA", []byte{0, 0, 0xff, 0}), "nonsense": []byte("hello")} {
+		"gamma": withChunk(draw(solid), "gAMA", []byte{0, 0, 0xff, 0}), "nonsense": []byte("hello")} {
 		if _, err := try(in); !errors.As(err, new(clip.Already)) {
 			t.Errorf("%s gave %v", name, err)
 		}

@@ -15,6 +15,8 @@
 
 - **Right-click a picture** for everything you can do with it. With several selected, the menu acts on all of them. On a
   phone, hold a picture to select it and press More.
+- **Rest the mouse on a picture** to see its size, resolution, codec, bitrate, camera and folder. On a phone, hold a picture:
+  its name and size show above the buttons, and **ⓘ** opens the rest.
 - **Double-click a name** in the details to change it, or press `F2`. Files in your media folder keep their name on disk: the
   new name is kept in Storedit, and downloads use it.
 - **Jump to a date** with the years down the right side. On a phone, a grip appears at the right edge while you scroll:
@@ -73,29 +75,29 @@ The list at the bottom shows what is being made. You can pause it, cancel one or
 
 ## Compress
 
-**Compress** makes files smaller with no difference you can see, and puts the smaller file in place of the original. It
-only works when you ask for it, and only an admin can. Sort by Size to find what is worth it, select some files, then choose
-More > Compress, or right-click one.
+**Compress** makes files smaller with the settings you choose. Only an admin can. Sort by Size to find the big ones,
+select them, then choose More > Compress.
 
-1. Storedit encodes a few moments of each video and compares them with the original. A 4K video takes from a few seconds
-   to a minute. You see what each file would save, and **Compare** shows the same picture before and after.
-2. Press the button to compress those that are worth it. You can close the page: the list at the bottom goes on.
-3. The finished file is compared with the original once more. It is only used when it is as good, just as long and at least
-   10% smaller. Otherwise nothing changes, and the list says why.
+1. Pick **High**, **Balanced** or **Small**, or set everything yourself. Each setting has a **?** that explains it.
+2. **Estimate** shows what each file would save, and **Compare** shows a picture before and after. Both are optional.
+3. Choose what happens to the originals, then press Compress. You can close the page while it works.
 
-- **It keeps** the size in pixels, HDR, every sound track, the date and the place, and takes over the name, albums, tags,
-  favourites and share links.
-- **The original** goes to the trash and is deleted 30 days later, by the regular check for new files. The space is free
-  from then on, or sooner if you delete it there yourself. Until then you use a little more space. To undo it, restore the
-  original and move the smaller file to the trash.
-- **Phone backups** do not send the originals again.
-- **Videos become HEVC**, as iPhones record. Older devices and some browsers cannot play that. Dolby Vision becomes plain HDR.
-- **Left alone** are grainy videos and those that are small already, videos with subtitles or spatial audio, edited files,
-  and JPEG and HEIC photos, which cannot get much smaller without losing quality. PNG pictures become WebP, the same in
-  every pixel.
-- **In sandboxed mode** it works for uploads, not for files in your media folder, because that folder is never changed.
-  In [live mode](install.md#sandboxed-or-live) the smaller file is put beside the original there. It may be called
-  "IMG_1 (2).MOV" on disk until the original is deleted.
+| Originals | What happens |
+|---|---|
+| Replace | The new file takes over the name, albums, tags, favourites and share links. The original stays in the trash for 30 days, then it is deleted and the space is free. |
+| Keep both | The new file goes to **Converted**, with "compressed" in its name. |
+
+- **Videos**: container, codec, CRF or bitrate, resolution, frame rate, bit depth, HDR, denoise, sound and more.
+- **Photos** become WebP or JPEG. HEIC works too. PNG pictures become WebP without any loss, unless you turn that off.
+- **Size limit** lowers the quality of files that would otherwise stay large, such as grainy videos.
+- **Extra ffmpeg arguments** takes encoder options, such as `-x265-params aq-mode=3` or `-maxrate 20M`. Filters and file
+  names are refused, because they could reach other files on the server.
+- **Replace leaves the original alone** when the result is damaged, cut short or not smaller. The list says why.
+- **Some things can get lost**: Dolby Vision becomes plain HDR, and subtitles only stay in some containers. Estimate says so.
+- **Not possible**: GIFs and animated pictures.
+- **In sandboxed mode**, only Keep both works for your media folder, because that folder is never changed.
+  In [live mode](install.md#sandboxed-or-live) the smaller file may be called "IMG_1 (2).MOV" on disk until the original
+  is deleted.
 
 ## Share
 

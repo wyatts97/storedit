@@ -2,13 +2,14 @@ import { Field } from "@ark-ui/react/field";
 import { PasswordInput } from "@ark-ui/react/password-input";
 import { EyeIcon, EyeSlashIcon } from "./icons.tsx";
 import type { ComponentProps } from "react";
+import { Named } from "./Help.tsx";
 
-type Props = Omit<ComponentProps<"input">, "ref"> & { label: string; help?: string };
+type Props = Omit<ComponentProps<"input">, "ref"> & { label: string; help?: string; /** Behind a ?, where help is always there. */ tip?: string };
 
-export function TextField({ label, help, required, ...p }: Props) {
+export function TextField({ label, help, tip, required, ...p }: Props) {
   return (
     <Field.Root>
-      <Field.Label>{label}</Field.Label>
+      <Named help={tip} about={label}><Field.Label>{label}</Field.Label></Named>
       <Field.Input className="input" required={required} {...p} />
       {help && <Field.HelperText>{help}</Field.HelperText>}
     </Field.Root>

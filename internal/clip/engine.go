@@ -161,10 +161,12 @@ type Spec struct {
 	Keys  int  // a complete picture at least every so many frames
 	Num   int  // a quality number in place of Level
 	Deep  bool // ten bits a colour, as HDR needs
+	// For the processor alone, in the words of its encoders.
+	Preset, Tune string
 }
 
 // Quality numbers, where lower is better. They mean about the same for every encoder here.
-var numbers = map[string][4]int{"h264": {18, 21, 24, 28}, "hevc": {20, 24, 27, 31}, "av1": {24, 30, 36, 44}}
+var numbers = map[string][4]int{"h264": {18, 21, 24, 28}, "hevc": {20, 24, 27, 31}, "av1": {24, 30, 36, 44}, "vp9": {24, 31, 35, 42}}
 
 func (e *Engine) args(s Spec) []string {
 	n, rate, most := cmp.Or(s.Num, numbers[s.Codec][s.Level]), s.Rate, s.Rate*3/2
@@ -216,15 +218,23 @@ func processor(s Spec) []string {
 	var a []string
 	switch s.Codec {
 	case "h264":
-		a = []string{"-c:v", "libx264", "-preset", "veryfast"}
+		a = []string{"-c:v", "libx264", "-preset", cmp.Or(s.Preset, "veryfast")}
 	case "hevc":
-		a = []string{"-c:v", "libx265", "-preset", "fast", "-x265-params", "log-level=error"}
+		a = []string{"-c:v", "libx265", "-preset", cmp.Or(s.Preset, "fast"), "-x265-params", "log-level=error"}
 	case "av1":
-		a = []string{"-c:v", "libsvtav1", "-preset", "8", "-g", "240"}
+		a = []string{"-c:v", "libsvtav1", "-preset", cmp.Or(s.Preset, "8"), "-g", "240"}
+	case "vp9":
+		a = []string{"-c:v", "libvpx-vp9", "-deadline", "good", "-cpu-used", cmp.Or(s.Preset, "4"), "-row-mt", "1"}
+	}
+	if s.Tune != "" {
+		a = append(a, "-tune", s.Tune)
+	}
+	if s.Keys > 0 {
+		a = append(a, "-g", strconv.Itoa(s.Keys))
 	}
 	if s.Rate > 0 {
 		a = append(a, "-b:v", strconv.Itoa(s.Rate))
-		if s.Codec == "h264" {
+		if s.Codec == "h264" && s.Preset == "" {
 			a[3] = "medium" // every bit counts
 		}
 		if s.Codec != "av1" { // it does not take these along with a fixed rate
@@ -233,8 +243,8 @@ func processor(s Spec) []string {
 		return append(a, "-pix_fmt", pix)
 	}
 	a = append(a, "-crf", n, "-pix_fmt", pix)
-	if s.Keys > 0 {
-		a = append(a, "-g", strconv.Itoa(s.Keys))
+	if s.Codec == "vp9" {
+		a = append(a, "-b:v", "0") // or it is only a limit
 	}
 	if s.Cap > 0 && s.Codec != "av1" {
 		a = append(a, "-maxrate", strconv.Itoa(s.Cap), "-bufsize", strconv.Itoa(2*s.Cap))
@@ -254,12 +264,13 @@ type shot struct {
 	plain bool     // only made smaller, which the card can do by itself
 	large bool     // worth reading with the card
 	extra []string // for the file that is made
+	soft  bool     // not for the graphics card
 	two   bool     // look at everything once before encoding, to spend a fixed size well
 }
 
 // render tries the graphics card first and the processor last.
 func (t Tool) render(ctx context.Context, s shot, out string, done func(float64)) error {
-	if e := t.Engine(); e != nil && e.Codecs[s.spec.Codec] && !s.two {
+	if e := t.Engine(); e != nil && e.Codecs[s.spec.Codec] && !s.two && !s.soft {
 		ways := []string{"mixed"}
 		if s.plain && e.Kind == "vaapi" {
 			ways = []string{"whole", "mixed"}
@@ -353,7 +364,7 @@ func (s shot) args(e *Engine, whole bool, out string) []string {
 	} else {
 		a = append(a, processor(s.spec)...)
 	}
-	if s.spec.Codec == "hevc" {
+	if x := strings.ToLower(filepath.Ext(out)); s.spec.Codec == "hevc" && x != ".mkv" {
 		a = append(a, "-tag:v", "hvc1") // or Apple devices do not play it
 	}
 	a = append(a, s.extra...)

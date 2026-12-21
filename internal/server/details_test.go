@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+
+	"storedit/internal/clip"
 )
 
 func TestDetails(t *testing.T) {
@@ -58,5 +62,50 @@ func TestNatural(t *testing.T) {
 				t.Errorf("%q and %q: %d", l[i], l[k], got)
 			}
 		}
+	}
+}
+
+func TestFacts(t *testing.T) {
+	h, s, _ := start(t)
+	if s.Clips = clip.Find(); !s.Clips.Ready() {
+		t.Skip("needs ffmpeg")
+	}
+	if b, err := exec.Command(s.Clips.FFmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:r=30:d=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "use_metadata_tags",
+		"-metadata", "com.apple.quicktime.make=Apple", "-metadata", "com.apple.quicktime.model=iPhone 14 Pro", "-metadata", "com.apple.quicktime.creationdate=2024-05-07T00:30:00+0200",
+		filepath.Join(s.Root, "a.mov")).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, b)
+	}
+	if err := s.Rescan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(name string) (id, body string) {
+		if err := s.Store.R.QueryRow(`SELECT id FROM files WHERE name = ?`, name).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		c, b, _ := do(t, "GET", h.URL+"/api/items/"+id+"/facts", "")
+		if c != 200 {
+			t.Fatalf("%s: %d %s", name, c, b)
+		}
+		return id, b
+	}
+	id, b := ask("a.mov")
+	for _, want := range []string{`"size":0`, `"codec":"h264"`, `"fps":30`, `"hdr":false`, `"camera":"iPhone 14 Pro"`, `"taken":1715041800`} { // 00:30 there
+		if !strings.Contains(b, want) {
+			t.Errorf("%s is not in %s", want, b)
+		}
+	}
+	if strings.Contains(b, `"bits":0`) {
+		t.Errorf("no bitrate in %s", b)
+	}
+	if err := os.Remove(filepath.Join(s.Root, "a.mov")); err != nil {
+		t.Fatal(err)
+	}
+	if _, b := ask("a.mov"); !strings.Contains(b, `"codec":""`) {
+		t.Errorf("a missing file says %s", b)
+	}
+	ask("100% sun_set.jpg")
+	delete(cookies, h.URL)
+	if c, _, _ := do(t, "GET", h.URL+"/api/items/"+id+"/facts", ""); c != 401 {
+		t.Errorf("a stranger got %d", c)
 	}
 }

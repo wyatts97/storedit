@@ -239,17 +239,18 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) routes() map[string]http.HandlerFunc {
 	m, a := s.member, s.admin
 	return map[string]http.HandlerFunc{
-		"GET /api/library":         m(s.getLibrary),
-		"GET /api/trash":           m(s.getTrash),
-		"GET /api/library/details": m(s.details),
-		"GET /api/search":          m(s.search),
-		"GET /api/status":          m(s.status),
-		"GET /api/storage":         m(s.storage),
-		"POST /api/scan":           m(s.rescan),
-		"GET /api/items/{id}":      m(s.item),
-		"GET /api/thumb/{id}":      m(s.thumb),
-		"GET /api/preview/{id}":    m(s.preview),
-		"GET /api/file/{id}":       m(s.file),
+		"GET /api/library":          m(s.getLibrary),
+		"GET /api/trash":            m(s.getTrash),
+		"GET /api/library/details":  m(s.details),
+		"GET /api/search":           m(s.search),
+		"GET /api/status":           m(s.status),
+		"GET /api/storage":          m(s.storage),
+		"POST /api/scan":            m(s.rescan),
+		"GET /api/items/{id}":       m(s.item),
+		"GET /api/items/{id}/facts": m(s.facts),
+		"GET /api/thumb/{id}":       m(s.thumb),
+		"GET /api/preview/{id}":     m(s.preview),
+		"GET /api/file/{id}":        m(s.file),
 
 		"POST /api/items/{id}/edits": m(s.saveEdit),
 		"POST /api/items/{id}/copy":  m(s.saveCopy),
@@ -261,7 +262,7 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"POST /api/join":             m(s.join),
 		"PATCH /api/items/{id}":      m(s.renameFile),
 		"POST /api/convert":          m(s.convert),
-		"GET /api/compress/{id}":     a(s.tryCompress),
+		"POST /api/compress/{id}":    a(s.tryCompress),
 		"POST /api/compress":         a(s.compress),
 		"GET /api/jobs":              m(s.listJobs),
 		"DELETE /api/jobs/{id}":      m(s.dropJob),
@@ -606,6 +607,51 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, err)
 		return
+	}
+	reply(w, out)
+}
+
+// facts are details that only the file itself knows. They are read when someone
+// looks, so that the index stays small and scanning stays fast.
+func (s *Server) facts(w http.ResponseWriter, r *http.Request) {
+	i, err := s.load(r)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	var out struct {
+		Size   int64   `json:"size"` // of an edited video; the item has the original's
+		Codec  string  `json:"codec"`
+		FPS    float64 `json:"fps"`
+		HDR    bool    `json:"hdr"`
+		Bits   int     `json:"bits"` // a second, sound included
+		Camera string  `json:"camera"`
+		Taken  int64   `json:"taken"` // on the clock where it was taken, or 0
+	}
+	taken := time.Time{}
+	switch {
+	case i.Kind == meta.Photo:
+		if f, err := os.Open(s.path(i)); err == nil {
+			out.Camera, taken = meta.Shot(f, i.Size, i.disk)
+			f.Close()
+		}
+	case i.Kind == meta.Video && s.Clips.Ready():
+		c, err := s.Clips.Probe(r.Context(), s.current(i))
+		if err != nil {
+			break // a file that cannot be read has no facts
+		}
+		out.Codec, out.FPS, out.HDR = c.Codec, c.Rate, c.HDR
+		if c.Length > 0 {
+			out.Bits = int(float64(c.Size) * 8 / c.Length)
+		}
+		if i.Edit > 0 {
+			out.Size = c.Size
+			c, _ = s.Clips.Probe(r.Context(), s.path(i))
+		}
+		out.Camera, taken = c.Camera, c.Taken
+	}
+	if !taken.IsZero() {
+		out.Taken = taken.Unix()
 	}
 	reply(w, out)
 }

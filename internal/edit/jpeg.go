@@ -40,7 +40,7 @@ func WriteJPEGExif(w io.Writer, m image.Image, quality int, exif []byte) error {
 	seg := make([]byte, 0, 10+len(exif))
 	seg = append(seg, 0xFF, 0xE1, byte((8+len(exif))>>8), byte(8+len(exif)))
 	seg = append(append(seg, "Exif\x00\x00"...), exif...)
-	upright(seg[10:])
+	Upright(seg[10:])
 	var b bytes.Buffer
 	if err := jpeg.Encode(&b, m, &jpeg.Options{Quality: quality}); err != nil {
 		return err
@@ -78,7 +78,7 @@ func keepHeaders(r *bufio.Reader) (out [][]byte) {
 		}
 		switch {
 		case seg[1] == 0xE1 && bytes.HasPrefix(seg[4:], []byte("Exif\x00\x00")):
-			upright(seg[10:])
+			Upright(seg[10:])
 			out = append(out, seg)
 		case seg[1] == 0xE2 && bytes.HasPrefix(seg[4:], []byte("ICC_PROFILE\x00")):
 			out = append(out, seg)
@@ -87,9 +87,9 @@ func keepHeaders(r *bufio.Reader) (out [][]byte) {
 	return out
 }
 
-// upright clears the orientation, which has been applied, and unlinks the small
+// Upright clears the orientation, which has been applied, and unlinks the small
 // picture inside the EXIF data, which still shows the photo before the edit.
-func upright(t []byte) {
+func Upright(t []byte) {
 	if len(t) < 8 {
 		return
 	}

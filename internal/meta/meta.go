@@ -50,6 +50,7 @@ type Info struct {
 	Orientation   int // EXIF 1..8, photos only
 	Duration      time.Duration
 	Taken         time.Time // zero when the file does not say
+	Camera        string    // photos only
 }
 
 var errFormat = errors.New("unrecognised media header")
@@ -152,7 +153,17 @@ func readEXIF(t []byte, in *Info) {
 	if t[0] == 'M' {
 		bo = binary.BigEndian
 	}
-	var modified, original string
+	var modified, original, maker, model string
+	text := func(e []byte) string {
+		n, off := int64(bo.Uint32(e[4:])), int64(bo.Uint32(e[8:]))
+		if n <= 4 { // so short that it stands in place of the offset
+			return string(e[8 : 8+n])
+		}
+		if n > 100 || off+n > int64(len(t)) {
+			return ""
+		}
+		return string(t[off : off+n])
+	}
 	str := func(e []byte) string {
 		n, off := int64(bo.Uint32(e[4:])), int64(bo.Uint32(e[8:]))
 		if n < 19 || off+19 > int64(len(t)) {
@@ -171,6 +182,10 @@ func readEXIF(t []byte, in *Info) {
 				return
 			}
 			switch e := t[p : p+12]; bo.Uint16(e) {
+			case 0x010F:
+				maker = text(e)
+			case 0x0110:
+				model = text(e)
 			case 0x0112:
 				if v := int(bo.Uint16(e[8:])); v >= 1 && v <= 8 {
 					in.Orientation = v
@@ -185,6 +200,7 @@ func readEXIF(t []byte, in *Info) {
 		}
 	}
 	walk(int64(bo.Uint32(t[4:])), 0)
+	in.Camera = Camera(maker, model)
 	if original == "" {
 		original = modified
 	}
@@ -192,6 +208,48 @@ func readEXIF(t []byte, in *Info) {
 	if d, err := time.Parse("2006:01:02 15:04:05", original); err == nil && d.Year() > 1970 {
 		in.Taken = d
 	}
+}
+
+// Camera puts a maker and a model together the way people say it.
+func Camera(maker, model string) string {
+	clean := func(s string) string {
+		s, _, _ = strings.Cut(s, "\x00")
+		return strings.Join(strings.Fields(strings.ToValidUTF8(s, "")), " ")
+	}
+	maker, model = clean(maker), clean(model)
+	first, _, _ := strings.Cut(maker, " ")
+	if model == "" || maker == "Apple" || strings.HasPrefix(strings.ToLower(model), strings.ToLower(first)) {
+		return model
+	}
+	return maker + " " + model
+}
+
+// Shot returns the camera and the time on its clock, as far as a photo says.
+func Shot(r io.ReadSeeker, size int64, name string) (camera string, taken time.Time) {
+	var in Info
+	if strings.EqualFold(filepath.Ext(name), ".webp") {
+		var h [8]byte
+		for pos := int64(12); pos+8 <= size; {
+			if _, err := r.Seek(pos, io.SeekStart); err != nil {
+				break
+			}
+			if _, err := io.ReadFull(r, h[:]); err != nil {
+				break
+			}
+			l := int64(binary.LittleEndian.Uint32(h[4:]))
+			if string(h[:4]) == "EXIF" && l < 1<<20 {
+				b := make([]byte, l)
+				if _, err := io.ReadFull(r, b); err == nil {
+					readEXIF(bytes.TrimPrefix(b, []byte("Exif\x00\x00")), &in)
+				}
+				break
+			}
+			pos += 8 + l + l&1
+		}
+	} else {
+		in, _ = Read(r, size, name)
+	}
+	return in.Camera, in.Taken
 }
 
 // readMP4 finds the moov box by seeking, so a 10 GB file costs a few small reads.

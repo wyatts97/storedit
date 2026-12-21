@@ -1,8 +1,8 @@
 import { Collapsible } from "@ark-ui/react/collapsible";
 import { Editable } from "@ark-ui/react/editable";
 import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, CaretDownIcon, ClipboardTextIcon, CopyIcon, LinkIcon, PaintBrushIcon, PaletteIcon, PencilSimpleIcon, PlusIcon, SlidersHorizontalIcon, XIcon } from "./icons.tsx";
-import { useEffect, useState } from "react";
-import { api, bytes, clock, dayName, dayShort, type Group, type Item, type Kind, type Library } from "./api.ts";
+import { About, useAbout } from "./About.tsx";
+import { api, bytes, dayShort, type Group, type Item, type Kind, type Library } from "./api.ts";
 import { lookOf, type Recipe } from "./edit/recipe.ts";
 import { Button, fail } from "./ui.tsx";
 
@@ -53,14 +53,8 @@ function Name({ item, onName }: { item: Item; onName: (name: string) => void }) 
 
 /** A file's name, details, albums and tags. */
 export function Details({ lib, i, studio, changes, trashed, copied, ...on }: PanelProps) {
-  const id = lib.id[i], v = lib.v[i];
-  const [item, setItem] = useState<Item | null>(null);
-  useEffect(() => {
-    const c = new AbortController();
-    api.item(id, c.signal).then(setItem, () => {});
-    return () => c.abort();
-  }, [id, changes, v]);
-  const now = item?.id === id ? item : null; // never show the last file's details
+  const id = lib.id[i];
+  const { item: now, setItem, facts } = useAbout(lib, i, true, changes);
   const groups = (kind: Kind, name: string) => (
     <section className="chips">
       <h3>{name}</h3>
@@ -78,12 +72,7 @@ export function Details({ lib, i, studio, changes, trashed, copied, ...on }: Pan
   return (
     <>
       {now && !trashed ? <Name item={now} onName={(name) => setItem((i) => (i?.id === id ? { ...i, name } : i))} /> : <h1>{now?.name ?? "\u00a0"}</h1>}
-      <dl>
-        <dt>Taken</dt><dd>{dayName(lib.t[i])}</dd>
-        <dt>Folder</dt><dd>{lib.dirs[lib.f[i]] || "Top folder"}</dd>
-        <dt>Size</dt><dd>{now ? `${now.w && now.h ? `${now.w} by ${now.h}` : ""}${now.edit ? "" : `${now.w ? ", " : ""}${bytes(now.size)}`}` : " "}</dd>
-        {lib.k[i] === 2 && <><dt>Length</dt><dd>{clock(lib.d[i] / 10)}</dd></>}
-      </dl>
+      <About lib={lib} i={i} item={now} facts={facts} />
       {!trashed && <>{groups("albums", "Albums")}{groups("tags", "Tags")}</>}
       {now && (now.source || now.copies.length > 0) && (
         <section className="chips">

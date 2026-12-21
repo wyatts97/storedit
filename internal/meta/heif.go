@@ -13,6 +13,7 @@ type HEIF struct {
 	Mirror        int    // 0 none, 1 left to right, 2 top to bottom
 	Grid          int    // when the picture is made of tiles, as phones store it: 1 + its place among ffmpeg's tile grids; otherwise 0
 	Exif          []byte
+	Profile       []byte // ICC, of its colours
 }
 
 // Shown gives the size and the EXIF orientation (1 to 8) that the turn and mirror add up to.
@@ -196,6 +197,10 @@ func parseHEIF(r io.ReadSeeker, size int64, meta []byte) (HEIF, error) {
 		case "ispe":
 			if len(b) >= 12 {
 				out.Width, out.Height = int(binary.BigEndian.Uint32(b[4:])), int(binary.BigEndian.Uint32(b[8:]))
+			}
+		case "colr":
+			if len(b) > 4 && (string(b[:4]) == "prof" || string(b[:4]) == "rICC") {
+				out.Profile = b[4:]
 			}
 		case "irot":
 			if len(b) >= 1 {

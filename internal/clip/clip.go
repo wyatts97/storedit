@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"storedit/internal/edit"
+	"storedit/internal/meta"
 )
 
 type Tool struct {
@@ -50,12 +51,15 @@ type Clip struct {
 	Bits          int      // a second, of the picture alone; 0 when the file does not say
 	Frames        int      // 0 when the file does not say
 	Sounds        []string // the kind of every sound track
-	Texts         int      // subtitle tracks
+	Texts         []string // the kind of every subtitle track
+	rates         []int    // bits a second of every sound track, 0 when the file does not say
 	square        bool     // its pixels are, as nearly all are
 	video         int      // stream number
 	Audio         bool
-	colours       string // how they are stored, such as bt709; often empty
-	same          string // files with the same text here can be joined without encoding
+	Camera        string
+	Taken         time.Time // on the clock where it was made, held as UTC; zero when the file does not say
+	colours       string    // how they are stored, such as bt709; often empty
+	same          string    // files with the same text here can be joined without encoding
 }
 
 func (t Tool) Probe(ctx context.Context, path string) (c Clip, err error) {
@@ -66,7 +70,10 @@ func (t Tool) Probe(ctx context.Context, path string) (c Clip, err error) {
 		return c, err
 	}
 	var in struct {
-		Format  struct{ Duration, Start_time, Size string }
+		Format struct {
+			Duration, Start_time, Size string
+			Tags                       map[string]string
+		}
 		Streams []struct {
 			Index                                                                                   int
 			Codec_type, Codec_name, Pix_fmt, Color_transfer, Color_space, Avg_frame_rate, Time_base string
@@ -83,12 +90,30 @@ func (t Tool) Probe(ctx context.Context, path string) (c Clip, err error) {
 	c.Length, _ = strconv.ParseFloat(in.Format.Duration, 64)
 	c.Start, _ = strconv.ParseFloat(in.Format.Start_time, 64)
 	c.Size, _ = strconv.ParseInt(in.Format.Size, 10, 64)
+	tag := func(names ...string) string {
+		for _, n := range names {
+			for k, v := range in.Format.Tags {
+				if strings.EqualFold(k, n) {
+					return v
+				}
+			}
+		}
+		return ""
+	}
+	c.Camera = meta.Camera(tag("com.apple.quicktime.make", "com.android.manufacturer", "make"), tag("com.apple.quicktime.model", "com.android.model", "model"))
+	for _, f := range []string{"2006-01-02T15:04:05-0700", time.RFC3339} { // the usual creation_time is UTC, which is not what a clock there showed
+		if d, err := time.Parse(f, tag("com.apple.quicktime.creationdate")); err == nil {
+			c.Taken = time.Date(d.Year(), d.Month(), d.Day(), d.Hour(), d.Minute(), d.Second(), 0, time.UTC)
+			break
+		}
+	}
 	for _, s := range in.Streams {
 		switch s.Codec_type {
 		case "audio":
-			c.Sounds = append(c.Sounds, s.Codec_name)
+			n, _ := strconv.Atoi(s.Bit_rate)
+			c.Sounds, c.rates = append(c.Sounds, s.Codec_name), append(c.rates, n)
 		case "subtitle":
-			c.Texts++
+			c.Texts = append(c.Texts, s.Codec_name)
 		}
 		switch {
 		case s.Codec_type == "video" && c.video < 0 && s.Disposition.Attached_pic == 0:
@@ -258,7 +283,7 @@ func half(deg int) int {
 }
 
 func finish(out string) []string {
-	if e := filepath.Ext(out); e == ".mp4" || e == ".mov" { // the index first, so playing starts at once
+	if e := strings.ToLower(filepath.Ext(out)); e == ".mp4" || e == ".mov" { // the index first, so playing starts at once
 		return []string{"-movflags", "+faststart", "-y", "file:" + out}
 	}
 	return []string{"-y", "file:" + out}
