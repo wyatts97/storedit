@@ -17,6 +17,22 @@
 - **Double-click a name** in the details to change it, or press `F2`. Files in your media folder keep their name on disk: the
   new name is kept in Storedit, and downloads use it.
 
+### Duplicates
+
+Storedit looks for files you have more than once after every look for new files, and shortly after uploads. A file that
+may be a duplicate has a badge in its top right corner. Press it to see the files side by side.
+
+- **Keep this** moves the others to the trash. The one you keep takes over their albums, tags, favourites and places in
+  share links.
+- **Keep both** leaves them, and they are not shown as duplicates again.
+- **Settings > Duplicates** goes through all of them one after another. "Trash identical copies" does only those that are
+  the same to the last byte, which is checked again first, and skips edited ones.
+
+It finds identical files, and photos and videos that look the same, such as a smaller copy sent back in a chat. It does not
+find cropped, turned or mirrored copies, or photos with hardly anything in them, and it leaves out photos taken within the
+same hour at the same size, and copies you made with Convert. "Keep best" is the one that was edited or has the most detail.
+Look before you press it: two very similar photos can look the same to Storedit.
+
 ## Edit
 
 Open a photo or video and press **Edit** (or `e`). Saving never changes the file: Storedit keeps a list of what you did,

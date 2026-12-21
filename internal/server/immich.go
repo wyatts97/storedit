@@ -689,6 +689,7 @@ func (s *Server) runImport(ctx context.Context, im *immich, user int64) (*import
 	}
 	s.stale.Store(true)
 	s.ring() // a rule may be about the new files
+	s.soon()
 	return res, s.Reload(ctx)
 }
 

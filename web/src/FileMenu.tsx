@@ -1,10 +1,10 @@
 import { Menu } from "@ark-ui/react/menu";
 import { Portal } from "@ark-ui/react/portal";
-import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, ArrowsMergeIcon, ClipboardTextIcon, DownloadSimpleIcon, EyeIcon, FolderMinusIcon, FolderStarIcon, HeartStraightIcon, LinkIcon, ListChecksIcon, PaintBrushIcon, PaletteIcon, PencilSimpleIcon, SlidersHorizontalIcon, TagIcon, TrashIcon } from "./icons.tsx";
+import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, ArrowsMergeIcon, ClipboardTextIcon, CopySimpleIcon, DownloadSimpleIcon, EyeIcon, FolderMinusIcon, FolderStarIcon, HeartStraightIcon, LinkIcon, ListChecksIcon, PaintBrushIcon, PaletteIcon, PencilSimpleIcon, SlidersHorizontalIcon, TagIcon, TrashIcon } from "./icons.tsx";
 import { useEffect, useState, type ReactNode } from "react";
 import { files } from "./api.ts";
 
-export type Act = "open" | "edit" | "share" | "convert" | "name" | "favourite" | "album" | "tag" | "select" | "join" | "paste" | "take" | "trash" | "restore" | "erase";
+export type Act = "open" | "edit" | "share" | "convert" | "name" | "favourite" | "album" | "tag" | "select" | "join" | "paste" | "take" | "trash" | "restore" | "erase" | "twins";
 
 export interface MenuFor {
   /** Goes up with every menu, so a new one never takes over the place of the last. */
@@ -24,6 +24,8 @@ interface Props extends MenuFor {
   /** Whether light and colour were copied, to paste on these. */
   pastes: boolean;
   joins: boolean;
+  /** Whether it may be a duplicate. */
+  twin: boolean;
   /** The album or tag that is open. */
   group: string;
   studio: boolean;
@@ -33,7 +35,7 @@ interface Props extends MenuFor {
 }
 
 /** What can be done with some files. Opens with a right click on a picture, or from the bar under a selection. */
-export default function FileMenu({ n, ids, at, from, kinds, liked, trashed, pastes, joins, group, studio, admin, onAct, onClose }: Props) {
+export default function FileMenu({ n, ids, at, from, kinds, liked, trashed, pastes, joins, twin, group, studio, admin, onAct, onClose }: Props) {
   const [open, setOpen] = useState(true);
   const one = ids.length === 1;
   useEffect(() => {
@@ -55,7 +57,7 @@ export default function FileMenu({ n, ids, at, from, kinds, liked, trashed, past
       studio && kinds.some((k) => k === 1) && link("design", <PaintBrushIcon />, "Use in a design", `#/design/new?media=${ids.filter((_, k) => kinds[k] === 1).join()}`, {}),
       pastes && item("paste", <ClipboardTextIcon />, "Paste edits")],
     [item("favourite", <HeartStraightIcon />, liked ? "Unfavourite" : "Favourite", "F"), item("album", <FolderStarIcon />, "Add to album"), item("tag", <TagIcon />, "Add tag"),
-      one && from.matches(".tile") && item("select", <ListChecksIcon />, "Select"), group && item("take", <FolderMinusIcon />, `Take out of ${group}`)],
+      one && from.matches(".tile") && item("select", <ListChecksIcon />, "Select"), one && twin && item("twins", <CopySimpleIcon />, "Compare duplicates"), group && item("take", <FolderMinusIcon />, `Take out of ${group}`)],
     [item("trash", <TrashIcon />, "Move to trash", "Del")],
   ];
   return (

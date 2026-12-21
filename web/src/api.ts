@@ -45,6 +45,8 @@ export interface Item {
   /** What this was made from, and what was made from this. */
   source: Related | null; copies: Related[];
 }
+/** Files that are the same, or look it. In each group the one most worth keeping comes first, and files with the same number in sets are the same file. */
+export interface Twins { checking: boolean; groups: { files: number[]; sets: number[]; sizes: number[] }[] }
 export interface Project { id: string; name: string; updated: number; kind: "video" | "design" }
 export interface Status { layout: Layout; files: number; added: number; removed: number; unreadable: number; ms: number; convert: boolean; encoder: string; scanning: boolean; found: number; mode: "sandboxed" | "live"; readOnly: boolean; saveTo: SaveTo }
 export type SaveTo = "data" | "media";
@@ -150,6 +152,11 @@ export const api = {
   favourite: (ids: number[], on: boolean) => run("POST", `/api/favourites/${on ? "add" : "remove"}`, { ids }),
   trash: (ids: number[]) => run("POST", "/api/trash", { ids }),
   restore: (ids: number[]) => run("POST", "/api/trash/restore", { ids }),
+  duplicates: () => get<Twins>("/api/duplicates"),
+  /** Moves the others to the trash. With identical, only those that are the same to the last byte. */
+  keepOne: (keep: number, drop: number[], identical = false) => post<{ trashed: number[] }>("/api/duplicates/keep", { keep, drop, identical }),
+  apart: (ids: number[]) => run("POST", "/api/duplicates/apart", { ids }),
+  together: (ids: number[]) => run("POST", "/api/duplicates/together", { ids }),
   erase: (ids: number[]) => post<{ deleted: number[]; removed: number[] }>("/api/trash/delete", { ids }),
 };
 

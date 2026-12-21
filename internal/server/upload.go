@@ -225,6 +225,7 @@ func (s *Server) finish(ctx context.Context, u upload) (id int64, duplicate bool
 	}
 	_, err = s.Store.W.ExecContext(ctx, `DELETE FROM uploads WHERE id = ?`, u.ID)
 	s.ring() // a rule may be about it
+	s.soon()
 	return id, duplicate, err
 }
 

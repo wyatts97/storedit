@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { clock, dayHead, dayMark, dayName, files, monthName, original, thumb, year, type Library } from "./api.ts";
-import { FileIcon, FolderIcon } from "./icons.tsx";
+import { CopySimpleIcon, FileIcon, FolderIcon } from "./icons.tsx";
 import { GAP, HEADING, layout, rowAt, rowOf, type Layout } from "./layout.ts";
 
 const AHEAD = 700; // pixels drawn above and below the window
@@ -18,11 +18,15 @@ interface Props {
   /** File ids. */
   picked: ReadonlySet<number>;
   favourites: ReadonlySet<number>;
+  /** File ids that may be duplicates. */
+  twins: ReadonlySet<number>;
   /** The list goes back to the top when this changes. */
   place: string;
   /** A plain click on a picture. */
   onPress: (i: number) => void;
   onPick: (i: number, how: How) => void;
+  /** A click on the badge of a duplicate. */
+  onTwin: (i: number) => void;
   onOpen: (i: number) => void;
   onMove: (i: number) => void;
   /** A right click, or the menu key, on a picture. */
@@ -32,7 +36,7 @@ interface Props {
   title: ReactNode;
 }
 
-export function Grid({ lib, order, current, picked, favourites, place, onPress, onPick, onOpen, onMove, onMenu, empty, title }: Props) {
+export function Grid({ lib, order, current, picked, favourites, twins, place, onPress, onPick, onTwin, onOpen, onMove, onMenu, empty, title }: Props) {
   const box = useRef<HTMLDivElement>(null), body = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const target = width < 600 ? 170 : 250;
@@ -111,6 +115,7 @@ export function Grid({ lib, order, current, picked, favourites, place, onPress, 
     const corner = e.detail > 0 && e.clientX - r.left < CORNER && e.clientY - r.top < CORNER && matchMedia("(hover: hover)").matches;
     if (e.shiftKey && !s) onPick(x.i, "range");
     else if (s || e.ctrlKey || e.metaKey || corner) onPick(x.i, "toggle");
+    else if ((e.target as Element).closest(".dupe")) onTwin(x.i);
     else onPress(x.i);
   };
   const onKey = (e: React.KeyboardEvent) => {
@@ -149,7 +154,7 @@ export function Grid({ lib, order, current, picked, favourites, place, onPress, 
     let mark = "", here = -1;
     for (let k = l.start[r]; k < l.end[r]; k++) {
       const id = lib.id[l.order[k]];
-      mark += (picked.has(id) ? 1 : 0) + (favourites.has(id) ? 2 : 0);
+      mark += (picked.has(id) ? 1 : 0) + (favourites.has(id) ? 2 : 0) + (twins.has(id) ? 4 : 0);
       if (l.order[k] === playing) here = playing;
     }
     rows.push(<Row key={r} lib={lib} l={l} r={r} fast={fast} mark={mark} playing={here} />);
@@ -167,7 +172,7 @@ export function Grid({ lib, order, current, picked, favourites, place, onPress, 
   );
 }
 
-/** mark has one digit per picture: 1 when picked, plus 2 for a favourite. */
+/** mark has one digit per picture: 1 when picked, plus 2 for a favourite and 4 for a duplicate. */
 const Row = memo(function Row({ lib, l, r, fast, mark, playing }: { lib: Library; l: Layout; r: number; fast: boolean; mark: string; playing: number }) {
   const [show, setShow] = useState(!fast);
   if (!fast && !show) setShow(true); // once shown, stays shown
@@ -177,12 +182,13 @@ const Row = memo(function Row({ lib, l, r, fast, mark, playing }: { lib: Library
   for (let k = a, x = 0; k < b; k++) {
     const i = l.order[k], w = (lib.r[i] / 1000) * h, video = lib.k[i] === 2, m = Number(mark[k - a]);
     tiles.push(
-      <button key={lib.id[i]} data-i={i} data-video={video || undefined} className="tile" data-on={m % 2 === 1 || undefined}
-        aria-label={`${video ? "Video" : "Photo"}, ${dayName(lib.t[i])}${m > 1 ? ", favourite" : ""}${m % 2 ? ", selected" : ""}`} style={{ left: x, width: w }}>
+      <button key={lib.id[i]} data-i={i} data-video={video || undefined} className="tile" data-on={(m & 1) > 0 || undefined}
+        aria-label={`${video ? "Video" : "Photo"}, ${dayName(lib.t[i])}${m & 2 ? ", favourite" : ""}${m & 4 ? ", may be a duplicate" : ""}${m & 1 ? ", selected" : ""}`} style={{ left: x, width: w }}>
         {show && <img src={thumb(lib, i)} alt="" decoding="async" draggable={false} onError={(e) => { e.currentTarget.hidden = true; }} />}
         {i === playing && <video src={original(lib, i)} autoPlay muted loop playsInline disablePictureInPicture onPlaying={(e) => { e.currentTarget.style.opacity = "1"; }} />}
         {video && <span className="time">{clock(lib.d[i] / 10)}</span>}
-        {m > 1 && <svg className="heart" viewBox="0 0 256 256" aria-hidden><path d="M240,98a57.63,57.63,0,0,1-17,41L133.7,229.62a8,8,0,0,1-11.4,0L33,139a58,58,0,0,1,82-82.1L128,69.05l13.09-12.19A58,58,0,0,1,240,98Z" /></svg>}
+        {(m & 4) > 0 && <span className="dupe" title="May be a duplicate. Click to compare."><CopySimpleIcon /></span>}
+        {(m & 2) > 0 && <svg className="heart" viewBox="0 0 256 256" aria-hidden><path d="M240,98a57.63,57.63,0,0,1-17,41L133.7,229.62a8,8,0,0,1-11.4,0L33,139a58,58,0,0,1,82-82.1L128,69.05l13.09-12.19A58,58,0,0,1,240,98Z" /></svg>}
       </button>,
     );
     x += w + GAP;

@@ -1,6 +1,6 @@
 import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, DotsThreeIcon, FolderIcon, FolderStarIcon, HeartStraightIcon, ImagesIcon, LinkIcon, ListIcon, MagnifyingGlassIcon, PaletteIcon, PlusIcon, SlidersHorizontalIcon, TagIcon, TrashIcon, UploadSimpleIcon, XIcon } from "./icons.tsx";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { api, files, thumb, type Choice, type Group, type Kind, type Library, type Project, type Share, type Status, type User } from "./api.ts";
+import { api, files, thumb, type Choice, type Group, type Kind, type Library, type Project, type Share, type Status, type Twins, type User } from "./api.ts";
 import type { Act, MenuFor } from "./FileMenu.tsx";
 import { Grid, type How } from "./Grid.tsx";
 import type { Section } from "./Lists.tsx";
@@ -36,7 +36,8 @@ export type Ask =
   | { do: "name"; id: number; name: string }
   | { do: "share"; ids?: number[]; album?: number; name?: string; link?: Share }
   | { do: "settings" }
-  | { do: "backup" };
+  | { do: "backup" }
+  | { do: "twins"; id?: number };
 
 const none: ReadonlySet<number> = new Set();
 const kinds: [string, string][] = [["0", "All"], ["1", "Photos"], ["2", "Videos"]];
@@ -51,6 +52,7 @@ export function App({ user }: { user: User }) {
   const [favourites, setFavourites] = useState<ReadonlySet<number>>(none);
   const [members, setMembers] = useState<{ of: string; ids: Set<number> } | null>(null);
   const [gone, setGone] = useState<ReadonlySet<number>>(none); // hidden at once, before the server has answered
+  const [twins, setTwins] = useState<Twins>({ checking: true, groups: [] });
   const [changes, setChanges] = useState(0); // counts edits to albums and tags
   const [error, setError] = useState("");
   const [view, setView] = useState<View>({ at: "all" });
@@ -84,7 +86,15 @@ export function App({ user }: { user: User }) {
     setChanges((n) => n + 1);
     void Promise.all([api.groups("albums"), api.groups("tags")]).then(([albums, tags]) => setGroups({ albums, tags }), () => {});
   }, []);
-  const refresh = useCallback(() => { void loadLibrary(); loadGroups(); }, [loadLibrary, loadGroups]);
+  const later = useRef(0);
+  const loadTwins = useCallback(() => {
+    clearTimeout(later.current);
+    void api.duplicates().then((d) => {
+      setTwins(d);
+      if (d.checking) later.current = window.setTimeout(loadTwins, 10_000); // it goes on in the server
+    }, () => {});
+  }, []);
+  const refresh = useCallback(() => { void loadLibrary(); loadGroups(); loadTwins(); }, [loadLibrary, loadGroups, loadTwins]);
 
   useEffect(() => {
     refresh();
@@ -109,7 +119,7 @@ export function App({ user }: { user: User }) {
     let last = 0;
     onReady(() => { if (Date.now() - last > 2000) { last = Date.now(); refresh(); } else soon(); });
     onArrival(() => { soon(); makes(); });
-    return () => { clearTimeout(timer); clearTimeout(due); removeEventListener("focus", back); };
+    return () => { clearTimeout(timer); clearTimeout(due); clearTimeout(later.current); removeEventListener("focus", back); };
   }, [refresh]);
 
   // Photos shared from a phone's gallery wait in the browser for the app. See sw.js.
@@ -166,6 +176,7 @@ export function App({ user }: { user: User }) {
     return out.slice(0, n);
   }, [shown, view, kind, within, hits, gone]);
 
+  const doubled = useMemo(() => (view.at === "trash" ? none : new Set(twins.groups.flatMap((g) => g.files))), [twins, view.at]);
   const at = useMemo(() => (shown && current ? shown.id.indexOf(current) : -1), [shown, current]);
 
   const go = useCallback((v: View) => { setView(v); setPicked(none); setCurrent(0); setSelecting(false); }, []);
@@ -203,6 +214,7 @@ export function App({ user }: { user: User }) {
     setPicked((p) => { const n = new Set(p); if (!n.delete(id)) n.add(id); return n; });
   }, [shown, order]);
   const press = useCallback((i: number) => { if (picking) pick(i, "toggle"); else open(i); }, [picking, pick, open]);
+  const compare = useCallback((i: number) => { if (picking) pick(i, "toggle"); else if (shown) setAsk({ do: "twins", id: shown.id[i] }); }, [picking, pick, shown]);
   const move = useCallback((i: number) => { if (shown) setCurrent(shown.id[i]); }, [shown]);
 
   const clear = useCallback(() => { setPicked(none); setCurrent(0); setSelecting(false); }, []);
@@ -231,6 +243,16 @@ export function App({ user }: { user: User }) {
     } catch (e) { fail(e); }
     refresh();
   }, [refresh, restore]);
+
+  // Moved to the trash because another copy stays.
+  const doubles = (ids: number[], left = 0) => {
+    const kept = left ? `${files(left)} stayed: edited, or not quite the same` : undefined;
+    if (!ids.length) { if (kept) say({ title: "Nothing was moved to the trash", description: kept }); return; }
+    hide(ids);
+    setPicked((p) => new Set([...p].filter((id) => !ids.includes(id))));
+    say({ title: `Moved ${files(ids.length)} to the trash`, description: kept, duration: 10_000, action: { label: "Undo", onClick: () => void restore(ids) } });
+    refresh();
+  };
 
   const choose = async (set: Choice[]) => {
     try { await api.choose(set); } catch (e) { fail(e); }
@@ -329,6 +351,7 @@ export function App({ user }: { user: User }) {
     else if (what === "select") { anchor.current = ids[0]; setPicked(new Set(ids)); }
     else if (what === "join" || what === "erase") setAsk({ do: what, ids });
     else if (what === "paste") void paste(ids);
+    else if (what === "twins") setAsk({ do: "twins", id: ids[0] });
     else if (what === "take" && "id" in view) { setPicked(none); void take(view.at, view.id, ids); }
     else if (what === "trash") void discard(ids);
     else if (what === "restore") { hide(ids); setPicked(none); void restore(ids); }
@@ -340,7 +363,7 @@ export function App({ user }: { user: User }) {
     return (
       <Suspense>
         <FileMenu key={menuFor!.n} {...menuFor!} kinds={kinds} liked={ids.every((id) => favourites.has(id))} trashed={view.at === "trash"} admin={user.admin}
-          pastes={!!copied && kinds.includes(1)} joins={ids.length > 1 && ids.length <= AT_ONCE && kinds.every((k) => k === 2)} group={"id" in view ? view.name : ""}
+          pastes={!!copied && kinds.includes(1)} joins={ids.length > 1 && ids.length <= AT_ONCE && kinds.every((k) => k === 2)} twin={ids.length === 1 && doubled.has(ids[0])} group={"id" in view ? view.name : ""}
           studio={studio && ids.length <= AT_ONCE} onAct={act} onClose={(n) => setMenuFor((m) => (m?.n === n ? null : m))} />
       </Suspense>
     );
@@ -384,6 +407,7 @@ export function App({ user }: { user: User }) {
   const dialogs = ask && (
     <Suspense>
       <Dialogs ask={ask} user={user} lib={shown!} groups={groups} status={status} onClose={() => setAsk(null)} onBackup={() => setAsk({ do: "backup" })}
+        all={lib ?? shown!} twins={twins} onReview={() => setAsk({ do: "twins" })} onLook={loadTwins} onTrashed={doubles}
         onChanged={loadGroups} onScanned={(s) => { setStatus(s); refresh(); }}
         onRenamed={(name) => { setView((v) => ("id" in v ? { ...v, name } : v)); loadGroups(); }}
         onRemoved={() => { go({ at: "all" }); loadGroups(); }}
@@ -396,8 +420,8 @@ export function App({ user }: { user: User }) {
       <div className={picking ? "app selecting" : "app"} {...drag}>
         <main>
           {error && !lib ? <Note title="The library did not load">{error}</Note>
-            : shown && <Grid lib={shown} order={order} current={at} picked={picked} favourites={favourites} place={JSON.stringify(view) + query + kind}
-                onPress={press} onPick={pick} onOpen={open} onMove={move}
+            : shown && <Grid lib={shown} order={order} current={at} picked={picked} favourites={favourites} twins={doubled} place={JSON.stringify(view) + query + kind}
+                onPress={press} onPick={pick} onTwin={compare} onOpen={open} onMove={move}
                 onMenu={(i, at, from) => { const id = shown.id[i]; showMenu(picked.has(id) ? chosen : [id], at, from); }} empty={empty} title={title} />}
         </main>
         <header className="head">
@@ -428,7 +452,7 @@ export function App({ user }: { user: User }) {
           </nav>
         )}
         {phone && !picking && (
-          <div className="dock">
+          <Dock>
             <nav className="float" aria-label="Library">
               {tab("All files", <ImagesIcon />, "all")}
               {tab("Favourites", <HeartStraightIcon />, "favourites")}
@@ -436,7 +460,7 @@ export function App({ user }: { user: User }) {
               {menu("More", <ListIcon />, "more", view.at === "trash")}
             </nav>
             <Button look="solid" aria-label="Upload" onClick={() => chooser.current?.click()}><PlusIcon /></Button>
-          </div>
+          </Dock>
         )}
         {picking && (
           <div className="actions float" role="toolbar" aria-label="Selected files">
@@ -481,6 +505,40 @@ export function App({ user }: { user: User }) {
       {menuFor && shown && fileMenu()}
     </>
   );
+}
+
+const TURN = 12; // pixels scrolled one way before the phone's bar moves
+
+/** The bar at the bottom of a phone. Scrolling down slides it out of view, scrolling up brings it back, without drawing anything again. */
+function Dock({ children }: { children: ReactNode }) {
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = bar.current!, app = el.parentElement!;
+    // Bouncing past either end is not scrolling.
+    const where = (b: Element) => Math.max(0, Math.min(b.scrollTop, b.scrollHeight - b.clientHeight));
+    const box = app.querySelector(".scroller");
+    let turn = box ? where(box) : 0; // where the scrolling last changed direction
+    const show = () => { delete el.dataset.away; };
+    const scrolled = (e: Event) => {
+      const b = e.target as Element;
+      if (!b.classList.contains("scroller")) return;
+      const y = where(b), away = "away" in el.dataset;
+      turn = away ? Math.max(turn, y) : Math.min(turn, y);
+      if (y <= TURN) { show(); turn = y; }
+      else if (!away && y - turn > TURN) { el.dataset.away = ""; turn = y; }
+      else if (away && turn - y > TURN) { show(); turn = y; }
+    };
+    const focused = () => { // the keyboard can reach it while it is out of view
+      if (!("away" in el.dataset)) return;
+      const b = app.querySelector(".scroller");
+      if (b) turn = where(b);
+      show();
+    };
+    app.addEventListener("scroll", scrolled, { capture: true, passive: true }); // the list may come later, and its scrolling does not bubble
+    el.addEventListener("focusin", focused);
+    return () => { app.removeEventListener("scroll", scrolled, { capture: true }); el.removeEventListener("focusin", focused); };
+  }, []);
+  return <div className="dock" ref={bar}>{children}</div>;
 }
 
 /** Follows the uploads by itself, so their progress never draws the whole page again. */

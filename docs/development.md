@@ -12,6 +12,7 @@ port 8420.
 | `internal/meta` | Reads size, date and length from file headers |
 | `internal/scan` | Keeps the index in line with the media folder |
 | `internal/thumb` | Makes and caches thumbnails |
+| `internal/alike` | Tells whether two pictures look the same, for finding duplicates |
 | `internal/edit` | Draws edited photos. The browser does the same sums in `web/src/edit/recipe.ts` |
 | `internal/clip` | Cuts, converts and joins videos with ffmpeg, makes studio exports in `timeline.go`, and finds the graphics card |
 | `internal/jpegscale` | Reads photos at a fraction of their size, adapted from Go's own decoder (BSD) |

@@ -59,6 +59,7 @@ type Server struct {
 	waves     sync.Mutex
 	receiving sync.Map // uploads with a piece on its way
 	immich    importing
+	twins     duplicates
 }
 
 // Library is column-shaped: one array per field. For 50,000 files that is
@@ -107,7 +108,7 @@ func (s *Server) Rescan(ctx context.Context) error {
 	return s.Reload(ctx)
 }
 
-// Prepare makes missing thumbnails in the background.
+// Prepare makes missing thumbnails and looks for duplicates in the background.
 func (s *Server) Prepare(ctx context.Context) {
 	if !s.filling.CompareAndSwap(false, true) {
 		return
@@ -122,10 +123,12 @@ func (s *Server) Prepare(ctx context.Context) {
 	for n, i := range all {
 		l[n] = s.source(i)
 	}
+	s.seek(ctx, false) // the same files need no thumbnails, so they show at once
 	start := time.Now()
 	if n := s.Thumbs.Fill(ctx, l); n > 0 {
 		log.Printf("made %d thumbnails in %v", n, time.Since(start).Round(time.Second))
 	}
+	s.seek(ctx, true) // from the thumbnails
 }
 
 // Reload puts the library together again for the next visitor.
@@ -289,6 +292,11 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"POST /api/trash":              m(s.trash(true)),
 		"POST /api/trash/restore":      m(s.trash(false)),
 		"POST /api/trash/delete":       a(s.erase),
+
+		"GET /api/duplicates":           m(s.listDuplicates),
+		"POST /api/duplicates/keep":     m(s.keepOne),
+		"POST /api/duplicates/apart":    m(s.apart(true)),
+		"POST /api/duplicates/together": m(s.apart(false)),
 
 		"GET /api/projects":         m(s.projects),
 		"GET /api/projects/{id}":    m(s.project),

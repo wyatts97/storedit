@@ -150,7 +150,19 @@ ALTER TABLE files ADD COLUMN sample TEXT NOT NULL DEFAULT '';
 ALTER TABLE files ADD COLUMN sampled INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX files_size ON files (size);`
 
-const version = 6
+// Version 7: finding duplicates. A file keeps what its picture looks like (see package
+// alike), with the version of the file and edit it was taken from. apart holds pairs that
+// someone said are not duplicates, with the lower id first.
+const alike = `
+ALTER TABLE files ADD COLUMN look BLOB;
+ALTER TABLE files ADD COLUMN looked INTEGER NOT NULL DEFAULT -1;
+CREATE TABLE apart (
+  a INTEGER NOT NULL REFERENCES files ON DELETE CASCADE,
+  b INTEGER NOT NULL REFERENCES files ON DELETE CASCADE, PRIMARY KEY (a, b)
+) WITHOUT ROWID;
+CREATE INDEX apart_b ON apart (b);`
+
+const version = 7
 
 // migrate brings an older database up to date, or fills a new one.
 func migrate(ctx context.Context, db *sql.DB) error {
@@ -172,7 +184,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'files'`).Scan(&old); err != nil {
 		return err
 	}
-	later := []string{editing, sharing, studio, hiding, backup} // versions 2 to 6
+	later := []string{editing, sharing, studio, hiding, backup, alike} // versions 2 to 7
 	steps := append([]string{files, projects, rest}, later...)
 	if have > 0 {
 		steps = later[have-1:]

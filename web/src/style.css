@@ -110,6 +110,9 @@ svg .on, [data-liked] svg .off { display: none; }
 .tile[data-menu] { box-shadow: 0 0 0 3px var(--text); z-index: 1; }
 .tile:focus-visible { outline: 3px solid var(--text); outline-offset: -3px; }
 .heart { position: absolute; left: 9px; bottom: 9px; width: 17px; fill: #fff; filter: drop-shadow(0 0 2px rgb(0 0 0 / 0.8)); }
+.dupe { position: absolute; z-index: 1; right: 0; top: 0; padding: 8px; }
+.dupe svg { width: 26px; height: 26px; padding: 5px; border-radius: 9px; background: rgb(0 0 0 / 0.66); color: #fff; }
+@media (hover: hover) { .dupe:hover svg { background: var(--accent); color: var(--on-accent); } }
 .time { position: absolute; right: 8px; bottom: 8px; display: flex; align-items: center; gap: 5px; padding: 2px 8px 2px 7px; border-radius: 20px; background: rgb(0 0 0 / 0.66); color: #fff; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .time::before { content: ""; width: 7px; height: 9px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
 .tile::before { content: ""; position: absolute; z-index: 1; left: 10px; top: 10px; width: 24px; height: 24px; border: 2px solid #fff; border-radius: 50%; background: rgb(0 0 0 / 0.25); opacity: 0; }
@@ -220,6 +223,17 @@ svg .on, [data-liked] svg .off { display: none; }
 .shut { position: absolute !important; top: 15px; right: 15px; }
 .foot { display: flex; justify-content: flex-end; gap: 8px; padding: 22px 24px 24px; }
 .pop { position: relative; }
+
+/* Files that may be the same, side by side. */
+.twins { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 45%), 1fr)); gap: 20px 14px; }
+.twins li { display: flex; flex-direction: column; min-width: 0; }
+.twins img, .twins video { width: 100%; max-height: min(46dvh, 460px); border-radius: 12px; background: var(--well); object-fit: contain; }
+.twins strong { margin-top: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.twins small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: 14px; }
+.twins p { margin: 6px 0 12px; color: var(--dim); font-size: 14px; font-variant-numeric: tabular-nums; }
+.twins .btn { margin-top: auto; }
+.twin-foot { align-items: center; padding-top: 0; }
+.pager { display: flex; align-items: center; gap: 4px; margin-right: auto; margin-left: -10px; color: var(--dim); font-variant-numeric: tabular-nums; }
 [data-part="backdrop"][data-state="open"] { animation: fade 0.16s; }
 [data-part="backdrop"][data-state="closed"] { animation: fade 0.12s reverse both; }
 .pop[data-state="open"] { animation: grow 0.16s ease-out; }
@@ -454,7 +468,7 @@ dd { overflow-wrap: anywhere; }
 .settings .rule > div, .settings .rule .stack { width: 100%; }
 .backup p { color: var(--dim); text-wrap: pretty; }
 .backup p strong { color: var(--text); font-weight: 600; }
-.backup .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.backup .buttons, .settings .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .backup .callout { display: grid; gap: 6px; padding: 12px 14px; border-radius: 12px; background: var(--raise); }
 .row2 { display: flex; justify-content: flex-end; gap: 8px; }
 .row2 > :first-child { margin-right: auto; }
@@ -504,6 +518,9 @@ dd { overflow-wrap: anywhere; }
   .actions .btn.solid { width: 44px; margin: 0; padding: 0; font-size: 0; gap: 0; }
   .trays, .trays.up { right: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); }
   .dock { position: absolute; z-index: 4; left: 16px; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom)); display: flex; gap: 10px; }
+  .dock, .trays { transition: translate 0.24s ease-out; }
+  .dock[data-away] { translate: 0 calc(100% + 44px + env(safe-area-inset-bottom)); } /* far enough to take its shadow along */
+  .dock[data-away] ~ .trays { translate: 0 78px; } /* down to where the bar was */
   .dock nav { flex: 1; display: flex; justify-content: space-around; align-items: center; height: 62px; padding: 0 6px; border-radius: 31px; }
   .dock .tab { width: 54px; height: 46px; border-radius: 23px; }
   .dock .tab::after { display: none; }

@@ -5,10 +5,11 @@ import { Portal } from "@ark-ui/react/portal";
 import { Progress } from "@ark-ui/react/progress";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, FolderStarIcon, LockIcon, PencilSimpleIcon, PlusIcon, TagIcon, XIcon } from "./icons.tsx";
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { api, bytes, clock, dayShort, files, thumb, type Group, type Importing, type Kind, type Layout, type Library, type SaveTo, type Status, type User } from "./api.ts";
+import { api, bytes, clock, dayShort, files, thumb, type Group, type Importing, type Kind, type Layout, type Library, type SaveTo, type Status, type Twins, type User } from "./api.ts";
 import type { Ask } from "./App.tsx";
 import { Choice } from "./Choice.tsx";
 import Convert, { Rules } from "./Convert.tsx";
+import Duplicates, { DuplicateSettings } from "./Duplicates.tsx";
 import { PasswordField, TextField } from "./fields.tsx";
 import { Fold, useAction } from "./forms.tsx";
 import { follow } from "./jobs.ts";
@@ -30,6 +31,13 @@ interface Props {
   onRemoved: () => void;
   onErased: (ids: number[]) => void;
   onBackup: () => void;
+  /** The whole library, whatever is shown. */
+  all: Library;
+  twins: Twins;
+  onReview: () => void;
+  onLook: () => void;
+  /** Left is how many turned out not to be the same after all. */
+  onTrashed: (ids: number[], left?: number) => void;
 }
 
 const word = { albums: "album", tags: "tag" };
@@ -44,8 +52,8 @@ export default function Dialogs({ onClose, ...rest }: Props) {
       <Portal>
         <Dialog.Backdrop />
         <Dialog.Positioner>
-          <Dialog.Content className="float pop" style={ask.do === "settings" ? { "--wide": "560px" } as CSSProperties : undefined}>
-            {ask.do === "pick" ? <Pick {...p} ask={ask} /> : ask.do === "settings" ? <Settings {...p} /> : ask.do === "backup" ? <Backup /> : ask.do === "join" ? <Join {...p} ask={ask} />
+          <Dialog.Content className="float pop" style={ask.do === "settings" || ask.do === "twins" ? { "--wide": ask.do === "twins" ? "960px" : "560px" } as CSSProperties : undefined}>
+            {ask.do === "pick" ? <Pick {...p} ask={ask} /> : ask.do === "settings" ? <Settings {...p} /> : ask.do === "backup" ? <Backup /> : ask.do === "twins" ? <Duplicates id={ask.id} lib={p.all} twins={p.twins} onTrashed={p.onTrashed} onChanged={p.onLook} onClose={p.onClose} /> : ask.do === "join" ? <Join {...p} ask={ask} />
               : ask.do === "convert" ? <Convert {...p} ids={ask.ids} /> : ask.do === "share" ? <ShareWindow {...ask} onClose={p.onClose} /> : <Sure {...p} ask={ask} />}
             <Dialog.CloseTrigger className="btn icon shut" aria-label="Close"><XIcon /></Dialog.CloseTrigger>
           </Dialog.Content>
@@ -175,7 +183,7 @@ function Mode({ status }: { status: Status }) {
   );
 }
 
-function Settings({ user, status: was, onScanned, onBackup }: Props) {
+function Settings({ user, status: was, onScanned, onBackup, twins, onReview, onTrashed, onLook }: Props) {
   const [status, setStatus] = useState(was);
   useEffect(() => { void api.status().then(setStatus, () => {}); }, []);
   const scan = useAction();
@@ -195,6 +203,7 @@ function Settings({ user, status: was, onScanned, onBackup }: Props) {
             say(s.added || s.removed ? `${s.added} added, ${s.removed} removed` : "Nothing has changed");
           })}>Look for new files now</Button>
         </section>
+        <DuplicateSettings twins={twins} onReview={onReview} onTrashed={onTrashed} onLook={onLook} />
         {user.admin && status && (
           <section>
             <h2>Folders for new files</h2>

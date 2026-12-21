@@ -41,6 +41,7 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 **Library**
 - Uses your existing folders in place and picks up new files on its own
 - Fast grid, full-screen viewer, albums, tags, favourites, search and trash
+- Finds duplicates by itself, identical or only looking the same, and compares them side by side
 - JPEG, PNG, GIF, WebP and HEIC photos; MP4, MOV, M4V, MKV and WebM videos
 - Resumable uploads, filed by date in plain folders: year and month, year, day, or one folder
 - Back up a phone's camera roll: only what is missing is sent, and an interrupted backup carries on where it stopped
@@ -93,6 +94,17 @@ Pick Storedit for a fast library you also edit, convert and share from.
 | Container | Alpine Linux with ffmpeg and the graphics drivers you pick |
 
 ## Roadmap
+
+**Next**
+
+1. **Sorting and filters:** sort by date, size, type, name or length, in either direction, and filter by the same things
+2. **[Locked folder](docs/phase-7.md):** a folder for each account that opens with a PIN and that no one else can see
+3. **More quick video edits:** light, colour and filters for videos, as photos have, and HDR kept when a video is
+   encoded again
+4. **Simpler backup screen:** fewer words, and a scrolling list of the files being sent, each with a small picture, its
+   name and its own progress. It says to keep the app open, and that an interrupted backup can be carried on
+
+**Later**
 
 - Design templates, brand colours, fonts and logos, and one design resized to many formats
 - Phone app with automatic backup
