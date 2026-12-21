@@ -2,6 +2,7 @@ package clip
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -197,23 +199,28 @@ func TestWrongHeaders(t *testing.T) {
 	copy(b[0][at[0]:], b[1][at[1]:at[1]+n[1]])
 	src := filepath.Join(dir, "driver.mp4")
 	os.WriteFile(src, b[0], 0o600)
-	e := &Engine{Kind: "vaapi"}
-	args := e.wrap("hevc", ".mp4")
-	if len(args) != 4 {
-		t.Fatalf("got %q", args)
-	}
-	bad, good := filepath.Join(dir, "bad.mp4"), filepath.Join(dir, "good.mp4")
 	const raw = "hevc_mp4toannexb" // as encoders write it
-	run("-i", src, "-c", "copy", args[0], args[1], "-bsf:v", raw, bad)
-	run("-i", src, "-c", "copy", args[0], args[1], args[2], raw+","+args[3], "-movflags", "+faststart", good)
+	bad, twice, good := filepath.Join(dir, "bad.mp4"), filepath.Join(dir, "twice.mp4"), filepath.Join(dir, "good.mp4")
+	run("-i", src, "-c", "copy", "-tag:v", "hvc1", "-bsf:v", raw, bad)
 	if err := tool.shows(ctx, film, bad); !errors.Is(err, errDamaged) {
 		t.Errorf("the damage is not seen: %v", err)
 	}
-	if err := tool.shows(ctx, film, good); err != nil {
+	// ffmpeg reads this one well, and browsers do not.
+	run("-i", src, "-c", "copy", "-tag:v", "hvc1", "-bsf:v", raw+",extract_extradata", "-movflags", "+faststart", twice)
+	if err := tool.shows(ctx, film, twice); err != nil {
 		t.Error(err)
 	}
-	if c, err := tool.Probe(ctx, good); err != nil || c.Codec != "hevc" || c.Frames != 60 {
-		t.Errorf("got %+v, %v", c, err)
+	if err := plays(twice); !errors.Is(err, errDamaged) {
+		t.Errorf("a second description is not seen: %v", err)
+	}
+	// Without headers beforehand, the file takes those in the video.
+	args := (&Engine{Kind: "vaapi"}).wrap("hevc", ".mp4")
+	run(slices.Concat(film, []string{"-pix_fmt", "yuv420p", "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none"}, args, []string{good})...)
+	if err := cmp.Or(tool.shows(ctx, film, good), plays(good)); err != nil {
+		t.Error(err)
+	}
+	if b, _ := os.ReadFile(good); !bytes.Contains(b, []byte("hvc1")) || !slices.Contains(args, "-global_header") {
+		t.Errorf("made with %q", args)
 	}
 }
 

@@ -3,8 +3,10 @@ package clip
 import (
 	"cmp"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"iter"
 	"log"
 	"os"
 	"path/filepath"
@@ -120,6 +122,9 @@ func (t Tool) try(ctx context.Context, e *Engine, codec string) error {
 	out, film := filepath.Join(dir, "a.mp4"), []string{"-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=1"}
 	s := shot{in: [][]string{film}, w: 640, h: 360, total: 1, graph: "[0:0]null", spec: Spec{Codec: codec, Level: Good}}
 	if _, err := t.output(ctx, t.FFmpeg, append([]string{"-v", "error", "-nostdin"}, s.args(e, false, out)...)...); err != nil {
+		return err
+	}
+	if err := t.sound(ctx, s, out); err != nil {
 		return err
 	}
 	return t.shows(ctx, film, out)
@@ -250,9 +255,11 @@ func (e *Engine) wrap(codec, ext string) []string {
 	a := []string{"-tag:v", "hvc1"} // or Apple devices do not play it
 	if e != nil && e.Kind == "vaapi" {
 		// AMD's driver writes other headers in the video than those it tells ffmpeg of, and
-		// hvc1 keeps only the latter, which makes garbage. This takes those in the video.
+		// hvc1 keeps only the latter, which makes garbage. When ffmpeg does not ask for them
+		// beforehand, the file gets those in the video. (The filter extract_extradata only adds
+		// them as a second description, which ffmpeg reads and browsers do not.)
 		// https://gitlab.freedesktop.org/mesa/mesa/-/issues/17159
-		a = append(a, "-bsf:v", "extract_extradata")
+		a = append(a, "-flags:v", "-global_header")
 	}
 	return a
 }
@@ -396,7 +403,92 @@ func (t Tool) sound(ctx context.Context, s shot, out string) error {
 	if c.W != s.w || c.H != s.h || c.Length < s.total*0.95-0.5 {
 		return fmt.Errorf("it made %d by %d and %.1f s in place of %d by %d and %.1f s", c.W, c.H, c.Length, s.w, s.h, s.total)
 	}
-	return nil
+	return plays(out)
+}
+
+// plays says whether browsers can read what ffmpeg can. An MP4 may describe its
+// video more than once, for different parts of it. ffmpeg follows that, but
+// browsers do not, and show garbage.
+func plays(out string) error {
+	if e := strings.ToLower(filepath.Ext(out)); e != ".mp4" && e != ".mov" {
+		return nil
+	}
+	n, err := descriptions(out)
+	if err == nil && n != 1 {
+		err = fmt.Errorf("%w for browsers: it is described %d times", errDamaged, n)
+	}
+	return err
+}
+
+// descriptions counts how often an MP4 describes its first video track.
+func descriptions(name string) (int, error) {
+	f, err := os.Open(name)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	for at := int64(0); at+8 <= fi.Size(); {
+		var h [16]byte
+		if _, err := f.ReadAt(h[:min(16, fi.Size()-at)], at); err != nil {
+			return 0, err
+		}
+		l, head := int64(binary.BigEndian.Uint32(h[:])), int64(8)
+		switch l {
+		case 0:
+			l = fi.Size() - at
+		case 1:
+			l, head = int64(binary.BigEndian.Uint64(h[8:])), 16
+		}
+		if l < head || l > fi.Size()-at {
+			break // cut short
+		}
+		if string(h[4:8]) == "moov" && l < 256<<20 {
+			b := make([]byte, l-head)
+			if _, err := f.ReadAt(b, at+head); err != nil {
+				return 0, err
+			}
+			for b := range boxes(b, "trak") {
+				for m := range boxes(b, "mdia") {
+					video, n := false, 0
+					for h := range boxes(m, "hdlr") {
+						video = len(h) >= 12 && string(h[8:12]) == "vide"
+					}
+					for i := range boxes(m, "minf") {
+						for s := range boxes(i, "stbl") {
+							for d := range boxes(s, "stsd") {
+								if len(d) >= 8 {
+									n = int(binary.BigEndian.Uint32(d[4:]))
+								}
+							}
+						}
+					}
+					if video {
+						return n, nil
+					}
+				}
+			}
+			break
+		}
+		at += l
+	}
+	return 0, errors.New("the file does not say what is in it")
+}
+
+// boxes goes through the parts of one kind in a part of an MP4.
+func boxes(b []byte, kind string) iter.Seq[[]byte] {
+	return func(yield func([]byte) bool) {
+		for len(b) >= 8 {
+			l := int64(binary.BigEndian.Uint32(b))
+			if l < 8 || l > int64(len(b)) || string(b[4:8]) == kind && !yield(b[8:l]) {
+				return
+			}
+			b = b[l:]
+		}
+	}
 }
 
 func (s shot) args(e *Engine, whole bool, out string) []string {

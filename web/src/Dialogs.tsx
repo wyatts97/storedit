@@ -38,6 +38,7 @@ interface Props {
   onReview: () => void;
   onLook: () => void;
   onCompressed: () => void;
+  onFinal: (was: number, id: number) => Promise<void>;
   /** Left is how many turned out not to be the same after all. */
   onTrashed: (ids: number[], left?: number) => void;
 }
@@ -127,7 +128,7 @@ function Pick({ ask, groups, onClose, onChanged }: Props & { ask: Extract<Ask, {
   );
 }
 
-function Sure({ ask, status, onClose, onChanged, onRenamed, onRemoved, onErased }: Props & { ask: Extract<Ask, { do: "rename" | "remove" | "erase" | "name" }> }) {
+function Sure({ ask, status, onClose, onChanged, onRenamed, onRemoved, onErased, onFinal }: Props & { ask: Extract<Ask, { do: "rename" | "remove" | "erase" | "name" | "final" }> }) {
   const { busy, run, error } = useAction();
   const dot = ask.do === "name" ? ask.name.lastIndexOf(".") : 0, names = ask.do === "rename" || ask.do === "name";
   const submit = (e: FormEvent<HTMLFormElement>) => {
@@ -143,6 +144,9 @@ function Sure({ ask, status, onClose, onChanged, onRenamed, onRemoved, onErased 
       } else if (ask.do === "remove") {
         await api.remove(ask.kind, ask.id);
         onRemoved();
+      } else if (ask.do === "final") {
+        await onFinal(ask.id, (await api.finalize(ask.id)).file);
+        say({ title: "The edit is now the only file", description: "The original is in the trash for 30 days" });
       } else {
         const { deleted, removed } = await api.erase(ask.ids);
         say(deleted.length ? { title: `Deleted ${files(deleted.length)}`, description: removed.length ? `${files(removed.length)} removed from Storedit, still in the media folder` : undefined }
@@ -154,6 +158,7 @@ function Sure({ ask, status, onClose, onChanged, onRenamed, onRemoved, onErased 
   };
   const text = ask.do === "name" ? { title: "Rename file", yes: "Rename" } : ask.do === "rename" ? { title: `Rename ${word[ask.kind]}`, yes: "Rename" }
     : ask.do === "remove" ? { title: `Delete “${ask.name}”?`, about: "The files in it stay in your library.", yes: `Delete ${word[ask.kind]}` }
+    : ask.do === "final" ? { title: "Finalize this edit?", about: `The edit you see becomes ${ask.name}. Other saved versions are deleted, and the original is deleted after 30 days in the trash.`, yes: "Finalize" }
     : { title: `Delete ${files(ask.ids.length)} forever?`, about: status?.mode === "live" ? "This cannot be undone. Files in your media folder are deleted there too."
       : "This cannot be undone. Files in your media folder are only removed from Storedit.", yes: "Delete forever" };
   return (

@@ -150,6 +150,8 @@ export const api = {
   copy: (id: number, r: Recipe) => post<{ file?: number; job?: number }>(`/api/items/${id}/copy`, r),
   frame: (id: number, at: number) => post<{ file: number }>(`/api/items/${id}/frame`, { at }),
   keyframe: (id: number, at: number) => get<{ at: number }>(`/api/items/${id}/key?at=${at}`),
+  /** Makes the edited video the only file. The answer is the new file. */
+  finalize: (id: number) => post<{ file: number }>(`/api/items/${id}/final`),
   choose: (set: Choice[]) => run("POST", "/api/edits", { set }),
   paste: (ids: number[], look: Recipe) => post<{ before: Choice[] }>("/api/edits/paste", { ids, look }),
   join: (ids: number[]) => post<{ job: number }>("/api/join", { ids }),

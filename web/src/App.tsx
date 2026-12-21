@@ -42,6 +42,7 @@ export type Ask =
   | { do: "convert"; ids: number[] }
   | { do: "compress"; ids: number[] }
   | { do: "name"; id: number; name: string }
+  | { do: "final"; id: number; name: string }
   | { do: "share"; ids?: number[]; album?: number; name?: string; link?: Share }
   | { do: "settings" }
   | { do: "backup" }
@@ -285,6 +286,13 @@ export function App({ user }: { user: User }) {
     makes(); // a video may have to be made again
     await loadLibrary();
   };
+  // The edited video is another file now: go on with that one.
+  const finalized = async (was: number, id: number) => {
+    await loadLibrary();
+    loadGroups();
+    setCurrent((c) => (c === was ? id : c));
+    setPicked((p) => (p.has(was) ? new Set([...p].map((x) => (x === was ? id : x))) : p));
+  };
   const paste = async (ids: number[]) => {
     try {
       const { before } = await api.paste(ids, copied!);
@@ -356,6 +364,7 @@ export function App({ user }: { user: User }) {
     onGo: (kind: Kind, g: Group) => { leave(); go({ at: kind, id: g.id, name: g.name }); },
     copied, onCopyLook: (r: Recipe) => { setCopied(r); say("Copied. Open or select other photos to paste it."); }, onPaste: () => void paste([current]),
     onVersion: (edit: number) => void choose([{ file: current, edit }]),
+    onFinal: (name: string) => setAsk({ do: "final", id: current, name }),
     onTrash: () => { onward(); void discard([current]); },
     onRestore: () => { onward(); hide([current]); void restore([current]); },
     onShare: () => setAsk({ do: "share", ids: [current] }), onConvert: () => setAsk({ do: "convert", ids: [current] }),
@@ -447,7 +456,7 @@ export function App({ user }: { user: User }) {
   const dialogs = ask && (
     <Suspense>
       <Dialogs ask={ask} user={user} lib={shown!} groups={groups} status={status} onClose={() => setAsk(null)} onBackup={() => setAsk({ do: "backup" })}
-        all={lib ?? shown!} twins={twins} onReview={() => setAsk({ do: "twins" })} onLook={loadTwins} onTrashed={doubles} onCompressed={clear}
+        all={lib ?? shown!} twins={twins} onReview={() => setAsk({ do: "twins" })} onLook={loadTwins} onTrashed={doubles} onCompressed={clear} onFinal={finalized}
         onChanged={loadGroups} onScanned={(s) => { setStatus(s); refresh(); }}
         onRenamed={(name) => { setView((v) => ("id" in v ? { ...v, name } : v)); loadGroups(); }}
         onRemoved={() => { go({ at: "all" }); loadGroups(); }}

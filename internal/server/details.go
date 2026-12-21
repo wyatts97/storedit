@@ -37,10 +37,16 @@ func (s *Server) details(w http.ResponseWriter, r *http.Request) {
 	}
 	l, err := collect(r.Context(), s.Store.R, func(rows *sql.Rows) (x row, err error) {
 		var disk string
-		err = rows.Scan(&x.id, &x.size, &disk, &x.name)
+		var i Item
+		err = rows.Scan(&x.id, &x.size, &disk, &x.name, &i.Kind, &i.Edit, &i.ext)
+		if i.Edit > 0 { // the size of what is shown
+			i.ID, i.Size = x.id, x.size
+			x.size = s.sizeOf(i)
+		}
 		x.ext, x.name = typeName(disk), strings.ToLower(x.name)
 		return
-	}, `SELECT id, size, name, coalesce(nullif(label, ''), name) FROM files WHERE gone = 0 AND kind < 3 AND hidden = 0 ORDER BY id`)
+	}, `SELECT f.id, f.size, f.name, coalesce(nullif(f.label, ''), f.name), f.kind, f.edit, coalesce(e.ext, '') FROM files f LEFT JOIN edits e ON e.id = f.edit
+		WHERE f.gone = 0 AND f.kind < 3 AND f.hidden = 0 ORDER BY f.id`)
 	if err != nil {
 		fail(w, err)
 		return

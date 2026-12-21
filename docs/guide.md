@@ -59,6 +59,9 @@ and every saved version stays in the file's details, with the original.
   is slower. Videos are made one at a time, and go on after a restart.
 - **Edited videos take space.** Each version is a file of its own. Versions no longer shown are removed after a day, and
   made again if you go back to them.
+- **Finalize**, under Edits in a video's details, makes the edit you see the only file. It keeps the albums, tags,
+  favourites and share links, and you can then compress it with Replace. Other saved versions are deleted. The original
+  goes to the trash for 30 days, and comes back without its edits if you restore it.
 
 Keys while cutting: space plays, `s` splits, `i` and `o` set the start and end, Delete removes a part, and the arrows
 move one frame, or a second with Shift.

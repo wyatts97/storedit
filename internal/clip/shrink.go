@@ -212,6 +212,9 @@ func (t Tool) stands(ctx context.Context, c Clip, w Settings, s shot, sound int,
 	case n.HDR != w.hdr(c):
 		why = "Its HDR did not come out right."
 	}
+	if err := plays(out); why == "" && err != nil && w.Codec != "copy" {
+		return Doubt{"It may not play in browsers.", err.Error()}
+	}
 	if why != "" {
 		return Doubt{why, fmt.Sprintf("Made %+v from %+v", n, c)}
 	}

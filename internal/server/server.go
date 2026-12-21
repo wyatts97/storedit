@@ -62,6 +62,7 @@ type Server struct {
 	twins     duplicates
 	working   working
 	trying    sync.Mutex // one trial of compression at a time
+	finishing sync.Mutex // one edit is finalized at a time
 }
 
 // Library is column-shaped: one array per field. For 50,000 files that is
@@ -254,6 +255,7 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 
 		"POST /api/items/{id}/edits": m(s.saveEdit),
 		"POST /api/items/{id}/copy":  m(s.saveCopy),
+		"POST /api/items/{id}/final": m(s.finalize),
 		"POST /api/items/{id}/frame": m(s.saveFrame),
 		"GET /api/items/{id}/key":    m(s.keyframe),
 		"GET /api/items/{id}/strip":  m(s.filmstrip),

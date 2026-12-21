@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,8 +18,10 @@ import (
 	"strings"
 	"time"
 
+	"storedit/internal/clip"
 	"storedit/internal/edit"
 	"storedit/internal/meta"
+	"storedit/internal/store"
 	"storedit/internal/thumb"
 )
 
@@ -184,6 +187,82 @@ func (s *Server) show(ctx context.Context, l []choice) error {
 		}
 	}
 	return nil
+}
+
+// finalize makes the edited video the only file. It takes the place of the
+// original, which goes to the trash without its edits.
+func (s *Server) finalize(w http.ResponseWriter, r *http.Request) {
+	i, err := s.load(r)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	s.finishing.Lock()
+	defer s.finishing.Unlock()
+	ctx := context.WithoutCancel(r.Context())
+	id, err := s.finalizeOne(ctx, i)
+	if err != nil {
+		log.Printf("finalizing %s: %v", i.Name, err)
+		if why := plain(err); why != unmade {
+			err = problem(why)
+		}
+		refuse(w, err)
+		return
+	}
+	reply(w, map[string]any{"file": id})
+}
+
+func (s *Server) finalizeOne(ctx context.Context, i Item) (int64, error) {
+	var busy int
+	if err := s.Store.R.QueryRowContext(ctx, `SELECT count(*) FROM jobs WHERE file = ? AND error = ''`, i.ID).Scan(&busy); err != nil {
+		return 0, err
+	}
+	switch {
+	case i.Kind != meta.Video || i.Edit == 0:
+		return 0, clip.Message("Only an edited video can be finalized.")
+	case i.Root == store.Media && !s.Live:
+		return 0, clip.Message("This video is in your media folder, which is read-only in sandboxed mode.")
+	case busy > 0:
+		return 0, clip.Message("Storedit is still making something from this video. Try again when that is done.")
+	}
+	if err := s.untouched(ctx, i); err != nil {
+		return 0, err
+	}
+	made := s.current(i)
+	c, err := s.Clips.Probe(ctx, made) // it has to be there, and whole enough to read
+	if err != nil {
+		return 0, err
+	}
+	key, err := sample(s.path(i), i.Size)
+	if err != nil {
+		return 0, err
+	}
+	id, err := s.replace(ctx, i, made, i.ext, meta.Info{Orientation: 1, Width: c.W, Height: c.H, Duration: time.Duration(c.Length * float64(time.Second))}, key)
+	if err != nil {
+		return 0, err
+	}
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE files SET edit = 0 WHERE id = ?`, i.ID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM edits WHERE file = ?`, i.ID)
+		return err
+	})
+	if err == nil {
+		s.dropEdited([]int64{i.ID}) // the other versions
+	}
+	s.stale.Store(true)
+	return id, err
+}
+
+// sizeOf is how large the file that is shown is.
+func (s *Server) sizeOf(i Item) int64 {
+	if i.Edit > 0 && i.Kind == meta.Video {
+		if fi, err := os.Stat(s.current(i)); err == nil {
+			return fi.Size()
+		}
+	}
+	return i.Size
 }
 
 // chooseEdits goes back or forward: to the original, or to any other edit.

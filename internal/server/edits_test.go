@@ -274,3 +274,90 @@ func TestVideoEdits(t *testing.T) {
 		t.Errorf("left behind: %v", left)
 	}
 }
+
+// Finalizing makes the edited video the only file, and the original goes to the trash.
+func TestFinalize(t *testing.T) {
+	tool := clip.Find()
+	if !tool.Ready() {
+		t.Skip("ffmpeg is not installed")
+	}
+	h, s, _ := start(t)
+	api := h.URL + "/api/"
+	s.Clips, s.Thumbs.FFmpeg, s.Live = tool, tool.FFmpeg, true
+	src := filepath.Join(s.Root, "clip.mp4")
+	if b, err := exec.Command(tool.FFmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=6", "-c:v", "libx264", "-preset", "ultrafast", "-g", "30", "-pix_fmt", "yuv420p", src).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, b)
+	}
+	if err := s.Rescan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	original := fingerprint(t, src)
+	work(t, s)
+	final := func(id any) (int, string) {
+		c, b, _ := do(t, "POST", fmt.Sprintf("%sitems/%v/final", api, id), "{}")
+		return c, b
+	}
+	if c, b := final(2); c != 422 || !strings.Contains(b, "Only an edited video") {
+		t.Errorf("without an edit: %d %s", c, b)
+	}
+	must(t, "POST", api+"items/2/edits", `{"parts":[[1,5]]}`)
+	idle(t, api)
+	must(t, "POST", api+"items/2/edits", `{"parts":[[2,4]]}`)
+	idle(t, api)
+	album := must(t, "POST", api+"albums", `{"name":"Trip"}`)["id"]
+	if _, err := s.Store.W.Exec(`INSERT INTO album_files (album, file) VALUES (?, 2)`, album); err != nil {
+		t.Fatal(err)
+	}
+	_, shown, _ := do(t, "GET", api+"file/2", "")
+	size := func(id float64) float64 { // as sorting and filtering have it
+		d := must(t, "GET", api+"library/details", "")
+		for n, x := range d["id"].([]any) {
+			if x == id {
+				return d["s"].([]any)[n].(float64)
+			}
+		}
+		return -1
+	}
+	want := float64((len(shown) + 999) / 1000)
+	if n := size(2); n != want {
+		t.Errorf("the edited video counts as %v KB in place of %v", n, want)
+	}
+
+	s.Live = false
+	if c, b := final(2); c != 422 || !strings.Contains(b, "sandboxed") {
+		t.Errorf("in sandboxed mode: %d %s", c, b)
+	}
+	s.Live = true
+	id := must(t, "POST", api+"items/2/final", "{}")["file"].(float64)
+	i := must(t, "GET", fmt.Sprintf("%sitems/%v", api, id), "")
+	if i["name"] != "clip.mp4" || i["edit"] != 0.0 || i["size"] != float64(len(shown)) || i["durationMs"].(float64) > 2200 || len(i["albums"].([]any)) != 1 || len(i["history"].([]any)) != 0 {
+		t.Errorf("made %v", i)
+	}
+	if _, b, _ := do(t, "GET", fmt.Sprintf("%sfile/%v", api, id), ""); b != shown {
+		t.Error("it is not the edited video")
+	}
+	if n := size(id); n != want {
+		t.Errorf("afterwards it counts as %v KB in place of %v", n, want)
+	}
+	if l, _ := os.ReadDir(filepath.Join(s.Uploads, ".edited")); len(l) != 0 {
+		t.Errorf("%d other versions were left", len(l))
+	}
+	if c, _ := final(2); c != 422 {
+		t.Errorf("a second time gives %d", c)
+	}
+
+	// Now it can be compressed in its place.
+	if r := must(t, "POST", api+"compress", fmt.Sprintf(`{"ids":[%v],"video":{"codec":"h264","crf":40,"audio":"copy"}}`, id)); r["jobs"] != 1.0 {
+		t.Errorf("compressing it: %v", r)
+	}
+	idle(t, api)
+
+	// The original is as it was, without its edits.
+	if fingerprint(t, src) != original {
+		t.Error("the original changed")
+	}
+	do(t, "POST", api+"trash/restore", `{"ids":[2]}`)
+	if o := must(t, "GET", api+"items/2", ""); o["edit"] != 0.0 || o["durationMs"].(float64) < 5900 || len(o["history"].([]any)) != 0 {
+		t.Errorf("restored: %v", o)
+	}
+}

@@ -66,9 +66,16 @@ func (s *Server) compresses(i Item, in compression) string {
 	case i.Root == store.Media && !s.Live:
 		return "In your media folder, which is read-only in sandboxed mode. Choose Keep both."
 	case i.Edit > 0:
-		return "Edited here. Choose Keep both, or undo the edit first."
+		return edited(i)
 	}
 	return ""
+}
+
+func edited(i Item) string {
+	if i.Kind == meta.Video {
+		return "Edited here. Finalize the edit in its details first, or choose Keep both."
+	}
+	return "Edited here. Choose Keep both, or go back to the original first."
 }
 
 // untouched says whether a file is in the library and on disk as the index has it.
@@ -113,7 +120,7 @@ func (s *Server) tryCompress(w http.ResponseWriter, r *http.Request) {
 		Picture []byte   `json:"picture,omitempty"` // JPEG, the left half before and the right half after
 		Why     string   `json:"why,omitempty"`
 	}
-	out.Name, out.Size = i.Name, i.Size
+	out.Name, out.Size = i.Name, s.sizeOf(i)
 	if out.Why = s.compresses(i, in); out.Why != "" {
 		reply(w, out)
 		return
@@ -260,12 +267,13 @@ func (s *Server) compressOne(ctx context.Context, i Item, in compression, tmp fu
 	if err := s.untouched(ctx, i); err != nil { // it can take an hour to get here
 		return err
 	}
-	return s.replace(context.WithoutCancel(ctx), i, out, ext, info, key)
+	_, err = s.replace(context.WithoutCancel(ctx), i, out, ext, info, key)
+	return err
 }
 
 // replace puts a finished file in the folder of the original, gives it all the
 // original had, and moves the original to the trash.
-func (s *Server) replace(ctx context.Context, i Item, tmp, ext string, info meta.Info, key string) error {
+func (s *Server) replace(ctx context.Context, i Item, tmp, ext string, info meta.Info, key string) (int64, error) {
 	base := s.Uploads
 	if i.Root == store.Media {
 		base = s.Root
@@ -275,7 +283,7 @@ func (s *Server) replace(ctx context.Context, i Item, tmp, ext string, info meta
 	os.Chtimes(tmp, info.Taken, info.Taken)
 	id, err := s.keepIn(ctx, base, i.Root, tmp, i.Dir, named(i.disk), info)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		// The original still has its name on disk, so the new file may have another one there.
@@ -300,7 +308,7 @@ func (s *Server) replace(ctx context.Context, i Item, tmp, ext string, info meta
 		return err
 	})
 	s.stale.Store(true)
-	return err
+	return id, err
 }
 
 // expire deletes originals that waited long enough, as long as the file that
