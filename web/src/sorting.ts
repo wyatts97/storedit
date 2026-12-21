@@ -5,10 +5,10 @@ import { bytes, clock, type Details, type Library } from "./api.ts";
 export type By = "date" | "size" | "length" | "type" | "name";
 export interface Sort { by: By; /** Smallest, oldest or A first. */ up: boolean }
 /** As typed: days, MB and minutes. Empty is no limit. */
-export interface Filters { after: string; before: string; over: string; under: string; longer: string; shorter: string; types: string[] }
+export interface Filters { after: string; before: string; over: string; under: string; longer: string; shorter: string; types: string[]; /** Automatic tags. */ autos: string[] }
 
 export const newest: Sort = { by: "date", up: false };
-export const everything: Filters = { after: "", before: "", over: "", under: "", longer: "", shorter: "", types: [] };
+export const everything: Filters = { after: "", before: "", over: "", under: "", longer: "", shorter: "", types: [], autos: [] };
 /** What each is called, the way it starts out, and what both ways are called. */
 export const ways: Record<By, { name: string; up: boolean; said: [down: string, up: string] }> = {
   date: { name: "Date", up: false, said: ["Newest first", "Oldest first"] },
@@ -19,24 +19,25 @@ export const ways: Record<By, { name: string; up: boolean; said: [down: string, 
 };
 
 /** How many kinds of filter are on. */
-export const filtering = (f: Filters) => [f.after || f.before, f.over || f.under, f.longer || f.shorter, f.types.length].filter(Boolean).length;
-export const needsDetails = (s: Sort, f: Filters) => s.by === "size" || s.by === "type" || s.by === "name" || !!(f.over || f.under || f.types.length);
+export const filtering = (f: Filters) => [f.after || f.before, f.over || f.under, f.longer || f.shorter, f.types.length, f.autos.length].filter(Boolean).length;
+export const needsDetails = (s: Sort, f: Filters) => s.by === "size" || s.by === "type" || s.by === "name" || !!(f.over || f.under || f.types.length || f.autos.length);
 
 /** Details in the order of the library. A file that is not in them yet counts as 0. */
-export interface Extra { size: Float64Array; type: Int32Array; name: Int32Array; types: string[]; starts: Details["starts"] }
+export interface Extra { size: Float64Array; type: Int32Array; name: Int32Array; types: string[]; starts: Details["starts"]; tags: Int32Array; autos: string[] }
 export function align(lib: Pick<Library, "id">, d: Details): Extra {
   const at = new Map<number, number>(), n = lib.id.length;
   for (let k = 0; k < d.id.length; k++) at.set(d.id[k], k);
-  const x: Extra = { size: new Float64Array(n), type: new Int32Array(n), name: new Int32Array(n), types: d.types, starts: d.starts };
+  const x: Extra = { size: new Float64Array(n), type: new Int32Array(n), name: new Int32Array(n), types: d.types, starts: d.starts, tags: new Int32Array(n), autos: d.autos };
   for (let i = 0; i < n; i++) {
     const k = at.get(lib.id[i]);
     if (k === undefined) continue;
-    x.size[i] = d.s[k]; x.type[i] = d.x[k]; x.name[i] = d.n[k];
+    x.size[i] = d.s[k]; x.type[i] = d.x[k]; x.name[i] = d.n[k]; x.tags[i] = d.a[k] ?? 0;
   }
   return x;
 }
 
 const DAY = 86400;
+const isSize = (tag: string) => /^\d/.test(tag); // 4K, 1080p
 const number = (s: string, none: number) => { const v = parseFloat(s); return Number.isFinite(v) ? v : none; };
 
 /** A test for each library position, or null when everything passes. */
@@ -47,10 +48,17 @@ export function passes(lib: Pick<Library, "t" | "d" | "k">, f: Filters, x: Extra
   const over = number(f.over, -Infinity) * 1000, under = number(f.under, Infinity) * 1000;
   const timed = !!(f.longer || f.shorter), longer = number(f.longer, 0) * 600, shorter = number(f.shorter, Infinity) * 600;
   const types = x && f.types.length ? x.types.map((t) => f.types.includes(t)) : null;
+  // Any of the sizes will do, as a file has only one. It has to have all of the others.
+  let sizes = 0, others = 0;
+  for (const t of f.autos) {
+    const n = x ? x.autos.indexOf(t) : -1;
+    if (n >= 0) { if (isSize(t)) sizes |= 1 << n; else others |= 1 << n; }
+  }
   return (i) => lib.t[i] >= after && lib.t[i] < before
     && (!timed || (lib.k[i] === 2 && lib.d[i] >= longer && lib.d[i] <= shorter)) // a photo has no length
     && (!x || (x.size[i] >= over && x.size[i] <= under))
-    && (!types || types[x!.type[i]]);
+    && (!types || types[x!.type[i]])
+    && (!sizes || (x!.tags[i] & sizes) !== 0) && (x === null || (x.tags[i] & others) === others);
 }
 
 /** Puts library positions, given newest first, in another order. Those that are alike stay newest first. */

@@ -2,7 +2,7 @@ import { useAbout } from "./About.tsx";
 import { brief } from "./facts.ts";
 import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, DotsThreeIcon, FolderIcon, FolderStarIcon, FunnelSimpleIcon, HeartStraightIcon, ImagesIcon, InfoIcon, LinkIcon, ListIcon, MagnifyingGlassIcon, PaletteIcon, PlusIcon, SlidersHorizontalIcon, TagIcon, TrashIcon, UploadSimpleIcon, XIcon } from "./icons.tsx";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { api, bytes, files, thumb, type Choice, type Details, type Group, type Kind, type Library, type Project, type Share, type Status, type Twins, type User } from "./api.ts";
+import { api, bytes, files, thumb, type Choice, type Automatic, type Details, type Group, type Kind, type Library, type Project, type Share, type Status, type Twins, type User } from "./api.ts";
 import type { Act, MenuFor } from "./FileMenu.tsx";
 import { Grid, type How } from "./Grid.tsx";
 import type { Section } from "./Lists.tsx";
@@ -31,6 +31,7 @@ const watchNarrow = (f: () => void) => { narrow.addEventListener("change", f); r
 export type View =
   | { at: "all" | "favourites" | "trash" }
   | { at: "folder"; folder: string }
+  | { at: "automatic"; name: string }
   | { at: Kind; id: number; name: string };
 
 export type Ask =
@@ -58,6 +59,7 @@ export function App({ user }: { user: User }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [groups, setGroups] = useState<Record<Kind, Group[]>>({ albums: [], tags: [] });
+  const [automatic, setAutomatic] = useState<Automatic | null>(null);
   const [favourites, setFavourites] = useState<ReadonlySet<number>>(none);
   const [members, setMembers] = useState<{ of: string; ids: Set<number> } | null>(null);
   const [gone, setGone] = useState<ReadonlySet<number>>(none); // hidden at once, before the server has answered
@@ -97,6 +99,24 @@ export function App({ user }: { user: User }) {
     setChanges((n) => n + 1);
     void Promise.all([api.groups("albums"), api.groups("tags")]).then(([albums, tags]) => setGroups({ albums, tags }), () => {});
   }, []);
+  const reading = useRef(0), told = useRef("");
+  const loadAutomatic = useCallback(() => {
+    clearTimeout(reading.current);
+    void api.automatic().then((a) => {
+      const now = JSON.stringify([a.on, a.tags]);
+      if (now !== told.current) {
+        told.current = now;
+        setAutomatic(a);
+        setChanges((n) => n + 1);
+        setKnown((k) => k && { ...k, of: null }); // fetched again when next needed
+      }
+      if (!a.on) {
+        setFilters((f) => (f.autos.length ? { ...f, autos: [] } : f));
+        setView((v) => (v.at === "automatic" ? { at: "all" } : v));
+      }
+      if (a.left) reading.current = window.setTimeout(loadAutomatic, 3000); // it goes on in the server
+    }, () => {});
+  }, []);
   const later = useRef(0);
   const loadTwins = useCallback(() => {
     clearTimeout(later.current);
@@ -105,7 +125,7 @@ export function App({ user }: { user: User }) {
       if (d.checking) later.current = window.setTimeout(loadTwins, 10_000); // it goes on in the server
     }, () => {});
   }, []);
-  const refresh = useCallback(() => { void loadLibrary(); loadGroups(); loadTwins(); }, [loadLibrary, loadGroups, loadTwins]);
+  const refresh = useCallback(() => { void loadLibrary(); loadGroups(); loadTwins(); loadAutomatic(); }, [loadLibrary, loadGroups, loadTwins, loadAutomatic]);
 
   useEffect(() => {
     refresh();
@@ -130,7 +150,7 @@ export function App({ user }: { user: User }) {
     let last = 0;
     onReady(() => { if (Date.now() - last > 2000) { last = Date.now(); refresh(); } else soon(); });
     onArrival(() => { soon(); makes(); });
-    return () => { clearTimeout(timer); clearTimeout(due); clearTimeout(later.current); removeEventListener("focus", back); };
+    return () => { clearTimeout(timer); clearTimeout(due); clearTimeout(later.current); clearTimeout(reading.current); removeEventListener("focus", back); };
   }, [refresh]);
 
   // Photos shared from a phone's gallery wait in the browser for the app. See sw.js.
@@ -157,11 +177,11 @@ export function App({ user }: { user: User }) {
     return () => { clearTimeout(t); c.abort(); };
   }, [query, changes]);
 
-  const group = view.at === "albums" || view.at === "tags" ? `${view.at}/${view.id}` : "";
+  const group = view.at === "albums" || view.at === "tags" ? `${view.at}/${view.id}` : view.at === "automatic" ? `${view.at}/${view.name}` : "";
   useEffect(() => {
     if (!group) return;
     const c = new AbortController(), [kind, id] = group.split("/");
-    api.members(kind as Kind, Number(id), c.signal).then((ids) => setMembers({ of: group, ids: new Set(ids) }), () => {});
+    (kind === "automatic" ? api.automaticFiles(id, c.signal) : api.members(kind as Kind, Number(id), c.signal)).then((ids) => setMembers({ of: group, ids: new Set(ids) }), () => {});
     return () => c.abort();
   }, [group, changes]);
 
@@ -170,7 +190,7 @@ export function App({ user }: { user: User }) {
   const shown = view.at === "trash" ? trash : lib;
   const within = group ? (members?.of === group ? members.ids : undefined) : view.at === "favourites" ? favourites : null;
   // Sizes, types and names are only fetched to sort or filter by them, and again when the library has changed since.
-  const [known, setKnown] = useState<{ of: Library; d: Details } | null>(null);
+  const [known, setKnown] = useState<{ of: Library | null; d: Details } | null>(null);
   const need = browse === "sort" || needsDetails(sort, filters), weigh = phone && picked.size > 1;
   useEffect(() => {
     if (!(need || weigh) || !lib || known?.of === lib) return;
@@ -362,6 +382,7 @@ export function App({ user }: { user: User }) {
     onAdd: (kind: Kind) => setAsk({ do: "pick", kind, ids: [current] }),
     onTake: (kind: Kind, id: number) => void take(kind, id, [current]),
     onGo: (kind: Kind, g: Group) => { leave(); go({ at: kind, id: g.id, name: g.name }); },
+    onAutomatic: (name: string) => { leave(); go({ at: "automatic", name }); },
     copied, onCopyLook: (r: Recipe) => { setCopied(r); say("Copied. Open or select other photos to paste it."); }, onPaste: () => void paste([current]),
     onVersion: (edit: number) => void choose([{ file: current, edit }]),
     onFinal: (name: string) => setAsk({ do: "final", id: current, name }),
@@ -444,7 +465,7 @@ export function App({ user }: { user: User }) {
     : view.at === "albums" ? <Note title="This album is empty">Select files and choose Album.</Note>
     : <Note title="Nothing here" />;
 
-  const lists = { view, groups, lib, projects, onGo: go, onLink: (link: Share) => setAsk({ do: "share", link }) };
+  const lists = { view, groups, automatic, lib, projects, onGo: go, onLink: (link: Share) => setAsk({ do: "share", link }) };
   const tab = (label: string, icon: ReactNode, v: "all" | "favourites" | "trash") => (
     <button className="tab" aria-label={label} aria-current={view.at === v || undefined} onClick={() => go({ at: v })}>{icon}</button>
   );
@@ -456,7 +477,7 @@ export function App({ user }: { user: User }) {
   const dialogs = ask && (
     <Suspense>
       <Dialogs ask={ask} user={user} lib={shown!} groups={groups} status={status} onClose={() => setAsk(null)} onBackup={() => setAsk({ do: "backup" })}
-        all={lib ?? shown!} twins={twins} onReview={() => setAsk({ do: "twins" })} onLook={loadTwins} onTrashed={doubles} onCompressed={clear} onFinal={finalized}
+        all={lib ?? shown!} twins={twins} onReview={() => setAsk({ do: "twins" })} onLook={loadTwins} onAutomatic={loadAutomatic} onTrashed={doubles} onCompressed={clear} onFinal={finalized}
         onChanged={loadGroups} onScanned={(s) => { setStatus(s); refresh(); }}
         onRenamed={(name) => { setView((v) => ("id" in v ? { ...v, name } : v)); loadGroups(); }}
         onRemoved={() => { go({ at: "all" }); loadGroups(); }}
@@ -493,7 +514,7 @@ export function App({ user }: { user: User }) {
             {tab("Favourites", <HeartStraightIcon />, "favourites")}
             {menu("Albums", <FolderStarIcon />, "albums", view.at === "albums")}
             {menu("Folders", <FolderIcon />, "folders", view.at === "folder")}
-            {menu("Tags", <TagIcon />, "tags", view.at === "tags")}
+            {menu("Tags", <TagIcon />, "tags", view.at === "tags" || view.at === "automatic")}
             {menu("Shared links", <LinkIcon />, "links")}
             {studio && menu("Studio", <PaletteIcon />, "studio")}
             <hr />
@@ -506,7 +527,7 @@ export function App({ user }: { user: User }) {
             <nav className="float" aria-label="Library">
               {tab("All files", <ImagesIcon />, "all")}
               {tab("Favourites", <HeartStraightIcon />, "favourites")}
-              {menu("Albums, folders and tags", <FolderStarIcon />, "lists", "id" in view || view.at === "folder")}
+              {menu("Albums, folders and tags", <FolderStarIcon />, "lists", "id" in view || view.at === "folder" || view.at === "automatic")}
               {menu("More", <ListIcon />, "more", view.at === "trash")}
             </nav>
             <Button look="solid" aria-label="Upload" onClick={() => chooser.current?.click()}><PlusIcon /></Button>

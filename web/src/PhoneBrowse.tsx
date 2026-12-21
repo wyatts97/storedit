@@ -11,7 +11,7 @@ export interface More { trash: number; onLinks: () => void; onSelect: () => void
 /** What slides up from the bottom of a phone: the lists, or everything else. */
 export default function PhoneBrowse({ what, more, onClose, ...lists }: ListsProps & { what: "lists" | "more" | "links"; more: More; onClose: () => void }) {
   const [open, setOpen] = useState(true);
-  const [section, setSection] = useState<Section>(lists.view.at === "tags" ? "tags" : lists.view.at === "folder" ? "folders" : "albums");
+  const [section, setSection] = useState<Section>(lists.view.at === "tags" || lists.view.at === "automatic" ? "tags" : lists.view.at === "folder" ? "folders" : "albums");
   const then = (f: () => void) => () => { setOpen(false); f(); };
   return (
     <Sheet open={open} onOpen={setOpen} onGone={onClose} label={what === "lists" ? "Albums, folders and tags" : what === "links" ? "Shared links" : "More"}>

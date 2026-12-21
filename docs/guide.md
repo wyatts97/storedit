@@ -24,6 +24,11 @@
 - **Sort and filter** with the button beside All, Photos and Videos. Sort by date, size, length, type or name; press the
   same one again to turn the order round. "Show only" keeps files between two dates, sizes or lengths, or of some types.
   To find a file by its name, use the search box.
+- **Automatic tags** can be turned on by an admin in Settings, for everyone. Videos get 8K, 4K, 1440p, 1080p or 720p, and
+  HDR; files get Edited, Finalized or Compressed when you do that here. They are at the top of Tags, in "Show only" and
+  in search. Turning them on reads each video once to see if it is HDR, and after that only new or changed ones. They
+  follow the file: go back to the original, and Edited is gone. Turning them off never touches your own tags. Videos
+  finalized or compressed before this version do not get those two.
 - **Find what takes up space** by sorting by Size: the largest files come first, and each picture shows its size.
 - **Storage** is the circle at the bottom of the menu on the left, or the bar at the end of More on a phone. "Storedit" is
   your whole library, trash included, plus thumbnails, edited videos and the index. "Free" is what is left on the
@@ -95,6 +100,7 @@ select them, then choose More > Compress.
 - **Size limit** lowers the quality of files that would otherwise stay large, such as grainy videos.
 - **Extra ffmpeg arguments** takes encoder options, such as `-x265-params aq-mode=3` or `-maxrate 20M`. Filters and file
   names are refused, because they could reach other files on the server.
+- **What is being made** shows in the corner. The arrow folds it into a small line, which is how it starts on a phone.
 - **A result that may be damaged or cut short** never replaces the original. It is kept in **Converted**, so you can check it.
   The list at the bottom says why, and the server log has the ffmpeg command.
 - **Replace leaves the original alone** when the result is not smaller.

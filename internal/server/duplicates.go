@@ -52,7 +52,7 @@ type twin struct {
 
 const quiet = 30 * time.Second // without an upload, before looking again
 
-// soon looks for duplicates once uploads have been quiet for a while.
+// soon looks at new files, and for duplicates, once uploads have been quiet for a while.
 func (s *Server) soon() {
 	d := &s.twins
 	d.mu.Lock()
@@ -64,6 +64,7 @@ func (s *Server) soon() {
 		d.mu.Lock()
 		d.timer = nil
 		d.mu.Unlock()
+		s.learn(context.Background())
 		s.seek(context.Background(), true)
 	})
 }

@@ -5,7 +5,7 @@ import { Portal } from "@ark-ui/react/portal";
 import { Progress } from "@ark-ui/react/progress";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, FolderStarIcon, LockIcon, PencilSimpleIcon, PlusIcon, TagIcon, XIcon } from "./icons.tsx";
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
-import { api, bytes, clock, dayShort, files, thumb, type Group, type Importing, type Kind, type Layout, type Library, type SaveTo, type Status, type Twins, type User } from "./api.ts";
+import { api, bytes, clock, dayShort, files, thumb, type Automatic, type Group, type Importing, type Kind, type Layout, type Library, type SaveTo, type Status, type Twins, type User } from "./api.ts";
 import type { Ask } from "./App.tsx";
 import { Choice } from "./Choice.tsx";
 import Compress from "./Compress.tsx";
@@ -37,6 +37,7 @@ interface Props {
   twins: Twins;
   onReview: () => void;
   onLook: () => void;
+  onAutomatic: () => void;
   onCompressed: () => void;
   onFinal: (was: number, id: number) => Promise<void>;
   /** Left is how many turned out not to be the same after all. */
@@ -190,7 +191,7 @@ function Mode({ status }: { status: Status }) {
   );
 }
 
-function Settings({ user, status: was, onScanned, onBackup, twins, onReview, onTrashed, onLook }: Props) {
+function Settings({ user, status: was, onScanned, onBackup, twins, onReview, onTrashed, onLook, onAutomatic }: Props) {
   const [status, setStatus] = useState(was);
   useEffect(() => { void api.status().then(setStatus, () => {}); }, []);
   const scan = useAction();
@@ -211,6 +212,7 @@ function Settings({ user, status: was, onScanned, onBackup, twins, onReview, onT
           })}>Look for new files now</Button>
         </section>
         <DuplicateSettings twins={twins} onReview={onReview} onTrashed={onTrashed} onLook={onLook} />
+        {user.admin && <AutomaticTags onChange={onAutomatic} />}
         {user.admin && status && (
           <section>
             <h2>Folders for new files</h2>
@@ -246,6 +248,27 @@ function Settings({ user, status: was, onScanned, onBackup, twins, onReview, onT
         </section>
       </div>
     </>
+  );
+}
+
+/** Turns automatic tags on and off, for everyone. */
+function AutomaticTags({ onChange }: { onChange: () => void }) {
+  const [now, setNow] = useState<Automatic | null>(null), [n, setN] = useState(0);
+  useEffect(() => {
+    let timer = 0, on = true;
+    const look = () => void api.automatic().then((a) => { if (on) { setNow(a); if (a.left) timer = window.setTimeout(look, 2000); } }, () => {});
+    look();
+    return () => { on = false; clearTimeout(timer); };
+  }, [n]);
+  if (!now) return null;
+  return (
+    <section>
+      <h2>Automatic tags</h2>
+      <p>4K, 1080p, HDR, Edited, Finalized and Compressed. Your own tags are not changed.</p>
+      <Switch label="Automatic tags" value={now.on ? "on" : "off"} items={[["off", "Off"], ["on", "On"]]}
+        onChange={(v) => { setNow({ ...now, on: v === "on", left: 0 }); void api.setAutomatic(v === "on").then(onChange, (e) => say((e as Error).message)).finally(() => setN((k) => k + 1)); }} />
+      {now.on && now.left > 0 && <p className="hint" role="status">Checking {now.left === 1 ? "a video" : `${now.left.toLocaleString("en")} videos`} for HDR…</p>}
+    </section>
   );
 }
 

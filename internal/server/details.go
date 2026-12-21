@@ -22,6 +22,8 @@ type Details struct {
 	Name   []int     `json:"n"` // place among all names in alphabetical order
 	Types  []string  `json:"types"`
 	Starts []initial `json:"starts"`
+	Auto   []int     `json:"a"`     // automatic tags, a bit for each of Autos
+	Autos  []string  `json:"autos"` // none when they are off
 }
 
 // initial is a first letter and the place of the first name that has it.
@@ -51,7 +53,22 @@ func (s *Server) details(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	d := Details{ID: make([]int64, len(l)), Size: make([]int64, len(l)), Type: make([]int, len(l)), Name: make([]int, len(l)), Types: []string{}, Starts: []initial{}}
+	auto, err := s.automatics(r.Context(), `f.gone = 0 AND f.kind < 3 AND f.hidden = 0`)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	tags := make(map[int64]int, len(auto))
+	for _, t := range auto {
+		tags[t.id] = t.tags
+	}
+	d := Details{ID: make([]int64, len(l)), Size: make([]int64, len(l)), Type: make([]int, len(l)), Name: make([]int, len(l)), Types: []string{}, Starts: []initial{}, Auto: []int{}, Autos: []string{}}
+	if s.automaticOn(r.Context()) {
+		d.Autos = automatic
+		for _, x := range l {
+			d.Auto = append(d.Auto, tags[x.id])
+		}
+	}
 	seen := map[string]int{}
 	for _, x := range l {
 		if _, ok := seen[x.ext]; !ok {

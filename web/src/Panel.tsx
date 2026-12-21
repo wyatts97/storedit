@@ -19,6 +19,7 @@ export interface PanelProps {
   onAdd: (kind: Kind) => void;
   onTake: (kind: Kind, id: number) => void;
   onGo: (kind: Kind, g: Group) => void;
+  onAutomatic: (name: string) => void;
   onTrash: () => void;
   /** Light and colour waiting to be pasted. */
   copied: Recipe | null;
@@ -67,6 +68,7 @@ export function Details({ lib, i, studio, changes, trashed, copied, ...on }: Pan
             <button aria-label={`Take out of ${g.name}`} onClick={() => on.onTake(kind, g.id)}><XIcon /></button>
           </span>
         ))}
+        {kind === "tags" && now?.automatic.map((t) => <span className="chip" key={t}><button title="Automatic tag" onClick={() => on.onAutomatic(t)}>{t}</button></span>)}
         <Button look="small" onClick={() => on.onAdd(kind)}><PlusIcon />Add</Button>
       </div>
     </section>

@@ -31,9 +31,14 @@ export interface Details {
   types: string[];
   /** Each first letter, and the place of the first name that has it. */
   starts: { letter: string; at: number }[];
+  /** Automatic tags: a bit for each of autos, which is empty while they are off. */
+  a: number[];
+  autos: string[];
 }
 
 export interface Group { id: number; name: string; count: number }
+/** Tags the server works out by itself. Left is how many videos it still has to read for them. */
+export interface Automatic { on: boolean; left: number; tags: { name: string; count: number }[] }
 export interface Version { id: number; by: string; made: number; recipe: Recipe }
 export interface Choice { file: number; edit: number }
 /** What a copy should be. Level goes from 1, high, to 3, small. Side is the short side of a video and the long side of a photo. Fit is in bytes. */
@@ -53,7 +58,7 @@ export interface Related { id: number; name: string; size: number }
 export interface Item {
   id: number; dir: string; name: string; size: number; kind: 1 | 2;
   w: number; h: number; durationMs: number; taken: number; type: string;
-  favourite: boolean; uploaded: boolean; albums: Group[]; tags: Group[];
+  favourite: boolean; uploaded: boolean; albums: Group[]; tags: Group[]; automatic: string[];
   /** The edit that is shown, 0 for none. The sizes above are what it looks like with it. */
   edit: number; recipe: Recipe; editable: boolean;
   /** Every edit ever saved, newest first. */
@@ -173,6 +178,9 @@ export const api = {
   dropJob: (id: number) => run("DELETE", `/api/jobs/${id}`),
 
   groups: (kind: Kind) => get<Group[]>(`/api/${kind}`),
+  automatic: () => get<Automatic>("/api/automatic"),
+  setAutomatic: (on: boolean) => run("PUT", "/api/automatic", { on }),
+  automaticFiles: (name: string, s?: AbortSignal) => get<number[]>(`/api/automatic/${encodeURIComponent(name)}/files`, s),
   members: (kind: Kind, id: number, s?: AbortSignal) => get<number[]>(`/api/${kind}/${id}/files`, s),
   put: (kind: Kind, name: string, ids: number[] = []) => post<Group>(`/api/${kind}`, { name, ids }),
   take: (kind: Kind, id: number, ids: number[]) => run("POST", `/api/${kind}/${id}/remove`, { ids }),

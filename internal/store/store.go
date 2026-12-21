@@ -174,7 +174,16 @@ CREATE TABLE replaced (
 CREATE INDEX replaced_file ON replaced (file);
 CREATE INDEX replaced_size ON replaced (size);`
 
-const version = 8
+// Version 9: automatic tags. made says what Storedit did to make the file, as bits: 1 its
+// edit was finalized, 2 compressed, 4 a copy with an edit. hdr was read when the file and
+// its edit had the stamp hdrat.
+const automatic = `
+ALTER TABLE files ADD COLUMN made INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE files ADD COLUMN hdr INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE files ADD COLUMN hdrat INTEGER NOT NULL DEFAULT -1;
+UPDATE files SET made = 4 WHERE source > 0 AND dir = 'Edited';`
+
+const version = 9
 
 // migrate brings an older database up to date, or fills a new one.
 func migrate(ctx context.Context, db *sql.DB) error {
@@ -196,7 +205,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'files'`).Scan(&old); err != nil {
 		return err
 	}
-	later := []string{editing, sharing, studio, hiding, backup, alike, compressed} // versions 2 to 8
+	later := []string{editing, sharing, studio, hiding, backup, alike, compressed, automatic} // versions 2 to 9
 	steps := append([]string{files, projects, rest}, later...)
 	if have > 0 {
 		steps = later[have-1:]

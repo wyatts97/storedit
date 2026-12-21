@@ -181,6 +181,7 @@ func (s *Server) show(ctx context.Context, l []choice) error {
 	}
 	s.stale.Store(true)
 	s.dropStopped(ctx)
+	s.learn(ctx)
 	for _, c := range again {
 		if _, err := s.queue(ctx, "edit", c.File, c.Edit, "{}", ""); err != nil {
 			return err
@@ -237,7 +238,7 @@ func (s *Server) finalizeOne(ctx context.Context, i Item) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	id, err := s.replace(ctx, i, made, i.ext, meta.Info{Orientation: 1, Width: c.W, Height: c.H, Duration: time.Duration(c.Length * float64(time.Second))}, key)
+	id, err := s.replace(ctx, i, made, i.ext, meta.Info{Orientation: 1, Width: c.W, Height: c.H, Duration: time.Duration(c.Length * float64(time.Second))}, key, madeFinal)
 	if err != nil {
 		return 0, err
 	}
@@ -250,6 +251,7 @@ func (s *Server) finalizeOne(ctx context.Context, i Item) (int64, error) {
 	})
 	if err == nil {
 		s.dropEdited([]int64{i.ID}) // the other versions
+		s.learn(ctx)
 	}
 	s.stale.Store(true)
 	return id, err
@@ -431,7 +433,11 @@ func (s *Server) keepMade(ctx context.Context, tmp, dir, name string, info meta.
 	os.Chtimes(tmp, info.Taken, info.Taken) // so the date is right even if the index is ever made again
 	id, err := s.keep(ctx, tmp, dir, name, info)
 	if err == nil {
-		_, err = s.Store.W.ExecContext(ctx, `UPDATE files SET source = ? WHERE id = ?`, from, id)
+		made := 0
+		if dir == "Edited" {
+			made = madeEdit
+		}
+		_, err = s.Store.W.ExecContext(ctx, `UPDATE files SET source = ?, made = ? WHERE id = ?`, from, made, id)
 	}
 	return id, err
 }

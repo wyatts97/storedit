@@ -149,6 +149,7 @@ func (s *Server) Work(ctx context.Context) {
 		default:
 			log.Printf("made %s in %v", j.Name, time.Since(start).Round(100*time.Millisecond))
 			s.Store.W.ExecContext(ctx, `DELETE FROM jobs WHERE id = ?`, j.ID)
+			s.learn(ctx)
 		}
 		s.work.mu.Lock()
 		s.work.id = 0

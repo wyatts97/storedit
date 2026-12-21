@@ -63,6 +63,7 @@ type Server struct {
 	working   working
 	trying    sync.Mutex // one trial of compression at a time
 	finishing sync.Mutex // one edit is finalized at a time
+	learning  learning
 }
 
 // Library is column-shaped: one array per field. For 50,000 files that is
@@ -127,6 +128,7 @@ func (s *Server) Prepare(ctx context.Context) {
 	for n, i := range all {
 		l[n] = s.source(i)
 	}
+	s.learn(ctx)
 	s.seek(ctx, false) // the same files need no thumbnails, so they show at once
 	start := time.Now()
 	if n := s.Thumbs.Fill(ctx, l); n > 0 {
@@ -284,24 +286,27 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"PATCH /api/uploads/{id}":  m(s.sendUpload),
 		"DELETE /api/uploads/{id}": m(s.cancelUpload),
 
-		"GET /api/favourites":          m(s.favourites),
-		"POST /api/favourites/add":     m(s.favourite(true)),
-		"POST /api/favourites/remove":  m(s.favourite(false)),
-		"GET /api/albums":              m(s.albums),
-		"POST /api/albums":             m(s.putAlbum),
-		"PATCH /api/albums/{id}":       m(s.rename("albums")),
-		"DELETE /api/albums/{id}":      m(s.remove("albums")),
-		"GET /api/albums/{id}/files":   m(s.albumFiles),
-		"POST /api/albums/{id}/remove": m(s.take(`DELETE FROM album_files WHERE album = ? AND file IN (SELECT value FROM json_each(?))`)),
-		"GET /api/tags":                m(s.tags),
-		"POST /api/tags":               m(s.putTag),
-		"PATCH /api/tags/{id}":         m(s.rename("tags")),
-		"DELETE /api/tags/{id}":        m(s.remove("tags")),
-		"GET /api/tags/{id}/files":     m(s.tagFiles),
-		"POST /api/tags/{id}/remove":   m(s.take(`DELETE FROM tag_files WHERE tag = ? AND file IN (SELECT value FROM json_each(?))`)),
-		"POST /api/trash":              m(s.trash(true)),
-		"POST /api/trash/restore":      m(s.trash(false)),
-		"POST /api/trash/delete":       a(s.erase),
+		"GET /api/favourites":             m(s.favourites),
+		"POST /api/favourites/add":        m(s.favourite(true)),
+		"POST /api/favourites/remove":     m(s.favourite(false)),
+		"GET /api/albums":                 m(s.albums),
+		"POST /api/albums":                m(s.putAlbum),
+		"PATCH /api/albums/{id}":          m(s.rename("albums")),
+		"DELETE /api/albums/{id}":         m(s.remove("albums")),
+		"GET /api/albums/{id}/files":      m(s.albumFiles),
+		"POST /api/albums/{id}/remove":    m(s.take(`DELETE FROM album_files WHERE album = ? AND file IN (SELECT value FROM json_each(?))`)),
+		"GET /api/tags":                   m(s.tags),
+		"POST /api/tags":                  m(s.putTag),
+		"PATCH /api/tags/{id}":            m(s.rename("tags")),
+		"DELETE /api/tags/{id}":           m(s.remove("tags")),
+		"GET /api/tags/{id}/files":        m(s.tagFiles),
+		"POST /api/tags/{id}/remove":      m(s.take(`DELETE FROM tag_files WHERE tag = ? AND file IN (SELECT value FROM json_each(?))`)),
+		"GET /api/automatic":              m(s.listAutomatic),
+		"PUT /api/automatic":              a(s.setAutomatic),
+		"GET /api/automatic/{name}/files": m(s.automaticFiles),
+		"POST /api/trash":                 m(s.trash(true)),
+		"POST /api/trash/restore":         m(s.trash(false)),
+		"POST /api/trash/delete":          a(s.erase),
 
 		"GET /api/duplicates":           m(s.listDuplicates),
 		"POST /api/duplicates/keep":     m(s.keepOne),
@@ -453,11 +458,12 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 		}
 		ids = append(ids, id)
 	}
-	if err := rows.Err(); err != nil {
+	auto, err := s.withAutomatic(r.Context(), strings.TrimSpace(r.FormValue("q")))
+	if err := errors.Join(err, rows.Err()); err != nil {
 		fail(w, err)
 		return
 	}
-	reply(w, ids)
+	reply(w, append(ids, auto...))
 }
 
 type Item struct {
@@ -566,6 +572,7 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 		Uploaded  bool            `json:"uploaded"`
 		Albums    []group         `json:"albums"`
 		Tags      []group         `json:"tags"`
+		Automatic []string        `json:"automatic"`
 		Editable  bool            `json:"editable"`
 		Recipe    json.RawMessage `json:"recipe"`  // the edit that is shown
 		History   []version       `json:"history"` // newest first
@@ -573,7 +580,7 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 		Source    *related        `json:"source"` // what this was made from
 		Copies    []related       `json:"copies"`
 		Until     int64           `json:"until"` // when it leaves the trash by itself, or 0
-	}{Item: i, Uploaded: i.Root == store.Uploads, Editable: s.canEdit(i), Recipe: json.RawMessage("{}"),
+	}{Item: i, Uploaded: i.Root == store.Uploads, Editable: s.canEdit(i), Recipe: json.RawMessage("{}"), Automatic: []string{},
 		Original: map[string]any{"w": i.W, "h": i.H, "durationMs": i.Dur}}
 	if i.Edit > 0 { // describe what people see, and what /api/file sends
 		out.Recipe, out.W, out.H = json.RawMessage(i.body), i.ew, i.eh
@@ -593,6 +600,15 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil {
 		out.Tags, err = collect(ctx, db, scanGroup, `SELECT t.id, t.name, 0 FROM tag_files x JOIN tags t ON t.id = x.tag WHERE x.file = ? ORDER BY t.name`, i.ID)
+	}
+	if err == nil {
+		var l []tagged
+		l, err = s.automatics(ctx, `f.id = ?`, i.ID)
+		for n, name := range automatic {
+			if len(l) > 0 && l[0].tags>>n&1 == 1 {
+				out.Automatic = append(out.Automatic, name)
+			}
+		}
 	}
 	if err == nil {
 		out.History, err = collect(ctx, db, scanVersion, `SELECT id, by, made, body FROM edits WHERE file = ? ORDER BY id DESC`, i.ID)

@@ -46,6 +46,7 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 - Uses your existing folders in place and picks up new files on its own
 - Fast grid, full-screen viewer, albums, tags, favourites, search and trash
 - Sort by date, size, length, type or name, and filter by date, size, length and type, to find your biggest files at once
+- Automatic tags, if you turn them on: 4K, 1080p, HDR, Edited, Finalized, Compressed
 - Finds duplicates by itself, identical or only looking the same, and compares them side by side
 - JPEG, PNG, GIF, WebP and HEIC photos; MP4, MOV, M4V, MKV and WebM videos
 - Resumable uploads that show every file with its picture and progress, filed by date in plain folders: year and month, year, day, or one folder

@@ -126,6 +126,10 @@ svg .on, [data-liked] svg .off { display: none; }
 .sorter legend { padding: 0 0 6px; color: var(--dim); font-size: 14px; }
 .between { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 14px; }
 .sorter .input { flex: 1; min-width: 0; height: 40px; padding: 0 10px; color: var(--text); font-size: 15px; }
+.autos { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 8px 12px; }
+.autos small { color: var(--dim); font-variant-numeric: tabular-nums; }
+.autos [aria-current] { background: var(--accent); color: var(--on-accent); }
+.autos [aria-current] small { color: inherit; }
 .sorter-foot { flex: none; align-items: center; padding: 8px 4px 4px; border-top: 1px solid var(--line); }
 .sorter-foot .hint { padding: 0 8px; }
 .title.bare { position: absolute; z-index: 1; right: 92px; min-height: 0; padding-top: 4px; }
@@ -184,7 +188,8 @@ svg .on, [data-liked] svg .off { display: none; }
 .card strong { display: block; margin-bottom: 9px; font-size: 14.5px; font-weight: 650; overflow-wrap: anywhere; }
 .card dl { grid-template-columns: 58px 1fr; gap: 4px 12px; margin: 0; font-variant-numeric: tabular-nums; }
 
-.trays { position: absolute; z-index: 4; right: 24px; bottom: 26px; display: grid; gap: 10px; width: 320px; max-width: calc(100% - 32px); }
+.trays { position: absolute; z-index: 4; right: 24px; bottom: 26px; display: grid; gap: 10px; width: 320px; max-width: calc(100% - 32px); pointer-events: none; }
+.trays > * { pointer-events: auto; }
 .trays.up { bottom: 104px; }
 .tray { padding: 12px 14px 14px 16px; border-radius: 20px; font-size: 14px; animation: rise 0.18s ease-out; }
 .tray > div:first-child { display: flex; align-items: center; justify-content: space-between; min-height: 34px; }
@@ -193,6 +198,13 @@ svg .on, [data-liked] svg .off { display: none; }
 .tray > div:first-child strong { flex: 1; }
 .tray ul { max-height: 260px; overflow: auto; }
 .tray li { padding: 3px 0; overflow-wrap: anywhere; }
+.pill { position: relative; justify-self: end; display: flex; align-items: center; gap: 8px; max-width: 100%; height: 44px; padding: 0 14px 0 16px; border-radius: 22px; overflow: hidden; font-size: 14px; font-weight: 550; font-variant-numeric: tabular-nums; animation: rise 0.18s ease-out; }
+.pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill svg { flex: none; width: 14px; height: 14px; rotate: 180deg; color: var(--dim); }
+.pill[data-bad] span { color: var(--bad); }
+.pill i { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); transition: width 0.3s linear; }
+.pills { justify-self: end; display: flex; gap: 8px; max-width: 100%; }
+.pills .btn { flex: none; width: 44px; height: 44px; border-radius: 50%; }
 .job { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 8px; }
 .job > span { color: var(--dim); }
 .job b { display: block; color: var(--text); font-weight: 550; }

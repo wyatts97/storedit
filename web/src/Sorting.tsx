@@ -65,18 +65,20 @@ function Fields({ sort, onSort, filters, onFilters, extra }: Inside) {
       <Between label="Date" from={filters.after} to={filters.before} onFrom={set("after")} onTo={set("before")} type="date" />
       <Between label="Size in MB" from={filters.over} to={filters.under} onFrom={set("over")} onTo={set("under")} {...number} />
       <Between label="Length in minutes" from={filters.longer} to={filters.shorter} onFrom={set("longer")} onTo={set("shorter")} {...number} />
-      {extra && extra.types.length > 1 && (
-        <fieldset>
-          <legend>Type</legend>
-          <div className="shapes">
-            {extra.types.map((t) => {
-              const on = filters.types.includes(t);
-              return <Button key={t} look="soft small" aria-pressed={on} onClick={() => onFilters({ ...filters, types: on ? filters.types.filter((x) => x !== t) : [...filters.types, t] })}>{t}</Button>;
-            })}
-          </div>
-        </fieldset>
-      )}
+      {extra && extra.types.length > 1 && <Several label="Type" all={extra.types} on={filters.types} onSet={(types) => onFilters({ ...filters, types })} />}
+      {extra && extra.autos.length > 0 && <Several label="Automatic tags" all={extra.autos} on={filters.autos} onSet={(autos) => onFilters({ ...filters, autos })} />}
     </>
+  );
+}
+
+function Several({ label, all, on, onSet }: { label: string; all: string[]; on: string[]; onSet: (l: string[]) => void }) {
+  return (
+    <fieldset>
+      <legend>{label}</legend>
+      <div className="shapes">
+        {all.map((t) => <Button key={t} look="soft small" aria-pressed={on.includes(t)} onClick={() => onSet(on.includes(t) ? on.filter((x) => x !== t) : [...on, t])}>{t}</Button>)}
+      </div>
+    </fieldset>
   );
 }
 

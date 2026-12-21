@@ -1,13 +1,15 @@
 import { createTreeCollection, TreeView } from "@ark-ui/react/tree-view";
 import { CaretRightIcon, FolderIcon, FolderStarIcon, LockIcon, PaintBrushIcon, PaletteIcon, PlusIcon, TagIcon } from "./icons.tsx";
 import { useEffect, useMemo, useState } from "react";
-import { api, dayShort, files, type Group, type Kind, type Library, type Project, type Share } from "./api.ts";
+import { api, dayShort, files, type Automatic, type Group, type Kind, type Library, type Project, type Share } from "./api.ts";
 import type { View } from "./App.tsx";
+import { Button } from "./ui.tsx";
 
 export type Section = Kind | "folders" | "studio" | "links";
 export interface ListsProps {
   view: View;
   groups: Record<Kind, Group[]>;
+  automatic: Automatic | null;
   lib: Library | null;
   projects: Project[];
   onGo: (v: View) => void;
@@ -19,7 +21,17 @@ export function List({ section, ...p }: ListsProps & { section: Section }) {
   if (section === "folders") return <Folders {...p} />;
   if (section === "studio") return <Projects {...p} />;
   if (section === "links") return <Links {...p} />;
-  return <Groups key={section} kind={section} {...p} />;
+  return <>{section === "tags" && <Autos {...p} />}<Groups key={section} kind={section} {...p} /></>;
+}
+
+/** Tags Storedit gives by itself, apart from those people made. */
+function Autos({ automatic, view, onGo }: ListsProps) {
+  if (!automatic?.tags.length) return null;
+  return (
+    <div className="autos" role="group" aria-label="Automatic tags">
+      {automatic.tags.map((t) => <Button key={t.name} look="small soft" aria-current={(view.at === "automatic" && view.name === t.name) || undefined} onClick={() => onGo({ at: "automatic", name: t.name })}>{t.name}<small>{t.count.toLocaleString("en")}</small></Button>)}
+    </div>
+  );
 }
 
 function Groups({ kind, groups, view, onGo }: ListsProps & { kind: Kind }) {

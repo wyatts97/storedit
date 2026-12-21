@@ -7,7 +7,7 @@ const DAY = 86400, day = (s: string) => Date.parse(s) / 1000;
 // Newest first, as the server sends it.
 const lib = { id: [5, 4, 3, 2, 1], t: [day("2026-03-02") + 50000, day("2026-03-01"), day("2025-12-31") + DAY - 1, day("2025-12-31"), day("2020-01-01")], k: [2, 1, 2, 1, 2], d: [900, 0, 100, 0, 900] };
 // In another order, and with a file the page does not show.
-const details: Details = { id: [1, 2, 3, 4, 5, 9], s: [2_000_000, 300, 45_000, 300, 700_000, 1], x: [2, 0, 1, 1, 2, 0], n: [4, 0, 3, 1, 2, 5], types: ["HEIC", "JPEG", "MP4"], starts: [{ letter: "0–9", at: 0 }, { letter: "I", at: 2 }] };
+const details: Details = { id: [1, 2, 3, 4, 5, 9], s: [2_000_000, 300, 45_000, 300, 700_000, 1], x: [2, 0, 1, 1, 2, 0], n: [4, 0, 3, 1, 2, 5], types: ["HEIC", "JPEG", "MP4"], a: [0b0001, 0b0010, 0b0100, 0, 0b0110, 0], autos: ["4K", "1080p", "HDR", "Edited"], starts: [{ letter: "0–9", at: 0 }, { letter: "I", at: 2 }] };
 const x = align(lib, details), all = Int32Array.from([0, 1, 2, 3, 4]);
 const ids = (by: By, up: boolean, order = all) => Array.from(arrange(lib, order, { by, up }, x), (i) => lib.id[i]);
 
@@ -38,6 +38,9 @@ test("filters keep what lies between, ends included", () => {
   assert.deepEqual(kept({ longer: "1.5" }), [5, 1]);
   assert.deepEqual(kept({ shorter: "1" }), [3], "photos have no length");
   assert.deepEqual(kept({ types: ["MP4", "HEIC"], under: "1000" }), [5, 2]);
+  assert.deepEqual(kept({ autos: ["4K", "1080p"] }), [5, 2, 1], "any of the sizes");
+  assert.deepEqual(kept({ autos: ["4K", "1080p", "HDR"] }), [5], "and all of the others");
+  assert.deepEqual(kept({ autos: ["Edited"] }), []);
 });
 
 test("the library alone is enough for dates and lengths", () => {

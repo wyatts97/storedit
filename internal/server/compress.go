@@ -246,7 +246,10 @@ func (s *Server) compressOne(ctx context.Context, i Item, in compression, tmp fu
 	}
 	ext := filepath.Ext(out)
 	if in.Keep || doubt.Why != "" {
-		_, err := s.keepMade(context.WithoutCancel(ctx), out, "Converted", renamed(cleanName(i.Name), "compressed", ext), info, i.ID, i.Taken)
+		id, err := s.keepMade(context.WithoutCancel(ctx), out, "Converted", renamed(cleanName(i.Name), "compressed", ext), info, i.ID, i.Taken)
+		if err == nil {
+			_, err = s.Store.W.ExecContext(context.WithoutCancel(ctx), `UPDATE files SET made = ? WHERE id = ?`, madeSmall, id)
+		}
 		if err == nil && doubt.Why != "" {
 			log.Printf("compressing %s: %v", i.Name, doubt)
 			return clip.Message(doubt.Why + " It is in Converted, so you can check it. The original stayed.")
@@ -267,13 +270,13 @@ func (s *Server) compressOne(ctx context.Context, i Item, in compression, tmp fu
 	if err := s.untouched(ctx, i); err != nil { // it can take an hour to get here
 		return err
 	}
-	_, err = s.replace(context.WithoutCancel(ctx), i, out, ext, info, key)
+	_, err = s.replace(context.WithoutCancel(ctx), i, out, ext, info, key, madeSmall)
 	return err
 }
 
 // replace puts a finished file in the folder of the original, gives it all the
-// original had, and moves the original to the trash.
-func (s *Server) replace(ctx context.Context, i Item, tmp, ext string, info meta.Info, key string) (int64, error) {
+// original had, and moves the original to the trash. done is what was done to it.
+func (s *Server) replace(ctx context.Context, i Item, tmp, ext string, info meta.Info, key string, done int) (int64, error) {
 	base := s.Uploads
 	if i.Root == store.Media {
 		base = s.Root
@@ -291,7 +294,7 @@ func (s *Server) replace(ctx context.Context, i Item, tmp, ext string, info meta
 			q    string
 			args []any
 		}{
-			{`UPDATE files SET source = ?1, label = CASE WHEN name = ?2 THEN '' ELSE ?2 END WHERE id = ?3`, []any{i.ID, named(i.Name), id}},
+			{`UPDATE files SET source = ?1, label = CASE WHEN name = ?2 THEN '' ELSE ?2 END, made = (SELECT made FROM files WHERE id = ?1) | ?4 WHERE id = ?3`, []any{i.ID, named(i.Name), id, done}},
 			{`INSERT OR IGNORE INTO rule_files (rule, file) SELECT rule, ? FROM rule_files WHERE file = ?`, []any{id, i.ID}},
 			{`UPDATE imported SET file = ? WHERE file = ?`, []any{id, i.ID}},
 			{`UPDATE replaced SET file = ? WHERE file = ?`, []any{id, i.ID}},
