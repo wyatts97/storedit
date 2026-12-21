@@ -1,7 +1,7 @@
 import { ark } from "@ark-ui/react/factory";
 import { Portal } from "@ark-ui/react/portal";
 import { Tooltip } from "@ark-ui/react/tooltip";
-import type { ComponentProps, ReactNode } from "react";
+import { useId, type ComponentProps, type ReactNode } from "react";
 
 /** A short explanation that shows on hover or focus, in place of text on the page. The child is one button. */
 export function Tip({ tip, children }: { tip: ReactNode; children: ReactNode }) {
@@ -24,11 +24,23 @@ export function Button({ look = "", busy, className = "", children, ...p }: Comp
   );
 }
 
-export const Mark = () => (
-  <svg viewBox="0 0 24 24" aria-hidden fill="var(--accent)">
-    <path d="M5 3h14a2 2 0 0 1 2 2v4.5H9.5a2.5 2.5 0 0 0 0 5H21V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" /><circle cx="17.5" cy="12" r="2.2" />
-  </svg>
-);
+/** The app icon's two drawers (see scripts/make-icons.mjs), with the handles cut out so the page shows through. */
+export function Mark() {
+  const id = useId();
+  return (
+    <svg viewBox="128 128 256 256" aria-hidden>
+      <mask id={id}>
+        <rect x="128" y="128" width="256" height="256" fill="#fff" />
+        <rect x="184" y="184" width="144" height="20" rx="10" /><rect x="222" y="308" width="68" height="20" rx="10" />
+      </mask>
+      <g mask={`url(#${CSS.escape(id)})`}>
+        <rect x="136" y="140" width="240" height="108" rx="28" fill="#d97757" />
+        <rect x="136" y="264" width="240" height="108" rx="28" fill="#b45f3f" />
+      </g>
+      <circle cx="290" cy="194" r="25" fill="#f1ece4" />
+    </svg>
+  );
+}
 
 export function Note({ title, children }: { title: string; children?: ReactNode }) {
   return <div className="note" role="status"><strong>{title}</strong>{children && <p>{children}</p>}</div>;
