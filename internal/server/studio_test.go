@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -104,10 +105,12 @@ func TestStudio(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Music is for the studio only.
-	if _, b, _ := do(t, "GET", api+"library", ""); strings.Contains(b, `,3`) && strings.Count(b, `"k":[`) == 1 && strings.Contains(b[strings.Index(b, `"k":[`):strings.Index(b, `"d":[`)], "3") {
+	_, b, _ := do(t, "GET", api+"library", "")
+	var shown struct{ K []int }
+	if err := json.Unmarshal([]byte(b), &shown); err != nil || len(shown.K) != 2 || slices.Contains(shown.K, 3) {
 		t.Errorf("the library shows music: %s", b)
 	}
-	_, b, _ := do(t, "GET", api+"studio/sounds", "")
+	_, b, _ = do(t, "GET", api+"studio/sounds", "")
 	var sounds []medium
 	json.Unmarshal([]byte(b), &sounds)
 	if len(sounds) != 2 {

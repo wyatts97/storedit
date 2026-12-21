@@ -47,8 +47,12 @@ type Clip struct {
 	Codec, Pix    string // such as h264 and yuv420p
 	Sound         string // such as aac
 	Size          int64
-	square        bool // its pixels are, as nearly all are
-	video         int  // stream number
+	Bits          int      // a second, of the picture alone; 0 when the file does not say
+	Frames        int      // 0 when the file does not say
+	Sounds        []string // the kind of every sound track
+	Texts         int      // subtitle tracks
+	square        bool     // its pixels are, as nearly all are
+	video         int      // stream number
 	Audio         bool
 	colours       string // how they are stored, such as bt709; often empty
 	same          string // files with the same text here can be joined without encoding
@@ -66,7 +70,7 @@ func (t Tool) Probe(ctx context.Context, path string) (c Clip, err error) {
 		Streams []struct {
 			Index                                                                                   int
 			Codec_type, Codec_name, Pix_fmt, Color_transfer, Color_space, Avg_frame_rate, Time_base string
-			Extradata_hash, Sample_rate, Duration, Sample_aspect_ratio                              string
+			Extradata_hash, Sample_rate, Duration, Sample_aspect_ratio, Bit_rate, Nb_frames         string
 			Width, Height, Channels                                                                 int
 			Disposition                                                                             struct{ Attached_pic int }
 			Side_data_list                                                                          []struct{ Rotation float64 }
@@ -80,10 +84,18 @@ func (t Tool) Probe(ctx context.Context, path string) (c Clip, err error) {
 	c.Start, _ = strconv.ParseFloat(in.Format.Start_time, 64)
 	c.Size, _ = strconv.ParseInt(in.Format.Size, 10, 64)
 	for _, s := range in.Streams {
+		switch s.Codec_type {
+		case "audio":
+			c.Sounds = append(c.Sounds, s.Codec_name)
+		case "subtitle":
+			c.Texts++
+		}
 		switch {
 		case s.Codec_type == "video" && c.video < 0 && s.Disposition.Attached_pic == 0:
 			c.video, c.W, c.H, c.Codec, c.Pix = s.Index, s.Width, s.Height, s.Codec_name, s.Pix_fmt
 			c.colours = s.Color_space
+			c.Bits, _ = strconv.Atoi(s.Bit_rate)
+			c.Frames, _ = strconv.Atoi(s.Nb_frames)
 			for _, d := range s.Side_data_list {
 				if d.Rotation != 0 {
 					c.Rotation = int(math.Round(d.Rotation))

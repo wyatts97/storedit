@@ -61,6 +61,7 @@ type Server struct {
 	immich    importing
 	twins     duplicates
 	working   working
+	trying    sync.Mutex // one trial of compression at a time
 }
 
 // Library is column-shaped: one array per field. For 50,000 files that is
@@ -83,6 +84,7 @@ func (s *Server) Rescan(ctx context.Context) error {
 	defer s.busy.Store(false)
 	s.found.Store(0)
 	s.tidy(ctx)
+	s.expire(ctx)
 	var res scan.Result
 	for place, root := range []string{store.Media: s.Root, store.Uploads: s.Uploads} {
 		if _, err := os.Stat(root); place == store.Uploads && errors.Is(err, fs.ErrNotExist) {
@@ -237,16 +239,17 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) routes() map[string]http.HandlerFunc {
 	m, a := s.member, s.admin
 	return map[string]http.HandlerFunc{
-		"GET /api/library":      m(s.getLibrary),
-		"GET /api/trash":        m(s.getTrash),
-		"GET /api/search":       m(s.search),
-		"GET /api/status":       m(s.status),
-		"GET /api/storage":      m(s.storage),
-		"POST /api/scan":        m(s.rescan),
-		"GET /api/items/{id}":   m(s.item),
-		"GET /api/thumb/{id}":   m(s.thumb),
-		"GET /api/preview/{id}": m(s.preview),
-		"GET /api/file/{id}":    m(s.file),
+		"GET /api/library":         m(s.getLibrary),
+		"GET /api/trash":           m(s.getTrash),
+		"GET /api/library/details": m(s.details),
+		"GET /api/search":          m(s.search),
+		"GET /api/status":          m(s.status),
+		"GET /api/storage":         m(s.storage),
+		"POST /api/scan":           m(s.rescan),
+		"GET /api/items/{id}":      m(s.item),
+		"GET /api/thumb/{id}":      m(s.thumb),
+		"GET /api/preview/{id}":    m(s.preview),
+		"GET /api/file/{id}":       m(s.file),
 
 		"POST /api/items/{id}/edits": m(s.saveEdit),
 		"POST /api/items/{id}/copy":  m(s.saveCopy),
@@ -258,6 +261,8 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"POST /api/join":             m(s.join),
 		"PATCH /api/items/{id}":      m(s.renameFile),
 		"POST /api/convert":          m(s.convert),
+		"GET /api/compress/{id}":     a(s.tryCompress),
+		"POST /api/compress":         a(s.compress),
 		"GET /api/jobs":              m(s.listJobs),
 		"DELETE /api/jobs/{id}":      m(s.dropJob),
 		"DELETE /api/jobs":           m(s.dropJobs),
@@ -564,6 +569,7 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 		Original  map[string]any  `json:"original"`
 		Source    *related        `json:"source"` // what this was made from
 		Copies    []related       `json:"copies"`
+		Until     int64           `json:"until"` // when it leaves the trash by itself, or 0
 	}{Item: i, Uploaded: i.Root == store.Uploads, Editable: s.canEdit(i), Recipe: json.RawMessage("{}"),
 		Original: map[string]any{"w": i.W, "h": i.H, "durationMs": i.Dur}}
 	if i.Edit > 0 { // describe what people see, and what /api/file sends
@@ -578,6 +584,9 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 	db, ctx := s.Store.R, r.Context()
 	if err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM favourites WHERE user = ? AND file = ?)`, who(r).ID, i.ID).Scan(&out.Favourite); err == nil {
 		out.Albums, err = collect(ctx, db, scanGroup, `SELECT a.id, a.name, 0 FROM album_files x JOIN albums a ON a.id = x.album WHERE x.file = ? ORDER BY a.name`, i.ID)
+	}
+	if err == nil {
+		err = db.QueryRowContext(ctx, `SELECT coalesce((SELECT until FROM files WHERE id = ? AND trashed > 0 AND id IN (SELECT was FROM replaced)), 0)`, i.ID).Scan(&out.Until)
 	}
 	if err == nil {
 		out.Tags, err = collect(ctx, db, scanGroup, `SELECT t.id, t.name, 0 FROM tag_files x JOIN tags t ON t.id = x.tag WHERE x.file = ? ORDER BY t.name`, i.ID)

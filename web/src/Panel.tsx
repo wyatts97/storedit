@@ -2,7 +2,7 @@ import { Collapsible } from "@ark-ui/react/collapsible";
 import { Editable } from "@ark-ui/react/editable";
 import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, CaretDownIcon, ClipboardTextIcon, CopyIcon, LinkIcon, PaintBrushIcon, PaletteIcon, PencilSimpleIcon, PlusIcon, SlidersHorizontalIcon, XIcon } from "./icons.tsx";
 import { useEffect, useState } from "react";
-import { api, bytes, clock, dayName, type Group, type Item, type Kind, type Library } from "./api.ts";
+import { api, bytes, clock, dayName, dayShort, type Group, type Item, type Kind, type Library } from "./api.ts";
 import { lookOf, type Recipe } from "./edit/recipe.ts";
 import { Button, fail } from "./ui.tsx";
 
@@ -94,6 +94,7 @@ export function Details({ lib, i, studio, changes, trashed, copied, ...on }: Pan
       {!trashed && now && <Edits item={now} copied={copied} {...on} />}
       {!trashed && <div className="two go"><Button look="soft" onClick={on.onShare}><LinkIcon />Share</Button><Button look="soft" onClick={on.onConvert}><ArrowsClockwiseIcon />Convert</Button></div>}
       {!trashed && on.onEdit && now?.editable && <Button look="solid go" onClick={on.onEdit}><SlidersHorizontalIcon />Edit</Button>}
+      {trashed && now && now.until > 0 && <p className="hint">A smaller file took its place. This one is deleted for good on {dayShort(now.until)}, unless you restore it.</p>}
       {trashed && <Button look="soft go" onClick={on.onRestore}><ArrowCounterClockwiseIcon />Restore</Button>}
       {studio && lib.k[i] !== 1 && <Button asChild look="soft go"><a href={`#/studio/new?media=${id}`}><PaletteIcon />Open in studio</a></Button>}
       {studio && lib.k[i] === 1 && <div className="two go"><Button asChild look="soft"><a href={`#/studio/new?media=${id}`}><PaletteIcon />Studio</a></Button><Button asChild look="soft"><a href={`#/design/new?media=${id}`}><PaintBrushIcon />Design</a></Button></div>}

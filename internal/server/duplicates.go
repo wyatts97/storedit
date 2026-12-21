@@ -369,6 +369,23 @@ func (s *Server) listDuplicates(w http.ResponseWriter, r *http.Request) {
 	reply(w, map[string]any{"checking": checking, "groups": out})
 }
 
+// takeOver moves files to the trash and gives another one their place in albums,
+// tags, favourites and share links.
+func takeOver(ctx context.Context, tx *sql.Tx, keep int64, list string) error {
+	for _, q := range []string{
+		`INSERT OR IGNORE INTO favourites (user, file) SELECT user, ?1 FROM favourites WHERE file IN (SELECT value FROM json_each(?2))`,
+		`INSERT OR IGNORE INTO album_files (album, file) SELECT album, ?1 FROM album_files WHERE file IN (SELECT value FROM json_each(?2))`,
+		`INSERT OR IGNORE INTO tag_files (tag, file) SELECT tag, ?1 FROM tag_files WHERE file IN (SELECT value FROM json_each(?2))`,
+		`INSERT OR IGNORE INTO share_files (share, file, pos) SELECT share, ?1, min(pos) FROM share_files WHERE file IN (SELECT value FROM json_each(?2)) GROUP BY share`,
+		`UPDATE files SET trashed = unixepoch() WHERE trashed = 0 AND id <> ?1 AND id IN (SELECT value FROM json_each(?2))`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, keep, list); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // keepOne moves the others to the trash. The one kept takes over their albums,
 // tags, favourites and places in share links.
 func (s *Server) keepOne(w http.ResponseWriter, r *http.Request) {
@@ -409,20 +426,7 @@ func (s *Server) keepOne(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	list := pack(ids)
-	err = s.tx(ctx, func(tx *sql.Tx) error {
-		for _, q := range []string{
-			`INSERT OR IGNORE INTO favourites (user, file) SELECT user, ?1 FROM favourites WHERE file IN (SELECT value FROM json_each(?2))`,
-			`INSERT OR IGNORE INTO album_files (album, file) SELECT album, ?1 FROM album_files WHERE file IN (SELECT value FROM json_each(?2))`,
-			`INSERT OR IGNORE INTO tag_files (tag, file) SELECT tag, ?1 FROM tag_files WHERE file IN (SELECT value FROM json_each(?2))`,
-			`INSERT OR IGNORE INTO share_files (share, file, pos) SELECT share, ?1, min(pos) FROM share_files WHERE file IN (SELECT value FROM json_each(?2)) GROUP BY share`,
-			`UPDATE files SET trashed = unixepoch() WHERE trashed = 0 AND id <> ?1 AND id IN (SELECT value FROM json_each(?2))`,
-		} {
-			if _, err := tx.ExecContext(ctx, q, in.Keep, list); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	err = s.tx(ctx, func(tx *sql.Tx) error { return takeOver(ctx, tx, in.Keep, list) })
 	if err != nil {
 		fail(w, err)
 		return

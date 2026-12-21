@@ -226,7 +226,7 @@ func (s *Server) favourite(on bool) http.HandlerFunc {
 
 // trash hides files; the files themselves are not touched.
 func (s *Server) trash(on bool) http.HandlerFunc {
-	q := `UPDATE files SET trashed = 0 WHERE id IN (SELECT value FROM json_each(?))`
+	q := `UPDATE files SET trashed = 0, until = 0 WHERE id IN (SELECT value FROM json_each(?))`
 	if on {
 		q = `UPDATE files SET trashed = unixepoch() WHERE trashed = 0 AND id IN (SELECT value FROM json_each(?))`
 	}
@@ -251,9 +251,18 @@ func (s *Server) erase(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	// Sandboxed, a file in the media folder stays there and is only hidden, so a
-	// scan does not bring it back.
-	done, removed := []int64{}, []int64{}
+	done, removed, err := s.eraseAll(context.WithoutCancel(r.Context()), found)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, map[string]any{"deleted": done, "removed": removed})
+}
+
+// eraseAll says which files were deleted and which were only hidden. Sandboxed, a
+// file in the media folder stays there and is hidden, so a scan does not bring it back.
+func (s *Server) eraseAll(ctx context.Context, found []Item) (done, removed []int64, err error) {
+	done, removed = []int64{}, []int64{}
 	for _, i := range found {
 		if i.Root == store.Media && !s.Live {
 			removed = append(removed, i.ID)
@@ -265,17 +274,15 @@ func (s *Server) erase(w http.ResponseWriter, r *http.Request) {
 		}
 		done = append(done, i.ID)
 	}
-	if _, err := s.Store.W.ExecContext(context.WithoutCancel(r.Context()), `DELETE FROM files WHERE id IN (SELECT value FROM json_each(?))`, pack(done)); err != nil {
-		fail(w, err)
-		return
+	if _, err := s.Store.W.ExecContext(ctx, `DELETE FROM files WHERE id IN (SELECT value FROM json_each(?))`, pack(done)); err != nil {
+		return nil, nil, err
 	}
-	if _, err := s.Store.W.ExecContext(context.WithoutCancel(r.Context()), `UPDATE files SET hidden = 1 WHERE id IN (SELECT value FROM json_each(?))`, pack(removed)); err != nil {
-		fail(w, err)
-		return
+	if _, err := s.Store.W.ExecContext(ctx, `UPDATE files SET hidden = 1 WHERE id IN (SELECT value FROM json_each(?))`, pack(removed)); err != nil {
+		return nil, nil, err
 	}
 	s.dropEdited(done)
 	s.stale.Store(true)
-	reply(w, map[string]any{"deleted": done, "removed": removed})
+	return done, removed, nil
 }
 
 func scanPlace(rows *sql.Rows) (i Item, err error) {

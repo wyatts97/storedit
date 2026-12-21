@@ -25,7 +25,7 @@ import (
 
 type job struct {
 	ID       int64   `json:"id"`
-	Kind     string  `json:"kind"` // edit, copy, join, convert, share, standin or studio
+	Kind     string  `json:"kind"` // edit, copy, join, convert, compress, share, standin or studio
 	File     int64   `json:"file"`
 	Edit     int64   `json:"edit"`
 	Body     string  `json:"-"`
@@ -170,11 +170,16 @@ func plain(err error) string {
 	case errors.Is(err, sql.ErrNoRows), errors.Is(err, os.ErrNotExist):
 		return "The file is no longer there."
 	}
-	return "This could not be made. The server log has the details."
+	return unmade
 }
+
+const unmade = "This could not be made. The server log has the details."
 
 func (s *Server) findItem(ctx context.Context, id int64) (Item, error) {
 	l, err := collect(ctx, s.Store.R, scanItem, items+` WHERE f.id = ?`, id)
+	if err == nil && len(l) == 0 { // a project may know it from before it was compressed
+		l, err = collect(ctx, s.Store.R, scanItem, items+` WHERE f.id = (SELECT file FROM replaced WHERE was = ?)`, id)
+	}
 	if err == nil && len(l) == 0 {
 		err = sql.ErrNoRows
 	}
@@ -237,6 +242,13 @@ func (s *Server) perform(ctx context.Context, j job) error {
 			return err
 		}
 		return s.convertOne(ctx, i, in, tmp, done)
+
+	case "compress":
+		var in compression
+		if err := json.Unmarshal([]byte(j.Body), &in); err != nil {
+			return err
+		}
+		return s.compressOne(ctx, i, in, tmp, done)
 
 	case "share":
 		out, to := tmp(".mp4"), s.lightPath(i)

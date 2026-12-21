@@ -1,10 +1,10 @@
 import { Menu } from "@ark-ui/react/menu";
 import { Portal } from "@ark-ui/react/portal";
-import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, ArrowsMergeIcon, ClipboardTextIcon, CopySimpleIcon, DownloadSimpleIcon, EyeIcon, FolderMinusIcon, FolderStarIcon, HeartStraightIcon, LinkIcon, ListChecksIcon, PaintBrushIcon, PaletteIcon, PencilSimpleIcon, SlidersHorizontalIcon, TagIcon, TrashIcon } from "./icons.tsx";
+import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, ArrowsInSimpleIcon, ArrowsMergeIcon, ClipboardTextIcon, CopySimpleIcon, DownloadSimpleIcon, EyeIcon, FolderMinusIcon, FolderStarIcon, HeartStraightIcon, LinkIcon, ListChecksIcon, PaintBrushIcon, PaletteIcon, PencilSimpleIcon, SlidersHorizontalIcon, TagIcon, TrashIcon } from "./icons.tsx";
 import { useEffect, useState, type ReactNode } from "react";
 import { files } from "./api.ts";
 
-export type Act = "open" | "edit" | "share" | "convert" | "name" | "favourite" | "album" | "tag" | "select" | "join" | "paste" | "take" | "trash" | "restore" | "erase" | "twins";
+export type Act = "open" | "edit" | "share" | "convert" | "compress" | "name" | "favourite" | "album" | "tag" | "select" | "join" | "paste" | "take" | "trash" | "restore" | "erase" | "twins";
 
 export interface MenuFor {
   /** Goes up with every menu, so a new one never takes over the place of the last. */
@@ -52,7 +52,7 @@ export default function FileMenu({ n, ids, at, from, kinds, liked, trashed, past
     [item("restore", <ArrowCounterClockwiseIcon />, "Restore"), admin && item("erase", <TrashIcon />, "Delete forever")],
   ] : [
     [one && item("open", <EyeIcon />, "Open"), one && item("edit", <SlidersHorizontalIcon />, "Edit"), one && item("name", <PencilSimpleIcon />, "Rename", "F2")],
-    [item("share", <LinkIcon />, "Share"), item("convert", <ArrowsClockwiseIcon />, "Convert"), download, joins && item("join", <ArrowsMergeIcon />, "Join"),
+    [item("share", <LinkIcon />, "Share"), item("convert", <ArrowsClockwiseIcon />, "Convert"), admin && item("compress", <ArrowsInSimpleIcon />, "Compress"), download, joins && item("join", <ArrowsMergeIcon />, "Join"),
       studio && link("studio", <PaletteIcon />, "Open in studio", `#/studio/new?media=${ids.join()}`, {}),
       studio && kinds.some((k) => k === 1) && link("design", <PaintBrushIcon />, "Use in a design", `#/design/new?media=${ids.filter((_, k) => kinds[k] === 1).join()}`, {}),
       pastes && item("paste", <ClipboardTextIcon />, "Paste edits")],

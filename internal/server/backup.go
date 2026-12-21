@@ -82,6 +82,9 @@ func (s *Server) haveUploads(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	have, err := s.sampled(ctx, sizes)
+	if err == nil {
+		err = s.compressedFrom(ctx, sizes, have)
+	}
 	if err != nil {
 		fail(w, err)
 		return

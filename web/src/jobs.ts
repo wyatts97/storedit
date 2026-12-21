@@ -35,8 +35,8 @@ async function ask() {
   // Many at once are told of together, at the end.
   if (!next.waiting && ready.length + more) {
     const { kind, name } = ready[0] ?? { kind: "copy", name: "" }, n = ready.length + more;
-    say(n > 1 ? `${n} files are ready` : {
-      edit: `The new version of ${name} is ready`, copy: `The copy of ${name} is ready`, convert: `The copy of ${name} is ready`,
+    say(n > 1 ? `${n} files are ${!more && ready.every((j) => j.kind === "compress") ? "smaller now" : "ready"}` : {
+      edit: `The new version of ${name} is ready`, copy: `The copy of ${name} is ready`, convert: `The copy of ${name} is ready`, compress: `${name} is smaller now`,
       join: "The joined video is ready", share: `${name} is ready to share`, standin: "", studio: `${name} is ready in your library`,
     }[kind]);
     ready = [];

@@ -45,6 +45,7 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 **Library**
 - Uses your existing folders in place and picks up new files on its own
 - Fast grid, full-screen viewer, albums, tags, favourites, search and trash
+- Sort by date, size, length, type or name, and filter by date, size, length and type, to find your biggest files at once
 - Finds duplicates by itself, identical or only looking the same, and compares them side by side
 - JPEG, PNG, GIF, WebP and HEIC photos; MP4, MOV, M4V, MKV and WebM videos
 - Resumable uploads that show every file with its picture and progress, filed by date in plain folders: year and month, year, day, or one folder
@@ -57,6 +58,7 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 - Lossless MP4 cuts in seconds; every version kept, the original always one click away
 
 **Convert and share**
+- Compress your biggest files with no visible difference: see the saving and compare before and after, then replace the originals
 - Fit a video under a size such as Discord's limit, or convert to H.264, HEVC, AV1, GIF, JPEG, PNG or WebP
 - Hardware encoding on AMD and Intel graphics, with a queue that survives restarts
 - Share links for files and albums with password, expiry and download options, with previews in Discord
@@ -101,9 +103,8 @@ Pick Storedit for a fast library you also edit, convert and share from.
 
 **Next**
 
-1. **Sorting and filters:** sort by date, size, type, name or length, in either direction, and filter by the same things
-2. **[Locked folder](docs/phase-7.md):** a folder for each account that opens with a PIN and that no one else can see
-3. **More quick video edits:** light, colour and filters for videos, as photos have, and HDR kept when a video is
+1. **[Locked folder](docs/phase-7.md):** a folder for each account that opens with a PIN and that no one else can see
+2. **More quick video edits:** light, colour and filters for videos, as photos have, and HDR kept when a video is
    encoded again
 
 **Later**

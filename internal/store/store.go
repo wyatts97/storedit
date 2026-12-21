@@ -162,7 +162,19 @@ CREATE TABLE apart (
 ) WITHOUT ROWID;
 CREATE INDEX apart_b ON apart (b);`
 
-const version = 7
+// Version 8: compressed files that took the place of their originals. until is when
+// such an original, waiting in the trash, is deleted for good. replaced remembers it
+// after that: projects still point at its id, and a phone still has the same file.
+const compressed = `
+ALTER TABLE files ADD COLUMN until INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE replaced (
+  was INTEGER PRIMARY KEY, file INTEGER NOT NULL REFERENCES files ON DELETE CASCADE,
+  size INTEGER NOT NULL, sample TEXT NOT NULL
+);
+CREATE INDEX replaced_file ON replaced (file);
+CREATE INDEX replaced_size ON replaced (size);`
+
+const version = 8
 
 // migrate brings an older database up to date, or fills a new one.
 func migrate(ctx context.Context, db *sql.DB) error {
@@ -184,7 +196,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'files'`).Scan(&old); err != nil {
 		return err
 	}
-	later := []string{editing, sharing, studio, hiding, backup, alike} // versions 2 to 7
+	later := []string{editing, sharing, studio, hiding, backup, alike, compressed} // versions 2 to 8
 	steps := append([]string{files, projects, rest}, later...)
 	if have > 0 {
 		steps = later[have-1:]

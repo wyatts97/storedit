@@ -1,7 +1,8 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { clock, dayHead, dayMark, dayName, files, monthName, original, thumb, year, type Library } from "./api.ts";
+import { bytes, clock, dayHead, dayMark, dayName, files, monthName, original, thumb, year, type Library } from "./api.ts";
 import { CaretUpDownIcon, CopySimpleIcon, FileIcon, FolderIcon } from "./icons.tsx";
 import { GAP, HEADING, layout, rowAt, rowOf, type Layout } from "./layout.ts";
+import type { Heads } from "./sorting.ts";
 
 const AHEAD = 700; // pixels drawn above and below the window
 const CORNER = 44; // clicking this corner of a picture adds it to the selection
@@ -13,6 +14,8 @@ export type How = "toggle" | "range";
 interface Props {
   lib: Library;
   order: Int32Array;
+  /** Headings in place of the days, when not sorted by date. */
+  heads: Heads | null;
   /** The library position last opened or moved to, or -1. */
   current: number;
   /** File ids. */
@@ -32,15 +35,15 @@ interface Props {
   /** A right click, or the menu key, on a picture. */
   onMenu: (i: number, at: { x: number; y: number }, from: HTMLElement) => void;
   empty: ReactNode;
-  /** What scrolls along above the first day. */
+  /** What scrolls along above the first heading. */
   title: ReactNode;
 }
 
-export function Grid({ lib, order, current, picked, favourites, twins, place, onPress, onPick, onTwin, onOpen, onMove, onMenu, empty, title }: Props) {
+export function Grid({ lib, order, heads, current, picked, favourites, twins, place, onPress, onPick, onTwin, onOpen, onMove, onMenu, empty, title }: Props) {
   const box = useRef<HTMLDivElement>(null), body = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const target = width < 600 ? 170 : 250;
-  const l = useMemo(() => (width ? layout(lib, order, width, target) : null), [lib, order, width, target]);
+  const l = useMemo(() => (width ? layout(lib, order, width, target, heads?.of) : null), [lib, order, heads, width, target]);
   const [range, setRange] = useState<[number, number]>([0, 0]);
   const [fast, setFast] = useState(false);
   const [playing, setPlaying] = useState(-1);
@@ -157,7 +160,7 @@ export function Grid({ lib, order, current, picked, favourites, twins, place, on
       mark += (picked.has(id) ? 1 : 0) + (favourites.has(id) ? 2 : 0) + (twins.has(id) ? 4 : 0);
       if (l.order[k] === playing) here = playing;
     }
-    rows.push(<Row key={r} lib={lib} l={l} r={r} fast={fast} mark={mark} playing={here} />);
+    rows.push(<Row key={r} lib={lib} l={l} heads={heads} r={r} fast={fast} mark={mark} playing={here} />);
   }
   return (
     <>
@@ -167,26 +170,26 @@ export function Grid({ lib, order, current, picked, favourites, twins, place, on
         {order.length === 0 && empty}
         <div ref={body} style={{ height: l?.total ?? 0, position: "relative" }}>{rows}</div>
       </div>
-      {long && <Dates lib={lib} l={l} box={box} body={body} />}
+      {long && <Dates lib={lib} l={l} heads={heads} box={box} body={body} />}
     </>
   );
 }
 
 /** mark has one digit per picture: 1 when picked, plus 2 for a favourite and 4 for a duplicate. */
-const Row = memo(function Row({ lib, l, r, fast, mark, playing }: { lib: Library; l: Layout; r: number; fast: boolean; mark: string; playing: number }) {
+const Row = memo(function Row({ lib, l, heads, r, fast, mark, playing }: { lib: Library; l: Layout; heads: Heads | null; r: number; fast: boolean; mark: string; playing: number }) {
   const [show, setShow] = useState(!fast);
   if (!fast && !show) setShow(true); // once shown, stays shown
   const a = l.start[r], b = l.end[r], h = l.height[r];
-  if (a === b) return <Day lib={lib} l={l} r={r} />;
+  if (a === b) return <Heading lib={lib} l={l} heads={heads} r={r} />;
   const tiles = [];
   for (let k = a, x = 0; k < b; k++) {
-    const i = l.order[k], w = (lib.r[i] / 1000) * h, video = lib.k[i] === 2, m = Number(mark[k - a]);
+    const i = l.order[k], w = (lib.r[i] / 1000) * h, video = lib.k[i] === 2, m = Number(mark[k - a]), size = heads?.size && bytes(heads.size[i] * 1000);
     tiles.push(
       <button key={lib.id[i]} data-i={i} data-video={video || undefined} className="tile" data-on={(m & 1) > 0 || undefined}
-        aria-label={`${video ? "Video" : "Photo"}, ${dayName(lib.t[i])}${m & 2 ? ", favourite" : ""}${m & 4 ? ", may be a duplicate" : ""}${m & 1 ? ", selected" : ""}`} style={{ left: x, width: w }}>
+        aria-label={`${video ? "Video" : "Photo"}, ${dayName(lib.t[i])}${size ? `, ${size}` : ""}${m & 2 ? ", favourite" : ""}${m & 4 ? ", may be a duplicate" : ""}${m & 1 ? ", selected" : ""}`} style={{ left: x, width: w }}>
         {show && <img src={thumb(lib, i)} alt="" decoding="async" draggable={false} onError={(e) => { e.currentTarget.hidden = true; }} />}
         {i === playing && <video src={original(lib, i)} autoPlay muted loop playsInline disablePictureInPicture onPlaying={(e) => { e.currentTarget.style.opacity = "1"; }} />}
-        {video && <span className="time">{clock(lib.d[i] / 10)}</span>}
+        {(video || size) && <span className={video ? "time video" : "time"}>{size || clock(lib.d[i] / 10)}</span>}
         {(m & 4) > 0 && <span className="dupe" title="May be a duplicate. Click to compare."><CopySimpleIcon /></span>}
         {(m & 2) > 0 && <svg className="heart" viewBox="0 0 256 256" aria-hidden><path d="M240,98a57.63,57.63,0,0,1-17,41L133.7,229.62a8,8,0,0,1-11.4,0L33,139a58,58,0,0,1,82-82.1L128,69.05l13.09-12.19A58,58,0,0,1,240,98Z" /></svg>}
       </button>,
@@ -196,22 +199,22 @@ const Row = memo(function Row({ lib, l, r, fast, mark, playing }: { lib: Library
   return <div className="row" style={{ top: l.top[r], height: h }}>{tiles}</div>;
 });
 
-/** A day, how many files it has, and their folder when they share one. */
-function Day({ lib, l, r }: { lib: Library; l: Layout; r: number }) {
+/** A day or what else they have in common, how many files there are, and their folder when they share one. */
+function Heading({ lib, l, heads, r }: { lib: Library; l: Layout; heads: Heads | null; r: number }) {
   const from = l.start[r];
   let next = r + 1;
   while (next < l.count && l.start[next] !== l.end[next]) next++;
   const to = l.end[next - 1], folder = lib.f[l.order[from]];
   let shared = lib.dirs[folder].split("/").pop();
   for (let k = from; k < to && shared; k++) if (lib.f[l.order[k]] !== folder) shared = "";
-  return <div className="day" style={{ top: l.top[r] }}><h2>{dayHead(lib.t[l.order[from]])}</h2>{shared && <span className="meta"><FolderIcon aria-label="Folder" /><span>{shared}</span></span>}<span className="meta"><FileIcon aria-hidden />{files(to - from)}</span></div>;
+  return <div className="day" style={{ top: l.top[r] }}><h2>{heads ? heads.head(l.order[from]) : dayHead(lib.t[l.order[from]])}</h2>{shared && <span className="meta"><FolderIcon aria-label="Folder" /><span>{shared}</span></span>}<span className="meta"><FileIcon aria-hidden />{files(to - from)}</span></div>;
 }
 
 const APART = 24; // pixels between two dates
 
-/** The dates down the side. Click or drag to go there. It moves by itself, without drawing the pictures again.
+/** The dates, or other headings, down the side. Click or drag to go there. It moves by itself, without drawing the pictures again.
  *  On a phone only a grip shows, while scrolling, and the dates while it is held. See style.css. */
-const Dates = memo(function Dates({ lib, l, box, body }: { lib: Library; l: Layout; box: RefObject<HTMLDivElement | null>; body: RefObject<HTMLDivElement | null> }) {
+const Dates = memo(function Dates({ lib, l, heads, box, body }: { lib: Library; l: Layout; heads: Heads | null; box: RefObject<HTMLDivElement | null>; body: RefObject<HTMLDivElement | null> }) {
   const bar = useRef<HTMLDivElement>(null), here = useRef<HTMLElement>(null), grip = useRef<HTMLElement>(null);
   const [height, setHeight] = useState(0);
   const [reach, setReach] = useState(1); // how far the list scrolls
@@ -227,7 +230,9 @@ const Dates = memo(function Dates({ lib, l, box, body }: { lib: Library; l: Layo
     let was = "";
     for (let r = 0; r < l.count && height; r++) {
       if (l.start[r] !== l.end[r]) continue;
-      const t = lib.t[l.order[l.start[r]]], y = Math.min(1, l.top[r] / reach) * height, now = `${year(t)}`, m = now + monthName(t);
+      const y = Math.min(1, l.top[r] / reach) * height;
+      if (heads) { if (y - (years.at(-1)?.y ?? -APART) >= APART) years.push({ y, text: heads.mark(l.order[l.start[r]]), big: true }); continue; }
+      const t = lib.t[l.order[l.start[r]]], now = `${year(t)}`, m = now + monthName(t);
       if (m === was) continue;
       if (!was.startsWith(now)) { if (y - (years.at(-1)?.y ?? -APART) >= APART) years.push({ y, text: now, big: true }); }
       else months.push({ y, text: monthName(t), big: false });
@@ -241,12 +246,12 @@ const Dates = memo(function Dates({ lib, l, box, body }: { lib: Library; l: Layo
       if (m.y - last >= APART && (k === years.length || years[k].y - m.y >= APART)) { out.push(m); last = m.y; }
     }
     return out;
-  }, [lib, l, height, reach]);
+  }, [lib, l, heads, height, reach]);
 
   useLayoutEffect(() => {
     const el = box.current!;
     const move = () => {
-      const part = Math.max(0, Math.min(1, el.scrollTop / reach)), text = dayMark(lib.t[l.order[l.start[rowAt(l, el.scrollTop + HEAD + 8 - body.current!.offsetTop)]]]);
+      const part = Math.max(0, Math.min(1, el.scrollTop / reach)), i = l.order[l.start[rowAt(l, el.scrollTop + HEAD + 8 - body.current!.offsetTop)]], text = heads ? heads.here(i) : dayMark(lib.t[i]);
       here.current!.style.transform = `translateY(${part * height - 14}px)`;
       grip.current!.style.transform = `translateY(${part * height - 28}px)`;
       if (here.current!.textContent !== text) { here.current!.textContent = text; bar.current!.ariaValueText = text; }
@@ -263,7 +268,7 @@ const Dates = memo(function Dates({ lib, l, box, body }: { lib: Library; l: Layo
     move();
     el.addEventListener("scroll", scrolled, { passive: true });
     return () => { el.removeEventListener("scroll", scrolled); clearTimeout(quiet); };
-  }, [lib, l, height, reach, box, body]);
+  }, [lib, l, heads, height, reach, box, body]);
 
   const held = useRef(0); // from the middle of the grip to the finger, so that taking hold of it moves nothing
   const to = (e: React.PointerEvent) => { box.current!.scrollTop = ((e.clientY - held.current - bar.current!.getBoundingClientRect().top) / height) * reach; };
@@ -285,7 +290,7 @@ const Dates = memo(function Dates({ lib, l, box, body }: { lib: Library; l: Layo
     el.scrollTop = y;
   };
   return (
-    <div className="dates" ref={bar} role="slider" tabIndex={0} aria-label="Date" aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100} onKeyDown={onKeyDown}
+    <div className="dates" ref={bar} role="slider" tabIndex={0} aria-label={heads ? "Place in the list" : "Date"} aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100} onKeyDown={onKeyDown}
       onPointerDown={take} onPointerMove={(e) => { if (e.buttons) to(e); }} onLostPointerCapture={letGo}>
       {marks.map((m) => <span key={m.y} data-year={m.big || undefined} style={{ top: m.y }}>{m.text}</span>)}
       <b ref={here} />

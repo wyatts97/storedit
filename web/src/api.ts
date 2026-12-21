@@ -18,6 +18,20 @@ export interface Library {
   dirs: string[];
 }
 
+/** What sorting and filtering need beyond the library, in an order of its own. */
+export interface Details {
+  id: number[];
+  /** Size in thousands of bytes. */
+  s: number[];
+  /** Position in types. */
+  x: number[];
+  /** Place among all names, in alphabetical order. */
+  n: number[];
+  types: string[];
+  /** Each first letter, and the place of the first name that has it. */
+  starts: { letter: string; at: number }[];
+}
+
 export interface Group { id: number; name: string; count: number }
 export interface Version { id: number; by: string; made: number; recipe: Recipe }
 export interface Choice { file: number; edit: number }
@@ -29,9 +43,11 @@ export interface Rule { id: number; kind: 1 | 2; over: number; make: Conversion 
 export interface Share { id: number; url: string; name: string; title: string; album: number; locked: boolean; ends: number; originals: boolean; by: string; made: number; views: number; count: number; first: number; waiting: number[] }
 export interface Terms { name?: string; password?: string; ends?: number; originals?: boolean }
 /** Something the server is making. Progress goes from 0 to 1 and is -1 while waiting. */
-export interface Job { id: number; kind: "edit" | "copy" | "join" | "convert" | "share" | "standin" | "studio"; file: number; edit: number; name: string; error?: string; progress: number }
+export interface Job { id: number; kind: "edit" | "copy" | "join" | "convert" | "compress" | "share" | "standin" | "studio"; file: number; edit: number; name: string; error?: string; progress: number }
 /** Waiting counts every job that has not failed. Only the first few are listed. Made goes up with each one that ends. */
 export interface Queue { jobs: Job[]; waiting: number; paused: boolean; made: number }
+/** What compressing a file would save. Why says what stands in the way. Picture is a JPEG with a piece of it before on the left and after on the right. */
+export interface Trial { name: string; size: number; after?: number; seconds?: number; quality?: number; picture?: string; why?: string }
 export interface Related { id: number; name: string; size: number }
 export interface Item {
   id: number; dir: string; name: string; size: number; kind: 1 | 2;
@@ -44,6 +60,8 @@ export interface Item {
   original: { w: number; h: number; durationMs: number };
   /** What this was made from, and what was made from this. */
   source: Related | null; copies: Related[];
+  /** When it is deleted from the trash by itself, or 0. */
+  until: number;
 }
 /** Files that are the same, or look it. In each group the one most worth keeping comes first, and files with the same number in sets are the same file. */
 export interface Twins { checking: boolean; groups: { files: number[]; sets: number[]; sizes: number[] }[] }
@@ -106,6 +124,7 @@ export const api = {
     return early?.ok ? (early.json() as Promise<Library>) : get<Library>("/api/library");
   },
   trashed: () => get<Library>("/api/trash"),
+  details: () => get<Details>("/api/library/details"),
   status: () => get<Status>("/api/status"),
   storage: () => get<Disk[]>("/api/storage"),
   scan: () => post<Status>("/api/scan"),
@@ -131,6 +150,9 @@ export const api = {
   paste: (ids: number[], look: Recipe) => post<{ before: Choice[] }>("/api/edits/paste", { ids, look }),
   join: (ids: number[]) => post<{ job: number }>("/api/join", { ids }),
   convert: (ids: number[], c: Conversion) => post<{ jobs: number }>("/api/convert", { ids, ...c }),
+  /** Encodes a few moments to see. Stopping the request stops the work. */
+  tryCompress: (id: number, s?: AbortSignal) => get<Trial>(`/api/compress/${id}`, s),
+  compress: (files: { id: number; quality?: number }[]) => post<{ jobs: number }>("/api/compress", { files }),
   nameFile: (id: number, name: string) => call("PATCH", `/api/items/${id}`, { name }).then((r) => r.json() as Promise<{ name: string }>),
   jobs: () => get<Queue>("/api/jobs"),
   dropJobs: () => run("DELETE", "/api/jobs"),

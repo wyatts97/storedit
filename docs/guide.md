@@ -3,6 +3,7 @@
 - [Organise](#organise)
 - [Edit](#edit)
 - [Convert](#convert)
+- [Compress](#compress)
 - [Share](#share)
 - [Put videos together in the studio](#put-videos-together-in-the-studio)
 - [Make pictures in designs](#make-pictures-in-designs)
@@ -18,6 +19,10 @@
   new name is kept in Storedit, and downloads use it.
 - **Jump to a date** with the years down the right side. On a phone, a grip appears at the right edge while you scroll:
   drag it, and the dates show beside it.
+- **Sort and filter** with the button beside All, Photos and Videos. Sort by date, size, length, type or name; press the
+  same one again to turn the order round. "Show only" keeps files between two dates, sizes or lengths, or of some types.
+  To find a file by its name, use the search box.
+- **Find what takes up space** by sorting by Size: the largest files come first, and each picture shows its size.
 - **Storage** is the circle at the bottom of the menu on the left, or the bar at the end of More on a phone. "Storedit" is
   your whole library, trash included, plus thumbnails, edited videos and the index. "Free" is what is left on the
   server's disk. If your media folder is on another disk than Storedit's own folder, you see both.
@@ -65,6 +70,32 @@ move one frame, or a second with Shift.
 - **Rules**, in Settings, do it by themselves, such as a smaller copy of every video over 500 MB.
 
 The list at the bottom shows what is being made. You can pause it, cancel one or cancel all.
+
+## Compress
+
+**Compress** makes files smaller with no difference you can see, and puts the smaller file in place of the original. It
+only works when you ask for it, and only an admin can. Sort by Size to find what is worth it, select some files, then choose
+More > Compress, or right-click one.
+
+1. Storedit encodes a few moments of each video and compares them with the original. A 4K video takes from a few seconds
+   to a minute. You see what each file would save, and **Compare** shows the same picture before and after.
+2. Press the button to compress those that are worth it. You can close the page: the list at the bottom goes on.
+3. The finished file is compared with the original once more. It is only used when it is as good, just as long and at least
+   10% smaller. Otherwise nothing changes, and the list says why.
+
+- **It keeps** the size in pixels, HDR, every sound track, the date and the place, and takes over the name, albums, tags,
+  favourites and share links.
+- **The original** goes to the trash and is deleted 30 days later, by the regular check for new files. The space is free
+  from then on, or sooner if you delete it there yourself. Until then you use a little more space. To undo it, restore the
+  original and move the smaller file to the trash.
+- **Phone backups** do not send the originals again.
+- **Videos become HEVC**, as iPhones record. Older devices and some browsers cannot play that. Dolby Vision becomes plain HDR.
+- **Left alone** are grainy videos and those that are small already, videos with subtitles or spatial audio, edited files,
+  and JPEG and HEIC photos, which cannot get much smaller without losing quality. PNG pictures become WebP, the same in
+  every pixel.
+- **In sandboxed mode** it works for uploads, not for files in your media folder, because that folder is never changed.
+  In [live mode](install.md#sandboxed-or-live) the smaller file is put beside the original there. It may be called
+  "IMG_1 (2).MOV" on disk until the original is deleted.
 
 ## Share
 

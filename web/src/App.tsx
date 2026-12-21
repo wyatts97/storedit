@@ -1,11 +1,12 @@
-import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, DotsThreeIcon, FolderIcon, FolderStarIcon, HeartStraightIcon, ImagesIcon, LinkIcon, ListIcon, MagnifyingGlassIcon, PaletteIcon, PlusIcon, SlidersHorizontalIcon, TagIcon, TrashIcon, UploadSimpleIcon, XIcon } from "./icons.tsx";
+import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, DotsThreeIcon, FolderIcon, FolderStarIcon, FunnelSimpleIcon, HeartStraightIcon, ImagesIcon, LinkIcon, ListIcon, MagnifyingGlassIcon, PaletteIcon, PlusIcon, SlidersHorizontalIcon, TagIcon, TrashIcon, UploadSimpleIcon, XIcon } from "./icons.tsx";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { api, files, thumb, type Choice, type Group, type Kind, type Library, type Project, type Share, type Status, type Twins, type User } from "./api.ts";
+import { api, bytes, files, thumb, type Choice, type Details, type Group, type Kind, type Library, type Project, type Share, type Status, type Twins, type User } from "./api.ts";
 import type { Act, MenuFor } from "./FileMenu.tsx";
 import { Grid, type How } from "./Grid.tsx";
 import type { Section } from "./Lists.tsx";
 import type { Recipe } from "./edit/recipe.ts";
 import { follow as makes, onReady, useJobs } from "./jobs.ts";
+import { align, arrange, everything, filtering, heads, needsDetails, newest, passes, ways, type Filters, type Sort } from "./sorting.ts";
 import { StorageRing } from "./Storage.tsx";
 import { Switch } from "./Switch.tsx";
 import { Chooser } from "./Chooser.tsx";
@@ -18,6 +19,7 @@ const PhonePanel = lazy(() => import("./PhonePanel.tsx"));
 const FileMenu = lazy(() => import("./FileMenu.tsx"));
 const Viewer = lazy(() => import("./Viewer.tsx"));
 const Dialogs = lazy(() => import("./Dialogs.tsx"));
+const Sorting = lazy(() => import("./Sorting.tsx"));
 const Tray = lazy(() => import("./Tray.tsx"));
 const UploadScreen = lazy(() => import("./UploadScreen.tsx"));
 const Work = lazy(() => import("./Work.tsx"));
@@ -36,6 +38,7 @@ export type Ask =
   | { do: "erase"; ids: number[] }
   | { do: "join"; ids: number[] }
   | { do: "convert"; ids: number[] }
+  | { do: "compress"; ids: number[] }
   | { do: "name"; id: number; name: string }
   | { do: "share"; ids?: number[]; album?: number; name?: string; link?: Share }
   | { do: "settings" }
@@ -60,6 +63,8 @@ export function App({ user }: { user: User }) {
   const [error, setError] = useState("");
   const [view, setView] = useState<View>({ at: "all" });
   const [kind, setKind] = useState("0"); // as in Library.k; 0 is both
+  const [sort, setSort] = useState<Sort>(newest);
+  const [filters, setFilters] = useState<Filters>(everything);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<Set<number> | null>(null);
   const [current, setCurrent] = useState(0); // a file id; 0 is none
@@ -70,7 +75,7 @@ export function App({ user }: { user: User }) {
   const leaving = useRef<(() => boolean) | null>(null);
   const [copied, setCopied] = useState<Recipe | null>(null); // light and colour, to paste on other photos
   const [info, setInfo] = useState(false);
-  const [browse, setBrowse] = useState<Section | "lists" | "more" | null>(null);
+  const [browse, setBrowse] = useState<Section | "lists" | "more" | "sort" | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [menuFor, setMenuFor] = useState<MenuFor | null>(null);
   const [over, setOver] = useState(false); // files are being dragged over the page
@@ -161,8 +166,21 @@ export function App({ user }: { user: User }) {
 
   const shown = view.at === "trash" ? trash : lib;
   const within = group ? (members?.of === group ? members.ids : undefined) : view.at === "favourites" ? favourites : null;
+  // Sizes, types and names are only fetched to sort or filter by them, and again when the library has changed since.
+  const [known, setKnown] = useState<{ of: Library; d: Details } | null>(null);
+  const need = browse === "sort" || needsDetails(sort, filters);
+  useEffect(() => {
+    if (!need || !lib || known?.of === lib) return;
+    let on = true;
+    api.details().then((d) => { if (on) setKnown({ of: lib, d }); }, (e) => { if (on) fail(e); });
+    return () => { on = false; };
+  }, [need, lib, known]);
+  const extra = useMemo(() => (need && shown && known ? align(shown, known.d) : null), [need, shown, known]);
+
+  const headings = useMemo(() => shown && heads(shown, sort, extra), [shown, sort, extra]);
   const order = useMemo(() => {
     if (!shown || within === undefined) return new Int32Array(0);
+    const passing = passes(shown, filters, extra);
     const only = Number(kind);
     const inFolder = view.at === "folder" ? shown.dirs.map((d) => d === view.folder || d.startsWith(view.folder + "/")) : null;
     const out = new Int32Array(shown.id.length);
@@ -174,10 +192,13 @@ export function App({ user }: { user: User }) {
       if (within && !within.has(id)) continue;
       if (hits && !hits.has(id)) continue;
       if (gone.has(id)) continue;
+      if (passing && !passing(i)) continue;
       out[n++] = i;
     }
-    return out.slice(0, n);
-  }, [shown, view, kind, within, hits, gone]);
+    return arrange(shown, out.slice(0, n), sort, extra);
+  }, [shown, view, kind, within, hits, gone, sort, filters, extra]);
+  const narrowed = filtering(filters);
+  const total = useMemo(() => (extra ? order.reduce((n, i) => n + extra.size[i], 0) * 1000 : 0), [order, extra]);
 
   const doubled = useMemo(() => (view.at === "trash" ? none : new Set(twins.groups.flatMap((g) => g.files))), [twins, view.at]);
   const at = useMemo(() => (shown && current ? shown.id.indexOf(current) : -1), [shown, current]);
@@ -338,7 +359,7 @@ export function App({ user }: { user: User }) {
     onFile: (id: number) => {
       const i = lib!.id.indexOf(id);
       if (i < 0) { say("That file is no longer in the library"); refresh(); return; }
-      if (!order.includes(i)) { setView({ at: "all" }); setKind("0"); setQuery(""); setPicked(none); } // leave what hides it
+      if (!order.includes(i)) { setView({ at: "all" }); setKind("0"); setFilters(everything); setQuery(""); setPicked(none); } // leave what hides it
       setCurrent(id);
     },
   };
@@ -347,7 +368,7 @@ export function App({ user }: { user: User }) {
     const i = shown!.id.indexOf(ids[0]);
     if (what === "open") open(i);
     else if (what === "edit") { clear(); open(i); setEditing(true); }
-    else if (what === "share" || what === "convert") setAsk({ do: what, ids: ids.length > 1 ? Array.from(order, (i) => shown!.id[i]).filter((id) => ids.includes(id)) : ids });
+    else if (what === "share" || what === "convert" || what === "compress") setAsk({ do: what, ids: ids.length > 1 ? Array.from(order, (i) => shown!.id[i]).filter((id) => ids.includes(id)) : ids });
     else if (what === "name") rename(ids[0]);
     else if (what === "favourite") favourite(ids, !ids.every((id) => favourites.has(id)));
     else if (what === "album" || what === "tag") setAsk({ do: "pick", kind: `${what}s`, ids });
@@ -372,17 +393,26 @@ export function App({ user }: { user: User }) {
     );
   };
 
-  const searching = !!query.trim(), bare = view.at === "all" && !searching;
-  const name = searching ? `“${query.trim()}”` : "name" in view ? view.name : view.at === "folder" ? view.folder.split("/").pop() : view.at === "trash" ? "Trash" : "Favourites";
+  // Pressing the button of an open menu closes it on the way down. It must not open again on the way up.
+  const was = useRef<typeof browse>(null);
+
+  const searching = !!query.trim(), bare = view.at === "all" && !searching && !narrowed;
+  const name = searching ? `“${query.trim()}”` : "name" in view ? view.name : view.at === "folder" ? view.folder.split("/").pop() : view.at === "trash" ? "Trash" : view.at === "favourites" ? "Favourites" : "All files";
   const title = !!lib?.id.length && (
     <div className={bare ? "title bare" : "title"}>
-      {!bare && <><h1>{name}</h1><p>{files(order.length)}</p></>}
+      {!bare && <><h1>{name}</h1><p>{files(order.length)}{total > 0 && `, ${bytes(total)}`}</p></>}
       {"id" in view && !searching && <>
         {view.at === "albums" && <Button look="small" onClick={() => setAsk({ do: "share", album: view.id, name: view.name })}>Share</Button>}
         <Button look="small" onClick={() => setAsk({ do: "rename", kind: view.at, id: view.id, name: view.name })}>Rename</Button>
         <Button look="small" onClick={() => setAsk({ do: "remove", kind: view.at, id: view.id, name: view.name })}>Delete {view.at === "albums" ? "album" : "tag"}</Button>
       </>}
-      <div className="kinds"><Switch label="Show" value={kind} onChange={setKind} items={kinds} /></div>
+      <div className="kinds">
+        <Switch label="Show" value={kind} onChange={setKind} items={kinds} />
+        <button id="rail-sort" className="btn sort" data-on={narrowed > 0 || undefined} aria-haspopup="dialog" aria-expanded={browse === "sort"} aria-label={`Sort and filter. ${ways[sort.by].name}, ${ways[sort.by].said[Number(sort.up)].toLowerCase()}${narrowed ? `, ${narrowed === 1 ? "1 filter" : `${narrowed} filters`}` : ""}`}
+          onPointerDown={() => { was.current = browse; }} onClick={() => { if (was.current !== "sort") setBrowse("sort"); was.current = null; }}>
+          <FunnelSimpleIcon /><span>{ways[sort.by].said[Number(sort.up)]}</span>{narrowed > 0 && <b>{narrowed}</b>}
+        </button>
+      </div>
     </div>
   );
 
@@ -391,6 +421,7 @@ export function App({ user }: { user: User }) {
     : lib?.id.length === 0 && status?.scanning ? <Note title="Scanning your folder">{status.found.toLocaleString("en")} files so far</Note>
     : view.at === "trash" && !trash?.id.length ? <Note title="The trash is empty" />
     : lib?.id.length === 0 ? <Note title="No photos or videos yet">Drop some here, or put them in your media folder.</Note>
+    : narrowed ? <Note title="No file fits your filters"><Button look="soft" onClick={() => setFilters(everything)}>Clear filters</Button></Note>
     : kind !== "0" ? <Note title={kind === "1" ? "No photos here" : "No videos here"}>Choose All to see everything.</Note>
     : view.at === "favourites" ? <Note title="No favourites yet">Press the heart on a file.</Note>
     : view.at === "albums" ? <Note title="This album is empty">Select files and choose Album.</Note>
@@ -400,8 +431,6 @@ export function App({ user }: { user: User }) {
   const tab = (label: string, icon: ReactNode, v: "all" | "favourites" | "trash") => (
     <button className="tab" aria-label={label} aria-current={view.at === v || undefined} onClick={() => go({ at: v })}>{icon}</button>
   );
-  // Pressing the button of an open menu closes it on the way down. It must not open again on the way up.
-  const was = useRef<typeof browse>(null);
   const menu = (label: string, icon: ReactNode, what: NonNullable<typeof browse>, here = false) => (
     <button id={`rail-${what}`} className="tab" aria-label={label} aria-haspopup="dialog" aria-expanded={browse === what} aria-current={here || undefined}
       onPointerDown={() => { was.current = browse; }} onClick={() => { if (was.current !== what) setBrowse(what); was.current = null; }}>{icon}</button>
@@ -410,7 +439,7 @@ export function App({ user }: { user: User }) {
   const dialogs = ask && (
     <Suspense>
       <Dialogs ask={ask} user={user} lib={shown!} groups={groups} status={status} onClose={() => setAsk(null)} onBackup={() => setAsk({ do: "backup" })}
-        all={lib ?? shown!} twins={twins} onReview={() => setAsk({ do: "twins" })} onLook={loadTwins} onTrashed={doubles}
+        all={lib ?? shown!} twins={twins} onReview={() => setAsk({ do: "twins" })} onLook={loadTwins} onTrashed={doubles} onCompressed={clear}
         onChanged={loadGroups} onScanned={(s) => { setStatus(s); refresh(); }}
         onRenamed={(name) => { setView((v) => ("id" in v ? { ...v, name } : v)); loadGroups(); }}
         onRemoved={() => { go({ at: "all" }); loadGroups(); }}
@@ -423,7 +452,7 @@ export function App({ user }: { user: User }) {
       <div className={picking ? "app selecting" : "app"} {...drag}>
         <main>
           {error && !lib ? <Note title="The library did not load">{error}</Note>
-            : shown && <Grid lib={shown} order={order} current={at} picked={picked} favourites={favourites} twins={doubled} place={JSON.stringify(view) + query + kind}
+            : shown && <Grid lib={shown} order={order} heads={headings} current={at} picked={picked} favourites={favourites} twins={doubled} place={JSON.stringify([view, sort, filters]) + query + kind}
                 onPress={press} onPick={pick} onTwin={compare} onOpen={open} onMove={move}
                 onMenu={(i, at, from) => { const id = shown.id[i]; showMenu(picked.has(id) ? chosen : [id], at, from); }} empty={empty} title={title} />}
         </main>
@@ -495,6 +524,7 @@ export function App({ user }: { user: User }) {
         <Suspense>
           {phone && (browse === "lists" || browse === "more" || browse === "links")
             ? <PhoneBrowse key={browse} what={browse} {...lists} onClose={() => setBrowse((b) => (b === browse ? null : b))} more={{ onLinks: () => setBrowse("links"), trash: trash?.id.length ?? 0, onSelect: () => setSelecting(true), onSettings: () => setAsk({ do: "settings" }), onBackup: () => setAsk({ do: "backup" }) }} />
+            : browse === "sort" ? <Sorting sort={sort} onSort={setSort} filters={filters} onFilters={setFilters} extra={extra} count={order.length} phone={phone} onClose={() => setBrowse((b) => (b === "sort" ? null : b))} />
             : browse !== "lists" && browse !== "more" && <Browse key={browse} section={browse} {...lists} onClose={() => setBrowse((b) => (b === browse ? null : b))} />}
         </Suspense>
       )}

@@ -2,7 +2,7 @@ import type { Library } from "./api.ts";
 
 /** Everything needed to draw any part of the grid, worked out once per width. */
 export interface Layout {
-  /** Rows top to bottom. A row is a day heading when `end === start`. */
+  /** Rows top to bottom. A row is a heading when `end === start`. */
   top: Float64Array;
   height: Float32Array;
   start: Int32Array;
@@ -18,8 +18,8 @@ export const GAP = 6;
 export const HEADING = 64;
 const DAY = 86400;
 
-/** Fill each row edge to edge, keeping every picture's shape. `order` holds library positions, newest first. */
-export function layout(lib: Pick<Library, "t" | "r">, order: Int32Array, width: number, target: number): Layout {
+/** Fill each row edge to edge, keeping every picture's shape. `order` holds library positions. A heading goes above each run with the same `part`, which is the day unless given. */
+export function layout(lib: Pick<Library, "t" | "r">, order: Int32Array, width: number, target: number, part = (i: number) => Math.floor(lib.t[i] / DAY)): Layout {
   const cap = order.length * 2 + 1;
   const top = new Float64Array(cap), height = new Float32Array(cap);
   const start = new Int32Array(cap), end = new Int32Array(cap);
@@ -30,10 +30,10 @@ export function layout(lib: Pick<Library, "t" | "r">, order: Int32Array, width: 
     y += h + (a === b ? 0 : GAP);
   };
   for (let i = 0; i < order.length; ) {
-    const day = Math.floor(lib.t[order[i]] / DAY);
+    const here = part(order[i]);
     push(HEADING, i, i);
     let sum = 0, a = i;
-    for (; i < order.length && Math.floor(lib.t[order[i]] / DAY) === day; i++) {
+    for (; i < order.length && part(order[i]) === here; i++) {
       sum += lib.r[order[i]] / 1000;
       const room = width - GAP * (i - a);
       if (sum * target >= room) {

@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState, type CSSProperties, type FormEvent, type 
 import { api, bytes, clock, dayShort, files, thumb, type Group, type Importing, type Kind, type Layout, type Library, type SaveTo, type Status, type Twins, type User } from "./api.ts";
 import type { Ask } from "./App.tsx";
 import { Choice } from "./Choice.tsx";
+import Compress from "./Compress.tsx";
 import Convert, { Rules } from "./Convert.tsx";
 import Duplicates, { DuplicateSettings } from "./Duplicates.tsx";
 import { PasswordField, TextField } from "./fields.tsx";
@@ -36,6 +37,7 @@ interface Props {
   twins: Twins;
   onReview: () => void;
   onLook: () => void;
+  onCompressed: () => void;
   /** Left is how many turned out not to be the same after all. */
   onTrashed: (ids: number[], left?: number) => void;
 }
@@ -54,7 +56,7 @@ export default function Dialogs({ onClose, ...rest }: Props) {
         <Dialog.Positioner>
           <Dialog.Content className="float pop" style={ask.do === "settings" || ask.do === "twins" ? { "--wide": ask.do === "twins" ? "960px" : "560px" } as CSSProperties : undefined}>
             {ask.do === "pick" ? <Pick {...p} ask={ask} /> : ask.do === "settings" ? <Settings {...p} /> : ask.do === "backup" ? <Backup onClose={p.onClose} /> : ask.do === "twins" ? <Duplicates id={ask.id} lib={p.all} twins={p.twins} onTrashed={p.onTrashed} onChanged={p.onLook} onClose={p.onClose} /> : ask.do === "join" ? <Join {...p} ask={ask} />
-              : ask.do === "convert" ? <Convert {...p} ids={ask.ids} /> : ask.do === "share" ? <ShareWindow {...ask} onClose={p.onClose} /> : <Sure {...p} ask={ask} />}
+              : ask.do === "convert" ? <Convert {...p} ids={ask.ids} /> : ask.do === "compress" ? <Compress ids={ask.ids} lib={p.lib} onStarted={p.onCompressed} onClose={p.onClose} /> : ask.do === "share" ? <ShareWindow {...ask} onClose={p.onClose} /> : <Sure {...p} ask={ask} />}
             <Dialog.CloseTrigger className="btn icon shut" aria-label="Close"><XIcon /></Dialog.CloseTrigger>
           </Dialog.Content>
         </Dialog.Positioner>

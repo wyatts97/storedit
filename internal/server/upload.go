@@ -237,7 +237,7 @@ func (s *Server) same(ctx context.Context, p string, size int64) (int64, error) 
 	}
 	for _, i := range l {
 		if equal(p, s.path(i)) {
-			_, err := s.Store.W.ExecContext(ctx, `UPDATE files SET trashed = 0 WHERE id = ? AND trashed > 0`, i.ID)
+			_, err := s.Store.W.ExecContext(ctx, `UPDATE files SET trashed = 0, until = 0 WHERE id = ? AND trashed > 0`, i.ID)
 			s.stale.Store(true)
 			return i.ID, err
 		}
@@ -303,6 +303,10 @@ func (s *Server) setLayout(w http.ResponseWriter, r *http.Request) {
 // replaces a file: a name that is taken gets a number.
 func (s *Server) keep(ctx context.Context, tmp, dir, name string, info meta.Info) (int64, error) {
 	base, root := s.home(ctx)
+	return s.keepIn(ctx, base, root, tmp, dir, name, info)
+}
+
+func (s *Server) keepIn(ctx context.Context, base string, root int, tmp, dir, name string, info meta.Info) (int64, error) {
 	folder := filepath.Join(base, filepath.FromSlash(dir))
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return 0, err

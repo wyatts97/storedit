@@ -4,7 +4,7 @@ import type { Queue } from "./api.ts";
 import { drop, dropAll, pause } from "./jobs.ts";
 import { Button } from "./ui.tsx";
 
-const doing = { edit: "Editing", copy: "Copying", join: "Joining", convert: "Converting", share: "Getting ready to share", standin: "Getting ready for the studio", studio: "Making" };
+const doing = { edit: "Editing", copy: "Copying", join: "Joining", convert: "Converting", compress: "Compressing", share: "Getting ready to share", standin: "Getting ready for the studio", studio: "Making" };
 const SHOWN = 4;
 
 /** What the server is making. */

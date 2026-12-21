@@ -106,7 +106,7 @@ func (t Tool) try(ctx context.Context, e *Engine, codec string) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	args := append([]string{"-v", "error", "-nostdin"}, e.device()...)
-	args = append(args, "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30", "-frames:v", "10", "-vf", e.upload())
+	args = append(args, "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30", "-frames:v", "10", "-vf", e.upload(false))
 	args = append(args, e.args(Spec{Codec: codec, Level: Good})...)
 	_, err := t.output(ctx, t.FFmpeg, append(args, "-f", "null", "-")...)
 	return err
@@ -131,11 +131,15 @@ func (e *Engine) decode() []string {
 }
 
 // upload ends the filters: it hands the pictures to the encoder.
-func (e *Engine) upload() string {
-	if e.Kind == "vaapi" {
-		return "format=nv12,hwupload"
+func (e *Engine) upload(deep bool) string {
+	f := "format=nv12"
+	if deep {
+		f = "format=p010le"
 	}
-	return "format=nv12"
+	if e.Kind == "vaapi" {
+		f += ",hwupload"
+	}
+	return f
 }
 
 // Level is how much of the picture to keep.
@@ -152,16 +156,18 @@ const (
 type Spec struct {
 	Codec string // h264, hevc, av1
 	Level Level
-	Cap   int // most bits a second for the picture, 0 for no limit
-	Rate  int // exactly this many bits a second instead of Level
-	Keys  int // a complete picture at least every so many frames
+	Cap   int  // most bits a second for the picture, 0 for no limit
+	Rate  int  // exactly this many bits a second instead of Level
+	Keys  int  // a complete picture at least every so many frames
+	Num   int  // a quality number in place of Level
+	Deep  bool // ten bits a colour, as HDR needs
 }
 
 // Quality numbers, where lower is better. They mean about the same for every encoder here.
 var numbers = map[string][4]int{"h264": {18, 21, 24, 28}, "hevc": {20, 24, 27, 31}, "av1": {24, 30, 36, 44}}
 
 func (e *Engine) args(s Spec) []string {
-	n, rate, most := numbers[s.Codec][s.Level], s.Rate, s.Rate*3/2
+	n, rate, most := cmp.Or(s.Num, numbers[s.Codec][s.Level]), s.Rate, s.Rate*3/2
 	if s.Cap > 0 && rate == 0 {
 		rate, most = s.Cap*7/10, s.Cap
 	}
@@ -203,7 +209,10 @@ func (e *Engine) args(s Spec) []string {
 
 // processor gives the arguments for encoding without a graphics card.
 func processor(s Spec) []string {
-	n := strconv.Itoa(numbers[s.Codec][s.Level])
+	n, pix := strconv.Itoa(cmp.Or(s.Num, numbers[s.Codec][s.Level])), "yuv420p"
+	if s.Deep {
+		pix = "yuv420p10le"
+	}
 	var a []string
 	switch s.Codec {
 	case "h264":
@@ -221,9 +230,9 @@ func processor(s Spec) []string {
 		if s.Codec != "av1" { // it does not take these along with a fixed rate
 			a = append(a, "-maxrate", strconv.Itoa(s.Rate*2), "-bufsize", strconv.Itoa(s.Rate*4))
 		}
-		return append(a, "-pix_fmt", "yuv420p")
+		return append(a, "-pix_fmt", pix)
 	}
-	a = append(a, "-crf", n, "-pix_fmt", "yuv420p")
+	a = append(a, "-crf", n, "-pix_fmt", pix)
 	if s.Keys > 0 {
 		a = append(a, "-g", strconv.Itoa(s.Keys))
 	}
@@ -325,7 +334,9 @@ func (s shot) args(e *Engine, whole bool, out string) []string {
 	case whole:
 		graph = fmt.Sprintf("[0:v:0]scale_vaapi=w=%d:h=%d:format=nv12:mode=hq", s.w, s.h)
 	case e != nil:
-		graph += "," + e.upload()
+		graph += "," + e.upload(s.spec.Deep)
+	case s.spec.Deep:
+		graph += ",format=yuv420p10le"
 	default:
 		graph += ",format=yuv420p"
 	}
