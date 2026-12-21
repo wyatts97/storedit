@@ -498,7 +498,7 @@ export function App({ user }: { user: User }) {
           <strong className="brand"><Mark /><span>Storedit</span></strong>
           <label className="search float">
             <MagnifyingGlassIcon aria-hidden />
-            <input ref={search} type="search" aria-label="Search names, folders and tags" placeholder={lib && !phone ? `Search ${files(lib.id.length)}` : "Search"} value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input ref={search} type="search" aria-label="Search names, folders and tags" placeholder={lib ? `Search ${files(lib.id.length)}` : "Search"} value={query} onChange={(e) => setQuery(e.target.value)} />
             {query ? <Button look="small icon" aria-label="Clear search" onClick={() => { setQuery(""); search.current?.focus(); }}><XIcon /></Button> : <kbd aria-hidden>/</kbd>}
           </label>
           <div className="mine">

@@ -47,6 +47,7 @@ type Server struct {
 	library []byte // gzipped JSON, rebuilt after each scan
 	etag    string
 	last    scan.Result
+	checked time.Time // when that was
 	scanMu  sync.Mutex
 	busy    atomic.Bool
 	found   atomic.Int64 // files seen by the scan now running
@@ -108,7 +109,7 @@ func (s *Server) Rescan(ctx context.Context) error {
 	}
 	s.ring()
 	s.mu.Lock()
-	s.last = res
+	s.last, s.checked = res, time.Now()
 	s.mu.Unlock()
 	return s.Reload(ctx)
 }
@@ -434,7 +435,11 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	reply(w, map[string]any{"layout": layout, "files": s.last.Files, "added": s.last.Added, "changed": s.last.Changed, "removed": s.last.Removed,
+	checked := int64(0)
+	if !s.checked.IsZero() {
+		checked = s.checked.Unix()
+	}
+	reply(w, map[string]any{"layout": layout, "checked": checked, "files": s.last.Files, "added": s.last.Added, "changed": s.last.Changed, "removed": s.last.Removed,
 		"unreadable": s.last.Unreadable, "ms": s.last.Took.Milliseconds(), "scanning": s.busy.Load(), "found": s.found.Load(),
 		"convert": s.Clips.Ready(), "encoder": s.Clips.Engine().String(), "public": len(s.URLs) > 0,
 		"mode": map[bool]string{false: "sandboxed", true: "live"}[s.Live], "readOnly": s.ReadOnly, "saveTo": saveTo})

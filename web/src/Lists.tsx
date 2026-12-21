@@ -21,7 +21,9 @@ export function List({ section, ...p }: ListsProps & { section: Section }) {
   if (section === "folders") return <Folders {...p} />;
   if (section === "studio") return <Projects {...p} />;
   if (section === "links") return <Links {...p} />;
-  return <>{section === "tags" && <Autos {...p} />}<Groups key={section} kind={section} {...p} /></>;
+  // The headers are only needed when there are tags of both sorts to tell apart.
+  if (section === "tags" && p.automatic?.tags.length) return <><h3 className="kind">Automatic</h3><Autos {...p} /><h3 className="kind">User created</h3><Groups key={section} kind={section} {...p} /></>;
+  return <Groups key={section} kind={section} {...p} />;
 }
 
 /** Tags Storedit gives by itself, apart from those people made. */

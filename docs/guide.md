@@ -24,7 +24,7 @@
 - **Sort and filter** with the button beside All, Photos and Videos. Sort by date, size, length, type or name; press the
   same one again to turn the order round. "Show only" keeps files between two dates, sizes or lengths, or of some types.
   To find a file by its name, use the search box.
-- **Automatic tags** can be turned on by an admin in Settings, for everyone. Videos get 8K, 4K, 1440p, 1080p or 720p, and
+- **Automatic tags** can be turned on by an admin in **Settings > Automatic tags**, for everyone. Videos get 8K, 4K, 1440p, 1080p or 720p, and
   HDR; files get Edited, Finalized or Compressed when you do that here. They are at the top of Tags, in "Show only" and
   in search. Turning them on reads each video once to see if it is HDR, and after that only new or changed ones. They
   follow the file: go back to the original, and Edited is gone. Turning them off never touches your own tags. Videos
@@ -77,7 +77,7 @@ move one frame, or a second with Shift.
 
 - **Fit a size** makes the best video that stays under a number of megabytes, such as Discord's limit of 20 MB.
 - **Choose a format** makes MP4 (H.264, HEVC or AV1) or a GIF from a video, and JPEG, PNG or WebP from a photo.
-- **Rules**, in Settings, do it by themselves, such as a smaller copy of every video over 500 MB.
+- **Rules**, in **Settings > Converting**, do it by themselves, such as a smaller copy of every video over 500 MB.
 
 The list at the bottom shows what is being made. You can pause it, cancel one or cancel all.
 
@@ -165,7 +165,7 @@ at least 900 pixels wide. RAW files and healing are not there yet.
 ## Where new files go
 
 Uploads and imports go in Storedit's uploads folder, filed by the date they were taken. An admin picks the layout in
-Settings, under Folders for new files. In [live mode](install.md#sandboxed-or-live), **Save new files in** there can put
+**Settings > Files and folders**. In [live mode](install.md#sandboxed-or-live), **Save in** there can put
 them in your media folder instead. That changes where new files go; files already saved stay where they are.
 
 | Layout | A photo from 6 May 2024 |
@@ -183,7 +183,7 @@ gets a number, such as `IMG_1234 (2).jpg`. Your media folder is never written to
 Open Storedit on the phone, at its https address, and add it to the home screen: on an iPhone with Safari's Share button,
 then Add to Home Screen. Then:
 
-1. Press More, then **Back up this phone**. On a computer it is in Settings.
+1. Press More, then **Back up this phone**. On a computer it is in **Settings > Back up**.
 2. Choose photos and videos: the whole camera roll if you like. Storedit checks which it already has, which takes seconds,
    and sends the rest at once. **On an iPhone, first tap Options in the photo picker and set Format to Current**:
    see [On an iPhone](#on-an-iphone-set-format-to-current).
@@ -231,7 +231,7 @@ filed by the layout above: for example `immich-import/2024/05/IMG_1234.HEIC`. No
 keep both for as long as you like.
 
 1. In Immich, open Account settings, then API keys, and make a key with every permission.
-2. In Storedit, open Settings, then Import from Immich. Give Immich's address as you open it in a browser, such as
+2. In Storedit, open **Settings > Import from Immich**. Give Immich's address as you open it in a browser, such as
    `http://192.168.1.20:2283`, and the key.
 3. Leave the page open or not: the copying goes on in the server. Settings shows how far it has got, and Stop ends it.
    What was copied by then is kept.

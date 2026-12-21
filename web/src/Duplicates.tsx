@@ -4,6 +4,7 @@ import { api, bytes, clock, dayShort, type Item, type Library, type Twins } from
 import { useAction } from "./forms.tsx";
 import { CaretLeftIcon, CaretRightIcon } from "./icons.tsx";
 import { Button, say } from "./ui.tsx";
+import { Card, Row } from "./Rows.tsx";
 
 type Group = Twins["groups"][number];
 
@@ -120,16 +121,17 @@ export function DuplicateSettings({ twins, onReview, onTrashed, onLook }: { twin
     } finally { onTrashed(gone, count - gone.length); }
   });
   return (
-    <section>
-      <h2>Duplicates</h2>
-      <p>{groups.length ? [sure > 0 && `${sure.toLocaleString("en")} ${sure === 1 ? "file" : "files"} you have more than once`, like > 0 && `${like.toLocaleString("en")} ${like === 1 ? "group" : "groups"} that look the same`].filter(Boolean).join(", ") : checking ? "" : "None found"}{checking && `${groups.length ? ". " : ""}Still looking…`}</p>
+    <Card>
+      <Row under={groups.length > 0} name={!groups.length ? (checking ? "Looking for duplicates…" : "None found") : sure ? `${sure.toLocaleString("en")} ${sure === 1 ? "file" : "files"} you have more than once` : `${like.toLocaleString("en")} ${like === 1 ? "group" : "groups"} that look the same`}
+        hint={groups.length ? [sure > 0 && like > 0 && `${like.toLocaleString("en")} more ${like === 1 ? "group looks" : "groups look"} the same.`, checking && "Still looking…"].filter(Boolean).join(" ") : "Checked after uploads and each look for new files."}>
+        {groups.length > 0 && (
+          <div className="buttons">
+            <Button look="soft small" disabled={busy} onClick={onReview}>Compare side by side</Button>
+            {count > 0 && <Button look="soft small" busy={busy} onClick={clean}>{busy ? `${done} of ${extra.length}` : count === 1 ? "Trash 1 identical copy" : `Trash ${count.toLocaleString("en")} identical copies`}</Button>}
+          </div>
+        )}
+      </Row>
       {error}
-      {groups.length > 0 && (
-        <div className="buttons">
-          <Button look="soft" disabled={busy} onClick={onReview}>Compare side by side</Button>
-          {count > 0 && <Button look="soft" busy={busy} onClick={clean}>{busy ? `${done} of ${extra.length}` : count === 1 ? "Trash 1 identical copy" : `Trash ${count.toLocaleString("en")} identical copies`}</Button>}
-        </div>
-      )}
-    </section>
+    </Card>
   );
 }

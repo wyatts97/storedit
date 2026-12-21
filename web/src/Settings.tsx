@@ -1,0 +1,379 @@
+import { Checkbox } from "@ark-ui/react/checkbox";
+import { Dialog } from "@ark-ui/react/dialog";
+import { Progress } from "@ark-ui/react/progress";
+import { Switch as Toggle } from "@ark-ui/react/switch";
+import { useEffect, useRef, useState, type FC, type ReactNode, type SVGProps } from "react";
+import { api, bytes, dayShort, files, type Automatic, type Importing, type Layout, type SaveTo, type Status, type Twins, type User } from "./api.ts";
+import { Choice } from "./Choice.tsx";
+import { Rules } from "./Convert.tsx";
+import { DuplicateSettings } from "./Duplicates.tsx";
+import { PasswordField, TextField } from "./fields.tsx";
+import { Fold, useAction } from "./forms.tsx";
+import { ArrowsClockwiseIcon, CaretLeftIcon, CaretRightIcon, CheckIcon, CopyIcon, DownloadSimpleIcon, ImagesIcon, LockIcon, MoonIcon, PencilSimpleIcon, TagIcon, UploadSimpleIcon, UserIcon, UsersIcon } from "./icons.tsx";
+import { lastRun, type Run } from "./saved.ts";
+import { Card, Row } from "./Rows.tsx";
+import { StorageBars } from "./Storage.tsx";
+import { Switch } from "./Switch.tsx";
+import { Button, say, setTheme, theme, Tip, type Theme } from "./ui.tsx";
+
+interface Props {
+  user: User; status: Status | null; twins: Twins;
+  onScanned: (s: Status) => void;
+  onBackup: () => void;
+  onReview: () => void;
+  onTrashed: (ids: number[], left?: number) => void;
+  onLook: () => void;
+  onAutomatic: () => void;
+}
+
+type Page = "account" | "look" | "backup" | "files" | "tags" | "twins" | "convert" | "people" | "import";
+const names: Record<Page, string> = { account: "Account", look: "Look", backup: "Back up", files: "Files and folders", tags: "Automatic tags", twins: "Duplicates", convert: "Converting", people: "People", import: "Import from Immich" };
+const icons: Record<Page, FC<SVGProps<SVGSVGElement>>> = { account: UserIcon, look: MoonIcon, backup: UploadSimpleIcon, files: ImagesIcon, tags: TagIcon, twins: CopyIcon, convert: ArrowsClockwiseIcon, people: UsersIcon, import: DownloadSimpleIcon };
+const looks: Record<Theme, string> = { dark: "Dark", light: "Light", device: "Same as device" };
+let last: Page = "files"; // open again the next time
+
+/** A menu with the page it opens beside it. On a phone the page takes the menu's place. */
+export default function Settings({ user, status: was, twins, onScanned, onBackup, onReview, onTrashed, onLook, onAutomatic }: Props) {
+  const [status, setStatus] = useState(was);
+  const [page, setPage] = useState<Page | null>(null); // none: the menu on a phone, the last one elsewhere
+  const [look, setLook] = useState<Theme>(theme);
+  const [more, setMore] = useState<{ tags?: string; convert?: string; people?: string }>({});
+  const back = useRef<HTMLButtonElement>(null), menu = useRef<HTMLElement>(null);
+  const at = page ?? last, admin = user.admin;
+  useEffect(() => { void api.status().then(setStatus, () => {}); }, []);
+  useEffect(() => { // what the menu says beside the names, looked at again after each page
+    if (!admin) return;
+    let on = true;
+    const put = (m: typeof more) => { if (on) setMore((was) => ({ ...was, ...m })); };
+    void api.automatic().then((a) => put({ tags: a.on ? "On" : "Off" }), () => {});
+    void api.rules().then((l) => put({ convert: l.length ? (l.length === 1 ? "1 rule" : `${l.length} rules`) : "" }), () => {});
+    void api.people().then((l) => put({ people: String(l.length) }), () => {});
+    return () => { on = false; };
+  }, [admin, page]);
+  const go = (to: Page | null) => {
+    if (to) last = to;
+    setPage(to);
+    requestAnimationFrame(() => { // where the button that was pressed went away
+      if (!back.current?.offsetParent && to) return;
+      (to ? back.current : menu.current?.querySelector<HTMLElement>("[aria-current]"))?.focus();
+    });
+  };
+  const item = (p: Page, value?: string, hot = false) => {
+    const Icon = icons[p];
+    return (
+      <button className="item" aria-current={p === at ? "page" : undefined} onClick={() => go(p)}>
+        <Icon />{p === "account" && <div className="who"><i className="face" aria-hidden>{user.name.slice(0, 1)}</i><div><b>{user.name}</b>{admin && <small>Admin</small>}</div></div>}<span>{names[p]}</span>{value && <small data-hot={hot || undefined}>{value}</small>}<CaretRightIcon />
+      </button>
+    );
+  };
+  return (
+    <div className="prefs" data-open={page ? "" : undefined}>
+      <nav ref={menu} aria-label="Settings">
+        <Dialog.Title>Settings</Dialog.Title>
+        <h3>You</h3>
+        <div>{item("account")}</div>
+        <div>{item("look", looks[look])}{item("backup")}</div>
+        <h3>Library</h3>
+        <div>{item("files", status ? status.files.toLocaleString("en") : "")}{admin && item("tags", more.tags)}{item("twins", twins.groups.length ? twins.groups.length.toLocaleString("en") : "", true)}</div>
+        {admin && <><h3>Server</h3><div>{item("convert", more.convert)}{item("people", more.people)}{item("import")}</div></>}
+      </nav>
+      <section className="page" aria-label={names[at]}>
+        <header>
+          <Button ref={back} look="icon" aria-label="All settings" onClick={() => go(null)}><CaretLeftIcon /></Button>
+          <h2>{names[at]}</h2>
+          {at === "files" && status && <Mode status={status} />}
+        </header>
+        <div className="body settings" key={at}>
+          {at === "account" ? <Account user={user} />
+            : at === "look" ? <Looks value={look} onChange={(v) => { setLook(v); setTheme(v); }} />
+            : at === "backup" ? <BackupPage onBackup={onBackup} />
+            : at === "files" ? <Files status={status} setStatus={setStatus} admin={admin} onScanned={onScanned} />
+            : at === "tags" ? <AutomaticTags onChange={onAutomatic} />
+            : at === "twins" ? <DuplicateSettings twins={twins} onReview={onReview} onTrashed={onTrashed} onLook={onLook} />
+            : at === "convert" ? <Converting status={status} />
+            : at === "people" ? <People user={user} />
+            : <FromImmich onDone={() => void api.status().then((s) => { setStatus(s); onScanned(s); }, () => {})} />}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function Mode({ status }: { status: Status }) {
+  const live = status.mode === "live";
+  return (
+    <Tip tip={live ? "Live: deleting and renaming here change your media folder."
+      : status.readOnly ? "Sandboxed: the media folder is mounted read-only, so live mode is off."
+      : "Sandboxed: your media folder is never changed."}>
+      <button type="button" className="secure" data-live={live || undefined}>{live ? <PencilSimpleIcon /> : <LockIcon />}{live ? "Live" : "Sandboxed"}</button>
+    </Tip>
+  );
+}
+
+/** 5 minutes ago, and so on. */
+function ago(at: number) {
+  const s = Math.max(0, Date.now() / 1000 - at), f = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+  return s < 60 ? "just now" : s < 3600 ? f.format(-Math.floor(s / 60), "minute") : s < 86400 ? f.format(-Math.floor(s / 3600), "hour") : f.format(-Math.floor(s / 86400), "day");
+}
+
+function Files({ status, setStatus, admin, onScanned }: { status: Status | null; setStatus: React.Dispatch<React.SetStateAction<Status | null>>; admin: boolean; onScanned: (s: Status) => void }) {
+  const { busy, run, error } = useAction();
+  if (!status) return null;
+  // The choice shows at once, and goes back if the server refuses it.
+  const keep = <K extends "layout" | "saveTo">(k: K, v: Status[K], send: Promise<unknown>) => {
+    const was = status[k];
+    setStatus({ ...status, [k]: v });
+    void send.catch((e) => { setStatus((s) => s && { ...s, [k]: was }); say((e as Error).message); });
+  };
+  return (
+    <>
+      <Card>
+        <Row name={files(status.files)} hint={[status.scanning ? "Checking now" : status.checked > 0 && `Checked ${ago(status.checked)}`, status.unreadable > 0 && `${status.unreadable.toLocaleString("en")} unreadable`].filter(Boolean).join(", ")}>
+          <Button look="soft small" busy={busy} onClick={() => void run(async () => {
+            const s = await api.scan();
+            setStatus(s);
+            onScanned(s);
+            say(s.added || s.removed ? `${s.added} added, ${s.removed} removed` : "Nothing has changed");
+          })}>Look for new files</Button>
+        </Row>
+        {error}
+        <StorageBars />
+      </Card>
+      {admin && <>
+        <h3>New files</h3>
+        <Card>
+          <Row wide name="Folders" hint={<code>{({ month: "2024/05/", year: "2024/", day: "2024/05/06/", none: "" } as const)[status.layout]}IMG_1234.jpg</code>}>
+            <Switch label="Folders for new files" value={status.layout} items={[["month", "Month"], ["year", "Year"], ["day", "Day"], ["none", "None"]]} onChange={(v) => keep("layout", v as Layout, api.layout(v as Layout))} />
+          </Row>
+          <Row wide name="Save in" hint={status.mode !== "live" && "The media folder needs live mode."}>
+            <Switch label="Save new files in" value={status.saveTo} disabled={status.mode !== "live"} items={[["data", "Data folder"], ["media", "Media folder"]]} onChange={(v) => keep("saveTo", v as SaveTo, api.saveTo(v as SaveTo))} />
+          </Row>
+        </Card>
+      </>}
+    </>
+  );
+}
+
+function Account({ user }: { user: User }) {
+  return (
+    <>
+      <Card>
+        <Row name={user.name} hint={user.admin && "Admin"} face={user.name}>
+          <Button look="soft small" onClick={() => void api.signOut().then(() => location.assign("/"), (e) => say(e.message))}>Sign out</Button>
+        </Row>
+      </Card>
+      <Card pad>
+        <Fold title="Change your password">
+          <Form button="Change password" act={async (v) => { await api.password(v("old"), v("new")); say("Password changed. Your other devices were signed out."); }}>
+            <PasswordField label="Current password" name="old" required autoComplete="current-password" />
+            <PasswordField label="New password" help="At least 10 characters." name="new" required minLength={10} autoComplete="new-password" />
+          </Form>
+        </Fold>
+      </Card>
+    </>
+  );
+}
+
+/** Each choice is a small picture of the library in its colours. */
+function Looks({ value, onChange }: { value: Theme; onChange: (t: Theme) => void }) {
+  return (
+    <div className="looks" role="radiogroup" aria-label="Look">
+      {(Object.keys(looks) as Theme[]).map((t) => (
+        <label key={t}>
+          <input type="radio" name="look" checked={t === value} onChange={() => onChange(t)} />
+          <span aria-hidden>{(t === "device" ? ["dark", "light"] : [t]).map((c) => <i key={c} data-look={c}><b /><b /><b /><b /></i>)}</span>
+          {looks[t]}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+function BackupPage({ onBackup }: { onBackup: () => void }) {
+  const [was, setWas] = useState<Run>();
+  useEffect(() => { void lastRun().then(setWas, () => {}); }, []);
+  return (
+    <Card>
+      <Row name="Photos and videos" hint={was ? `Last from this device on ${dayShort(was.started / 1000)}` : "Sends only what Storedit does not have yet."}>
+        <Button look="soft small" onClick={onBackup}>Back up</Button>
+      </Row>
+    </Card>
+  );
+}
+
+/** Turns automatic tags on and off, for everyone. */
+function AutomaticTags({ onChange }: { onChange: () => void }) {
+  const [now, setNow] = useState<Automatic | null>(null), [n, setN] = useState(0);
+  useEffect(() => {
+    let timer = 0, on = true;
+    const look = () => void api.automatic().then((a) => { if (on) { setNow(a); if (a.left) timer = window.setTimeout(look, 2000); } }, () => {});
+    look();
+    return () => { on = false; clearTimeout(timer); };
+  }, [n]);
+  if (!now) return null;
+  const turn = (on: boolean) => {
+    setNow({ ...now, on, left: 0 });
+    void api.setAutomatic(on).then(onChange, (e) => say((e as Error).message)).finally(() => setN((k) => k + 1));
+  };
+  return (
+    <Card>
+      <Row name="Tag files automatically" hint="4K, 1080p, HDR, Edited, Finalized and Compressed, for everyone. Your own tags are not changed.">
+        <Toggle.Root checked={now.on} onCheckedChange={(d) => turn(d.checked)}><Toggle.Control><Toggle.Thumb /></Toggle.Control><Toggle.HiddenInput aria-label="Tag files automatically" /></Toggle.Root>
+      </Row>
+      {now.on && (now.tags.length > 0 || now.left > 0) && (
+        <Row name="In your library" hint={now.left > 0 && `Checking ${now.left === 1 ? "a video" : `${now.left.toLocaleString("en")} videos`} for HDR…`} under>
+          <ul className="counts">{now.tags.map((t) => <li key={t.name}>{t.name}<small>{t.count.toLocaleString("en")}</small></li>)}</ul>
+        </Row>
+      )}
+    </Card>
+  );
+}
+
+function Converting({ status }: { status: Status | null }) {
+  return (
+    <>
+      <Card><Row name="Encoder" hint={!status?.convert && "Needs ffmpeg on the server."}>{status?.convert && <span className="value">{status.encoder || "Processor"}</span>}</Row></Card>
+      <h3>Rules</h3>
+      <Card pad><p>Make a smaller copy of every new file over a size.</p><Rules status={status} /></Card>
+    </>
+  );
+}
+
+/** A form that empties itself when it has worked. */
+function Form({ button, act, children }: { button: string; act: (v: (k: string) => string) => Promise<unknown>; children: ReactNode }) {
+  const { busy, run, error } = useAction();
+  return (
+    <form className="stack" onSubmit={(e) => {
+      e.preventDefault();
+      const form = e.currentTarget, f = new FormData(form);
+      void run(() => act((k) => String(f.get(k) ?? ""))).then((ok) => { if (ok) form.reset(); });
+    }}>
+      {children}
+      {error}
+      <div><Button type="submit" look="soft" busy={busy}>{button}</Button></div>
+    </form>
+  );
+}
+
+/** Copies everything from Immich into immich-import, with its albums, tags, favourites, archive and trash. */
+function FromImmich({ onDone }: { onDone: () => void }) {
+  const [at, setAt] = useState<Importing | null>(null);
+  const { busy, run, error } = useAction();
+  useEffect(() => {
+    let stop = false, timer = 0;
+    const look = () => void api.importing().then((s) => {
+      if (stop) return;
+      setAt((was) => { if (was?.running && !s.running) onDone(); return s; });
+      if (s.running) timer = window.setTimeout(look, 700);
+    }, () => {});
+    if (at === null || at.running) look();
+    return () => { stop = true; clearTimeout(timer); };
+  }, [at?.running]); // eslint-disable-line react-hooks/exhaustive-deps
+  const r = at?.result;
+  const n = (v: number) => v.toLocaleString("en");
+  const count = (v: number, one: string, many = one + "s") => `${n(v)} ${v === 1 ? one : many}`;
+  const copying = at?.running && at.totalBytes > 0;
+  return (
+    <Card pad>
+      <p>Copies photos, videos, albums and tags into <code>immich-import</code>.</p>
+      {at?.running ? (
+        <div className="stack" style={{ width: "100%" }}>
+          <Progress.Root value={copying ? Math.round((100 * at.bytes) / at.totalBytes) : at.total ? Math.round((100 * at.done) / at.total) : null} aria-label="Import">
+            <Progress.Track><Progress.Range /></Progress.Track>
+          </Progress.Root>
+          <p>{at.step}{at.total ? `: ${n(at.done)} of ${n(at.total)}` : at.done ? ` (${n(at.done)})` : ""}{copying ? `, ${bytes(at.bytes)} of ${bytes(at.totalBytes)}` : ""}…</p>
+          <div><Button look="soft small" onClick={() => void api.stopImport()}>Stop</Button></div>
+        </div>
+      ) : (
+        <>
+          {at?.error && <p className="error" role="alert">{at.error}</p>}
+          {r && (
+            <div className="imported">
+              <p>{r.stopped ? "Stopped. " : ""}From Immich {r.version}: {count(r.copied, "photo or video", "photos and videos")} copied ({bytes(r.bytes)}){r.before ? `, ${n(r.before)} copied before` : ""}{r.already ? `, ${n(r.already)} you had already` : ""}, of {n(r.listed)}.</p>
+              <ul>
+                {r.albums > 0 && <li>{count(r.albums, "album")}, {count(r.inAlbums, "file")} added to them</li>}
+                {r.tags > 0 && <li>{count(r.tags, "tag")}, {count(r.tagged, "file")} tagged{r.archived ? `, ${n(r.archived)} from the archive tagged Archived` : ""}</li>}
+                {r.favourites + r.trashed > 0 && <li>{count(r.favourites, "favourite")}, {count(r.trashed, "file")} put in the trash</li>}
+                {r.liveParts > 0 && <li>{count(r.liveParts, "live photo")} kept with the video part hidden</li>}
+              </ul>
+              {r.warnings.map((w) => <p key={w} className="error">{w}</p>)}
+              {r.failed.length > 0 && (
+                <Fold title={`${count(r.failed.length, "file")} could not be copied`}>
+                  <ul className="missing">{r.failed.map((m) => <li key={m}>{m}</li>)}</ul>
+                </Fold>
+              )}
+              {r.skipped.length > 0 && (
+                <Fold title={`${count(r.skipped.length, "file")} left in Immich`}>
+                  <p>Not supported yet.</p>
+                  <ul className="missing">{r.skipped.map((m) => <li key={m}>{m}</li>)}</ul>
+                </Fold>
+              )}
+            </div>
+          )}
+          <Fold title={r ? "Import again" : "Import"}>
+            <form className="stack" onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              void run(async () => {
+                await api.importImmich(String(f.get("url")), String(f.get("key")));
+                setAt({ running: true, step: "Starting", done: 0, total: 0, bytes: 0, totalBytes: 0 });
+              });
+            }}>
+              <TextField label="Immich address" name="url" type="url" required autoComplete="off" placeholder="http://192.168.1.20:2283" />
+              <PasswordField label="API key" help="Immich: Account settings, API keys. One import per person." name="key" required autoComplete="new-password" />
+              {error}
+              <div><Button type="submit" look="soft" busy={busy}>Import from Immich</Button></div>
+            </form>
+          </Fold>
+        </>
+      )}
+    </Card>
+  );
+}
+
+function People({ user }: { user: User }) {
+  const [people, setPeople] = useState<User[]>([]);
+  const [sure, setSure] = useState(0);
+  const { run, error } = useAction();
+  const load = () => api.people().then(setPeople);
+  useEffect(() => { void run(load); /* once */ }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <>
+      {error}
+      <Card pad>
+      <ul className="people">
+        {people.map((p) => (
+          <li key={p.id}>
+            <i className="face" aria-hidden>{p.name.slice(0, 1)}</i>
+            <span><b>{p.name}</b>{p.admin && <small>Admin</small>}</span>
+            {p.id !== user.id && (sure === p.id
+              ? <Button look="danger small" onClick={() => void run(async () => { await api.removePerson(p.id); await load(); })}>Remove {p.name}</Button>
+              : <Button look="small" onClick={() => setSure(p.id)}>Remove</Button>)}
+          </li>
+        ))}
+      </ul>
+      </Card>
+      <Card pad>
+      {people.length > 1 && (
+        <Fold title="Give someone a new password">
+          <Form button="Set password" act={async (v) => { await api.resetPerson(Number(v("who")), v("password")); say("Password set. They were signed out everywhere."); }}>
+            <Choice label="Person" name="who" items={people.filter((p) => p.id !== user.id).map((p) => [String(p.id), p.name])} />
+            <PasswordField label="New password" help="At least 10 characters." name="password" required minLength={10} autoComplete="new-password" />
+          </Form>
+        </Fold>
+      )}
+      <Fold title="Add a person">
+        <Form button="Add person" act={async (v) => { await api.addPerson(v("name"), v("password"), v("admin") === "on"); say(`Added ${v("name")}`); await load(); }}>
+          <TextField label="Name" name="name" required maxLength={60} autoComplete="off" />
+          <PasswordField label="Password" help="At least 10 characters." name="password" required minLength={10} autoComplete="new-password" />
+          <Checkbox.Root name="admin">
+            <Checkbox.Control><Checkbox.Indicator><CheckIcon /></Checkbox.Indicator></Checkbox.Control>
+            <Checkbox.Label>Admin: can manage people and delete uploads forever</Checkbox.Label>
+            <Checkbox.HiddenInput />
+          </Checkbox.Root>
+        </Form>
+      </Fold>
+      </Card>
+    </>
+  );
+}

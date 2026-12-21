@@ -24,7 +24,7 @@ Storedit has two modes for your media folder.
 
 To go live with Docker, remove `:ro` from the media folder in `compose.yaml` and set `STOREDIT_MODE: live`. Without
 Docker, start it with `-mode live`. Storedit checks that it can write to the folder when it starts. If it cannot, it
-stays sandboxed and says so in its log and in Settings, where a badge shows the mode.
+stays sandboxed and says so in its log and in **Settings > Files and folders**, where a badge shows the mode.
 
 Both are needed on purpose, so that a folder mounted writable by mistake does not let Storedit delete anything. Edits
 never overwrite an original in either mode.
@@ -45,7 +45,7 @@ It is one container. The image is about 162 MB compressed and 427 MB on disk, or
 drivers. The choices are in `compose.yaml`:
 
 - **Graphics card.** Storedit tries an AMD or Intel card when it starts, and uses the processor if it does not work.
-  Settings shows which one it is. `GPU: amd` or `GPU: intel` leaves out the other driver, and `none` leaves out both.
+  **Settings > Converting** shows which one it is. `GPU: amd` or `GPU: intel` leaves out the other driver, and `none` leaves out both.
   Remove the `devices` lines if the computer has no `/dev/dri`. NVIDIA cards are not supported in this image.
 - **Who owns the files.** The container gives up root as soon as it starts, and runs as `STOREDIT_USER`. That user needs to
   be able to read your media folder, and to write to it in live mode.
