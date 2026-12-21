@@ -1,19 +1,15 @@
-import { Collapsible } from "@ark-ui/react/collapsible";
 import { Progress } from "@ark-ui/react/progress";
-import { CaretDownIcon, XIcon } from "./icons.tsx";
-import { bytes, files } from "./api.ts";
+import { XIcon } from "./icons.tsx";
 import { Button } from "./ui.tsx";
-import { cancel, clear, retry, type Progress as Uploads } from "./uploads.ts";
+import { heading, summary } from "./UploadScreen.tsx";
+import { cancel, clear, retry, show, type Progress as Uploads } from "./uploads.ts";
 
-/** How uploads are going. Loaded with the first upload. */
+/** The upload screen when it is minimised. Pressing it brings the screen back. */
 export default function Tray({ u }: { u: Uploads }) {
-  const n = u.failed.length;
-  const title = u.active ? `Uploading ${Math.min(u.done + 1, u.total - n)} of ${u.total - n}`
-    : u.done ? `Uploaded ${files(u.done - u.duplicates)}` : "Nothing was uploaded";
   return (
     <div className="tray float" role="status">
       <div>
-        <strong>{title}</strong>
+        <button className="more" onClick={() => show(true)} aria-label={`${heading(u)}. Show every file`}><strong>{heading(u)}</strong></button>
         {u.active ? <Button look="small" onClick={cancel}>Cancel</Button>
           : <Button look="small icon" aria-label="Close" onClick={clear}><XIcon /></Button>}
       </div>
@@ -22,14 +18,7 @@ export default function Tray({ u }: { u: Uploads }) {
           <Progress.Track><Progress.Range /></Progress.Track>
         </Progress.Root>
       )}
-      {u.active && <p>{u.waiting ? "Reconnecting…" : `${bytes(u.sent)} of ${bytes(u.bytes)}`}</p>}
-      {!u.active && u.duplicates > 0 && <p>{files(u.duplicates)} already in your library</p>}
-      {n > 0 && (
-        <Collapsible.Root lazyMount>
-          <Collapsible.Trigger>{files(n)} could not be uploaded<CaretDownIcon /></Collapsible.Trigger>
-          <Collapsible.Content><ul>{u.failed.slice(0, 100).map((f, i) => <li key={i}><b>{f.name}</b> {f.error}</li>)}</ul></Collapsible.Content>
-        </Collapsible.Root>
-      )}
+      <p>{summary(u)}</p>
       {u.again && !u.active && <Button look="soft small" onClick={retry}>Try again</Button>}
     </div>
   );

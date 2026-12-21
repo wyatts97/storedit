@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { clock, dayHead, dayMark, dayName, files, monthName, original, thumb, year, type Library } from "./api.ts";
-import { CopySimpleIcon, FileIcon, FolderIcon } from "./icons.tsx";
+import { CaretUpDownIcon, CopySimpleIcon, FileIcon, FolderIcon } from "./icons.tsx";
 import { GAP, HEADING, layout, rowAt, rowOf, type Layout } from "./layout.ts";
 
 const AHEAD = 700; // pixels drawn above and below the window
@@ -148,7 +148,7 @@ export function Grid({ lib, order, current, picked, favourites, twins, place, on
     onMenu(x.i, { x: e.clientX, y: e.clientY }, x.t);
   };
 
-  const long = !!l && width >= 600 && l.total > 1.5 * innerHeight;
+  const long = !!l && l.total > (width < 600 ? 3 : 1.5) * innerHeight;
   const rows = [];
   if (l) for (let r = range[0]; r < Math.min(range[1], l.count); r++) {
     let mark = "", here = -1;
@@ -209,10 +209,13 @@ function Day({ lib, l, r }: { lib: Library; l: Layout; r: number }) {
 
 const APART = 24; // pixels between two dates
 
-/** The dates down the side. Click or drag to go there. It moves by itself, without drawing the pictures again. */
+/** The dates down the side. Click or drag to go there. It moves by itself, without drawing the pictures again.
+ *  On a phone only a grip shows, while scrolling, and the dates while it is held. See style.css. */
 const Dates = memo(function Dates({ lib, l, box, body }: { lib: Library; l: Layout; box: RefObject<HTMLDivElement | null>; body: RefObject<HTMLDivElement | null> }) {
-  const bar = useRef<HTMLDivElement>(null), here = useRef<HTMLElement>(null);
+  const bar = useRef<HTMLDivElement>(null), here = useRef<HTMLElement>(null), grip = useRef<HTMLElement>(null);
   const [height, setHeight] = useState(0);
+  const [reach, setReach] = useState(1); // how far the list scrolls
+  useLayoutEffect(() => setReach(Math.max(1, box.current!.scrollHeight - box.current!.clientHeight)), [l, height, box]);
   useLayoutEffect(() => {
     const o = new ResizeObserver(() => setHeight(bar.current!.clientHeight));
     o.observe(bar.current!);
@@ -224,7 +227,7 @@ const Dates = memo(function Dates({ lib, l, box, body }: { lib: Library; l: Layo
     let was = "";
     for (let r = 0; r < l.count && height; r++) {
       if (l.start[r] !== l.end[r]) continue;
-      const t = lib.t[l.order[l.start[r]]], y = (l.top[r] / l.total) * height, now = `${year(t)}`, m = now + monthName(t);
+      const t = lib.t[l.order[l.start[r]]], y = Math.min(1, l.top[r] / reach) * height, now = `${year(t)}`, m = now + monthName(t);
       if (m === was) continue;
       if (!was.startsWith(now)) { if (y - (years.at(-1)?.y ?? -APART) >= APART) years.push({ y, text: now, big: true }); }
       else months.push({ y, text: monthName(t), big: false });
@@ -238,15 +241,16 @@ const Dates = memo(function Dates({ lib, l, box, body }: { lib: Library; l: Layo
       if (m.y - last >= APART && (k === years.length || years[k].y - m.y >= APART)) { out.push(m); last = m.y; }
     }
     return out;
-  }, [lib, l, height]);
+  }, [lib, l, height, reach]);
 
   useLayoutEffect(() => {
     const el = box.current!;
     const move = () => {
-      const y = Math.max(0, Math.min(el.scrollTop, l.total)), text = dayMark(lib.t[l.order[l.start[rowAt(l, el.scrollTop + HEAD + 8 - body.current!.offsetTop)]]]);
-      here.current!.style.transform = `translateY(${(y / l.total) * height - 14}px)`;
+      const part = Math.max(0, Math.min(1, el.scrollTop / reach)), text = dayMark(lib.t[l.order[l.start[rowAt(l, el.scrollTop + HEAD + 8 - body.current!.offsetTop)]]]);
+      here.current!.style.transform = `translateY(${part * height - 14}px)`;
+      grip.current!.style.transform = `translateY(${part * height - 28}px)`;
       if (here.current!.textContent !== text) { here.current!.textContent = text; bar.current!.ariaValueText = text; }
-      bar.current!.ariaValueNow = String(Math.round((100 * y) / l.total));
+      bar.current!.ariaValueNow = String(Math.round(100 * part));
     };
     // The date shows while scrolling, then fades so it never sits over anything for long.
     let quiet = 0;
@@ -254,14 +258,25 @@ const Dates = memo(function Dates({ lib, l, box, body }: { lib: Library; l: Layo
       move();
       bar.current!.dataset.live = "";
       clearTimeout(quiet);
-      quiet = window.setTimeout(() => delete bar.current?.dataset.live, 1200);
+      quiet = window.setTimeout(() => delete bar.current?.dataset.live, 1800);
     };
     move();
     el.addEventListener("scroll", scrolled, { passive: true });
     return () => { el.removeEventListener("scroll", scrolled); clearTimeout(quiet); };
-  }, [lib, l, height, box, body]);
+  }, [lib, l, height, reach, box, body]);
 
-  const to = (e: React.PointerEvent) => { box.current!.scrollTop = ((e.clientY - bar.current!.getBoundingClientRect().top) / height) * l.total; };
+  const held = useRef(0); // from the middle of the grip to the finger, so that taking hold of it moves nothing
+  const to = (e: React.PointerEvent) => { box.current!.scrollTop = ((e.clientY - held.current - bar.current!.getBoundingClientRect().top) / height) * reach; };
+  const take = (e: React.PointerEvent<HTMLDivElement>) => {
+    const g = grip.current!, r = g.getBoundingClientRect();
+    held.current = g.contains(e.target as Node) ? e.clientY - (r.top + r.bottom) / 2 : 0;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    e.currentTarget.dataset.held = "";
+    if (e.pointerType === "touch") box.current!.style.overflowY = "hidden"; // ends a flick that is still going, which would fight the finger
+    to(e);
+  };
+  const letGo = () => { delete bar.current?.dataset.held; if (box.current) box.current.style.overflowY = ""; };
+  useEffect(() => letGo, []); // the list may change under the finger
   const onKeyDown = (e: React.KeyboardEvent) => {
     const el = box.current!, page = el.clientHeight * 0.9;
     const y = { ArrowDown: el.scrollTop + page, ArrowUp: el.scrollTop - page, PageDown: el.scrollTop + 10 * page, PageUp: el.scrollTop - 10 * page, Home: 0, End: l.total }[e.key];
@@ -271,9 +286,10 @@ const Dates = memo(function Dates({ lib, l, box, body }: { lib: Library; l: Layo
   };
   return (
     <div className="dates" ref={bar} role="slider" tabIndex={0} aria-label="Date" aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100} onKeyDown={onKeyDown}
-      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); to(e); }} onPointerMove={(e) => { if (e.buttons) to(e); }}>
+      onPointerDown={take} onPointerMove={(e) => { if (e.buttons) to(e); }} onLostPointerCapture={letGo}>
       {marks.map((m) => <span key={m.y} data-year={m.big || undefined} style={{ top: m.y }}>{m.text}</span>)}
       <b ref={here} />
+      <i ref={grip}><CaretUpDownIcon /></i>
     </div>
   );
 });

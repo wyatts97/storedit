@@ -33,6 +33,10 @@ Open the link on port 8420. By default Storedit is **sandboxed**: it never chang
 makes goes in `./data`. In **live** mode, deleting and renaming change your files too, and an admin can choose to save
 new files there. [Sandboxed or live](docs/install.md#sandboxed-or-live) explains the switch.
 
+**On an iPhone or iPad,** tap **Options** in the photo picker and set **Format** to **Current** when you upload. Otherwise iOS
+may convert everything first, which can take minutes and looks as if nothing happens.
+[More about iPhones](docs/guide.md#on-an-iphone-set-format-to-current).
+
 For access from outside your network, put it behind your own https proxy (Caddy, nginx or cloudflared).
 [Install](docs/install.md) covers that, every option, running without Docker, and backups.
 
@@ -43,7 +47,7 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 - Fast grid, full-screen viewer, albums, tags, favourites, search and trash
 - Finds duplicates by itself, identical or only looking the same, and compares them side by side
 - JPEG, PNG, GIF, WebP and HEIC photos; MP4, MOV, M4V, MKV and WebM videos
-- Resumable uploads, filed by date in plain folders: year and month, year, day, or one folder
+- Resumable uploads that show every file with its picture and progress, filed by date in plain folders: year and month, year, day, or one folder
 - Back up a phone's camera roll: only what is missing is sent, and an interrupted backup carries on where it stopped
 - Several accounts, installable on a phone's home screen, with sharing to Storedit from Android's gallery
 
@@ -101,8 +105,6 @@ Pick Storedit for a fast library you also edit, convert and share from.
 2. **[Locked folder](docs/phase-7.md):** a folder for each account that opens with a PIN and that no one else can see
 3. **More quick video edits:** light, colour and filters for videos, as photos have, and HDR kept when a video is
    encoded again
-4. **Simpler backup screen:** fewer words, and a scrolling list of the files being sent, each with a small picture, its
-   name and its own progress. It says to keep the app open, and that an interrupted backup can be carried on
 
 **Later**
 

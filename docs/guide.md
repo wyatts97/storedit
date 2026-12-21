@@ -131,39 +131,49 @@ gets a number, such as `IMG_1234 (2).jpg`. Your media folder is never written to
 
 ## Back up a phone
 
-Open Storedit on the phone, at its https address, and add it to the home screen. Then:
+Open Storedit on the phone, at its https address, and add it to the home screen: on an iPhone with Safari's Share button,
+then Add to Home Screen. Then:
 
 1. Press More, then **Back up this phone**. On a computer it is in Settings.
 2. Choose photos and videos: the whole camera roll if you like. Storedit checks which it already has, which takes seconds,
-   and says how many are left to send.
-3. Press **Send**, and keep Storedit open with the screen on until it finishes. Phones pause web apps in the background,
-   so sending stops there and goes on when you come back.
+   and sends the rest at once. **On an iPhone, first tap Options in the photo picker and set Format to Current**:
+   see [On an iPhone](#on-an-iphone-set-format-to-current).
+3. Keep Storedit open with the screen on until it finishes. Phones pause web apps in the background, so sending stops
+   there and goes on when you come back.
+
+Every upload shows a list of its files, each with a small picture and its progress. **Minimise** makes it a small bar, so
+you can look around meanwhile; press the bar to bring the list back.
 
 If it stops, because the app was closed or the connection broke, choose the same photos again. Those that arrived are
 skipped, and a video that was halfway carries on from where it got to, even if the phone gives it another name. The
-Backup window says how many were left last time. Each file is checked once it has all arrived; one that changed on the
+Back up window says how many were left last time. Each file is checked once it has all arrived; one that changed on the
 way is sent again. Files you moved to the trash count as backed up and are not brought back.
-
-### If an iPhone seems stuck after picking
-
-After you tap the tick (or Add), iOS copies the files out of Photos one at a time, and converts them if it thinks it must.
-The picker stays open without showing any progress, and Storedit is told nothing until the last one is ready. If a single
-file fails, for example because it cannot be fetched from iCloud, iOS drops all of them. So:
-
-- **Tap the tick once and wait** for the picker to close. Long videos can take minutes.
-- **Tap Options in the picker and set Format to Current.** That should send the originals and skip the converting, which is
-  the slow part.
-- **Pick up to 20 at a time**, and videos separately from photos.
-- **Still nothing?** In Photos, share the files with **Save to Files**. Then upload them in Storedit with **Choose Files**
-  instead of Photo Library. Files are not converted. Delete the copies in Files afterwards, above all if they came from
-  your Hidden album: Files does not ask for your face.
 
 On Android you can also **share** photos and videos from the gallery or another app to Storedit, once it is on the home
 screen. They are uploaded as soon as Storedit opens.
 
 What a web app cannot do: back up by itself in the background, or send new photos without being opened. That needs the
-phone app on the [roadmap](../README.md#roadmap). On an iPhone, Safari may hand over a JPEG copy of a HEIC photo rather
-than the original; see [phase 6](phase-6.md#not-tested).
+phone app on the [roadmap](../README.md#roadmap).
+
+### On an iPhone, set Format to Current
+
+This goes for every upload from an iPhone or iPad, with the Upload button as well as Back up.
+
+1. In the photo picker, tap **Options**.
+2. Under Format, pick **Current**, not Automatic or Most Compatible.
+3. Pick your photos and videos, and tap the tick once.
+
+It makes a very large difference. With the other formats, iOS may convert the photos and videos one after another before
+Storedit gets any of them, and shows no progress meanwhile, so it looks as if nothing happens. With Current it hands them
+over as they are: on an iPhone 14 Pro, over 100 files, more than 6 GB, were ready to upload within seconds.
+
+If the picker still seems stuck:
+
+- **Tap the tick only once and wait** for the picker to close. Files that are only in iCloud are downloaded first.
+- **Pick fewer at a time.** If a single file fails, iOS drops all of them without saying so.
+- **Go through Files.** In Photos, share the files with **Save to Files**, then upload them in Storedit with **Choose
+  Files** instead of Photo Library. Delete the copies in Files afterwards, above all if they came from your Hidden album:
+  Files does not ask for your face.
 
 ## Coming from Immich
 

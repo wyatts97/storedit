@@ -71,6 +71,9 @@ phone app on the roadmap; the server is ready for one (see [Next](#next)).
   [292350](https://bugs.webkit.org/show_bug.cgi?id=292350), [207088](https://bugs.webkit.org/show_bug.cgi?id=207088),
   [232561](https://bugs.webkit.org/show_bug.cgi?id=232561)). Samples make a backup carry on whatever the date, but if
   Safari converts, the backup is a copy, not the original. The `accept` list is unchanged until that is tried.
+  Since tried on an iPhone 14 Pro: with Format set to Current in the picker's Options, over 100 files, more than 6 GB,
+  were handed over in seconds. With the other formats it took so long that it seemed stuck. Not yet checked: whether
+  the files that arrive are the originals byte for byte, with the date taken.
 - Sharing from a real Android gallery, and how long Android keeps a large shared video.
 - Thousands of files: how long samples take on a mid-range phone, and asking about 3,000 files against a 50,000-file
   library on the Debian mini PC.

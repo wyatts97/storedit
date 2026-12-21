@@ -35,8 +35,7 @@ export async function sharedFiles(): Promise<{ key: IDBValidKey; files: File[] }
 }
 export const forgetShared = (key: IDBValidKey) => run("shared", "readwrite", (s) => s.delete(key));
 
-/** A backup, as it stood when last written. Keys are size and sample. Done counts those that arrived or were already there. */
+/** A backup, as it stood when last written. Done counts those that arrived or were already there. */
 export interface Run { started: number; total: number; bytes: number; left: { key: string; name: string; size: number }[]; already: number; sent: number; failed: number }
 export const lastRun = () => run<Run | undefined>("backup", "readonly", (s) => s.get("last"));
 export const keepRun = (r: Run) => run("backup", "readwrite", (s) => s.put(r, "last"));
-export const forgetRun = () => run("backup", "readwrite", (s) => s.delete("last"));

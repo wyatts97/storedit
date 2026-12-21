@@ -48,7 +48,7 @@ export function Upload({ accept, children }: { accept: string; children: string 
   return (
     <>
       <Button look="soft small" busy={u?.active} onClick={() => input.current!.click()}>{!u?.active && <UploadSimpleIcon />}{u?.active ? `${Math.round((100 * u.sent) / Math.max(1, u.bytes))}%` : children}</Button>
-      <Chooser input={input} accept={accept} onFiles={(l) => add(l, "")} />
+      <Chooser input={input} accept={accept} onFiles={(l) => add(l, "", { quiet: true })} />
       {!u?.active && !!u?.failed.length && <p className="hint error">{u.failed[0].name}: {u.failed[0].error}</p>}
     </>
   );

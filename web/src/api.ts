@@ -49,6 +49,8 @@ export interface Item {
 export interface Twins { checking: boolean; groups: { files: number[]; sets: number[]; sizes: number[] }[] }
 export interface Project { id: string; name: string; updated: number; kind: "video" | "design" }
 export interface Status { layout: Layout; files: number; added: number; removed: number; unreadable: number; ms: number; convert: boolean; encoder: string; scanning: boolean; found: number; mode: "sandboxed" | "live"; readOnly: boolean; saveTo: SaveTo }
+/** A disk the server keeps files on, in bytes. The one new files go to comes first. */
+export interface Disk { used: number; free: number; total: number; media: boolean }
 export type SaveTo = "data" | "media";
 export interface User { id: number; name: string; admin: boolean }
 export interface Imported {
@@ -105,6 +107,7 @@ export const api = {
   },
   trashed: () => get<Library>("/api/trash"),
   status: () => get<Status>("/api/status"),
+  storage: () => get<Disk[]>("/api/storage"),
   scan: () => post<Status>("/api/scan"),
   projects: () => get<Project[]>("/api/projects"),
   project: <T = Timeline>(id: string) => get<{ name: string; rev: number; kind: Project["kind"]; body: T }>(`/api/projects/${id}?with=name`),

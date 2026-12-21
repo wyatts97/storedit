@@ -6,6 +6,7 @@ import { Grid, type How } from "./Grid.tsx";
 import type { Section } from "./Lists.tsx";
 import type { Recipe } from "./edit/recipe.ts";
 import { follow as makes, onReady, useJobs } from "./jobs.ts";
+import { StorageRing } from "./Storage.tsx";
 import { Switch } from "./Switch.tsx";
 import { Chooser } from "./Chooser.tsx";
 import { Button, fail, Mark, Note, say } from "./ui.tsx";
@@ -18,6 +19,7 @@ const FileMenu = lazy(() => import("./FileMenu.tsx"));
 const Viewer = lazy(() => import("./Viewer.tsx"));
 const Dialogs = lazy(() => import("./Dialogs.tsx"));
 const Tray = lazy(() => import("./Tray.tsx"));
+const UploadScreen = lazy(() => import("./UploadScreen.tsx"));
 const Work = lazy(() => import("./Work.tsx"));
 const narrow = matchMedia("(max-width: 800px)"); // the same width as in style.css
 const watchNarrow = (f: () => void) => { narrow.addEventListener("change", f); return () => narrow.removeEventListener("change", f); };
@@ -450,6 +452,7 @@ export function App({ user }: { user: User }) {
             {studio && menu("Studio", <PaletteIcon />, "studio")}
             <hr />
             {tab("Trash", <TrashIcon />, "trash")}
+            <StorageRing fresh={lib} />
           </nav>
         )}
         {phone && !picking && (
@@ -545,7 +548,7 @@ function Dock({ children }: { children: ReactNode }) {
 /** Follows the uploads by itself, so their progress never draws the whole page again. */
 function Uploads() {
   const u = useUploads();
-  return u && <Suspense><Tray u={u} /></Suspense>;
+  return u && <Suspense>{u.open ? <UploadScreen u={u} /> : <Tray u={u} />}</Suspense>;
 }
 
 function Working() {

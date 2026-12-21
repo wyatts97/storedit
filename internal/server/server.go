@@ -60,6 +60,7 @@ type Server struct {
 	receiving sync.Map // uploads with a piece on its way
 	immich    importing
 	twins     duplicates
+	working   working
 }
 
 // Library is column-shaped: one array per field. For 50,000 files that is
@@ -240,6 +241,7 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"GET /api/trash":        m(s.getTrash),
 		"GET /api/search":       m(s.search),
 		"GET /api/status":       m(s.status),
+		"GET /api/storage":      m(s.storage),
 		"POST /api/scan":        m(s.rescan),
 		"GET /api/items/{id}":   m(s.item),
 		"GET /api/thumb/{id}":   m(s.thumb),

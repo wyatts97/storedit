@@ -105,6 +105,9 @@ picked the media folder in live mode), which needs room for the whole library.
 - Phones cannot install Storedit on the home screen, or share photos to it.
 - A phone backing up cannot keep its screen on, so it stops sending when the screen turns off.
 
+Uploading from an iPhone? [Set Format to Current](guide.md#on-an-iphone-set-format-to-current) in the photo picker, or it
+can take minutes before anything is sent.
+
 Storedit does not include https. Put it behind a reverse proxy you run, such as Caddy, nginx or cloudflared, and tell
 it the address people will open:
 

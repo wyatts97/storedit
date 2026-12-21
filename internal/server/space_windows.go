@@ -1,14 +1,19 @@
 package server
 
-import "golang.org/x/sys/windows"
+import (
+	"path/filepath"
+	"strings"
 
-// freeSpace says how many bytes can still be written in the folder.
-func freeSpace(dir string) (uint64, error) {
+	"golang.org/x/sys/windows"
+)
+
+// lookAtDisk measures the disk a folder is on.
+func lookAtDisk(dir string) (disk, error) {
 	p, err := windows.UTF16PtrFromString(dir)
 	if err != nil {
-		return 0, err
+		return disk{}, err
 	}
-	var free uint64
-	err = windows.GetDiskFreeSpaceEx(p, &free, nil, nil)
-	return free, err
+	d := disk{id: strings.ToUpper(filepath.VolumeName(dir))}
+	err = windows.GetDiskFreeSpaceEx(p, &d.free, &d.total, nil)
+	return d, err
 }

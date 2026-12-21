@@ -12,7 +12,7 @@ const LONG = 15_000; // someone who changes their mind is mostly quicker
 export const iphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 export const NOTHING = "Your iPhone did not hand over any files";
-export const ADVICE = "If you did not cancel, it could not prepare one of them, and then it drops them all. Pick fewer at a time, or tap Options in the photo picker and set Format to Current.";
+export const ADVICE = "If you did not cancel, it could not prepare one of them, and then it drops them all. Tap Options in the photo picker and set Format to Current, or pick fewer at a time.";
 
 interface Props {
   input: RefObject<HTMLInputElement | null>;
