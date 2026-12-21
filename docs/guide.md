@@ -16,6 +16,11 @@
   phone, hold a picture to select it and press More.
 - **Double-click a name** in the details to change it, or press `F2`. Files in your media folder keep their name on disk: the
   new name is kept in Storedit, and downloads use it.
+- **Jump to a date** with the years down the right side. On a phone, a grip appears at the right edge while you scroll:
+  drag it, and the dates show beside it.
+- **Storage** is the circle at the bottom of the menu on the left, or the bar at the end of More on a phone. "Storedit" is
+  your whole library, trash included, plus thumbnails, edited videos and the index. "Free" is what is left on the
+  server's disk. If your media folder is on another disk than Storedit's own folder, you see both.
 
 ### Duplicates
 
