@@ -38,6 +38,13 @@ go test ./...
 cd web && npm test
 ```
 
+A phone backing up and the server must agree on a file's sample, the SHA-256 of its first and last 64 KB:
+`web/src/sample.test.ts` and `TestSampleMatchesThePage` in `internal/server/backup_test.go` check the same files.
+
+The service worker is `web/sw.js`. The build writes it into `dist` with the list of files it keeps (see
+`vite.config.ts`), so it only runs from a build served by Storedit, not from `npm run dev`. Browsers run it on
+`localhost` or over https.
+
 The browser shows an edit and the server makes it, so both have to calculate the same colours. Both are tested against
 `internal/edit/testdata/looks.json`. After changing the sums on purpose, write it again with
 `go test ./internal/edit -run TestLooks -update` and change the other side to match.

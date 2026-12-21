@@ -102,7 +102,8 @@ picked the media folder in live mode), which needs room for the whole library.
 **You need https for this.** Without it:
 
 - Passwords and files cross the network unprotected.
-- Phones cannot install Storedit on the home screen.
+- Phones cannot install Storedit on the home screen, or share photos to it.
+- A phone backing up cannot keep its screen on, so it stops sending when the screen turns off.
 
 Storedit does not include https. Put it behind a reverse proxy you run, such as Caddy, nginx or cloudflared, and tell
 it the address people will open:

@@ -7,6 +7,7 @@
 - [Put videos together in the studio](#put-videos-together-in-the-studio)
 - [Make pictures in designs](#make-pictures-in-designs)
 - [Where new files go](#where-new-files-go)
+- [Back up a phone](#back-up-a-phone)
 - [Coming from Immich](#coming-from-immich)
 
 ## Organise
@@ -111,6 +112,28 @@ them in your media folder instead. That changes where new files go; files alread
 
 Changing it only changes where new files go. Files keep the name they had on the camera or phone; a name that is taken
 gets a number, such as `IMG_1234 (2).jpg`. Your media folder is never written to.
+
+## Back up a phone
+
+Open Storedit on the phone, at its https address, and add it to the home screen. Then:
+
+1. Press More, then **Back up this phone**. On a computer it is in Settings.
+2. Choose photos and videos: the whole camera roll if you like. Storedit checks which it already has, which takes seconds,
+   and says how many are left to send.
+3. Press **Send**, and keep Storedit open with the screen on until it finishes. Phones pause web apps in the background,
+   so sending stops there and goes on when you come back.
+
+If it stops, because the app was closed or the connection broke, choose the same photos again. Those that arrived are
+skipped, and a video that was halfway carries on from where it got to, even if the phone gives it another name. The
+Backup window says how many were left last time. Each file is checked once it has all arrived; one that changed on the
+way is sent again. Files you moved to the trash count as backed up and are not brought back.
+
+On Android you can also **share** photos and videos from the gallery or another app to Storedit, once it is on the home
+screen. They are uploaded as soon as Storedit opens.
+
+What a web app cannot do: back up by itself in the background, or send new photos without being opened. That needs the
+phone app on the [roadmap](../README.md#roadmap). On an iPhone, Safari may hand over a JPEG copy of a HEIC photo rather
+than the original; see [phase 6](phase-6.md#not-tested).
 
 ## Coming from Immich
 

@@ -43,7 +43,8 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 - Fast grid, full-screen viewer, albums, tags, favourites, search and trash
 - JPEG, PNG, GIF, WebP and HEIC photos; MP4, MOV, M4V, MKV and WebM videos
 - Resumable uploads, filed by date in plain folders: year and month, year, day, or one folder
-- Several accounts, installable on a phone's home screen
+- Back up a phone's camera roll: only what is missing is sent, and an interrupted backup carries on where it stopped
+- Several accounts, installable on a phone's home screen, with sharing to Storedit from Android's gallery
 
 **Editing**
 - Photos: light, colour, filters, crop, straighten, turn and mirror
