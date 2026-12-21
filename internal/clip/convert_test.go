@@ -1,8 +1,11 @@
 package clip
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"os/exec"
@@ -164,6 +167,56 @@ func TestGraphicsCard(t *testing.T) {
 }
 
 // A card that stops working must not stop the work.
+// AMD's driver tells ffmpeg of other headers than those it writes in the video.
+// This makes such a file by putting the headers of one encoding on another.
+func TestWrongHeaders(t *testing.T) {
+	tool := Find()
+	if !tool.Ready() {
+		t.Skip("ffmpeg is not installed")
+	}
+	dir, ctx := t.TempDir(), context.Background()
+	film := []string{"-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=2"}
+	run := func(args ...string) {
+		t.Helper()
+		if b, err := exec.Command(tool.FFmpeg, append([]string{"-v", "error", "-y"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, b)
+		}
+	}
+	var b [2][]byte
+	var at, n [2]int
+	for i := range b {
+		p := filepath.Join(dir, "a.mp4")
+		run(append(film, "-pix_fmt", "yuv420p", "-c:v", "libx265", "-preset", "fast", "-tag:v", "hev1", "-x265-params", fmt.Sprintf("log-level=none:info=0:repeat-headers=1:keyint=30:signhide=%d", i), p)...)
+		b[i], _ = os.ReadFile(p)
+		at[i] = bytes.Index(b[i], []byte("hvcC"))
+		n[i] = int(binary.BigEndian.Uint32(b[i][at[i]-4:])) - 4
+	}
+	if n[0] != n[1] {
+		t.Skip("this x265 writes headers of another length")
+	}
+	copy(b[0][at[0]:], b[1][at[1]:at[1]+n[1]])
+	src := filepath.Join(dir, "driver.mp4")
+	os.WriteFile(src, b[0], 0o600)
+	e := &Engine{Kind: "vaapi"}
+	args := e.wrap("hevc", ".mp4")
+	if len(args) != 4 {
+		t.Fatalf("got %q", args)
+	}
+	bad, good := filepath.Join(dir, "bad.mp4"), filepath.Join(dir, "good.mp4")
+	const raw = "hevc_mp4toannexb" // as encoders write it
+	run("-i", src, "-c", "copy", args[0], args[1], "-bsf:v", raw, bad)
+	run("-i", src, "-c", "copy", args[0], args[1], args[2], raw+","+args[3], "-movflags", "+faststart", good)
+	if err := tool.shows(ctx, film, bad); !errors.Is(err, errDamaged) {
+		t.Errorf("the damage is not seen: %v", err)
+	}
+	if err := tool.shows(ctx, film, good); err != nil {
+		t.Error(err)
+	}
+	if c, err := tool.Probe(ctx, good); err != nil || c.Codec != "hevc" || c.Frames != 60 {
+		t.Errorf("got %+v, %v", c, err)
+	}
+}
+
 func TestCardFails(t *testing.T) {
 	tool := Find()
 	if !tool.Ready() {

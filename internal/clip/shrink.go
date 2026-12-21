@@ -459,15 +459,24 @@ func (t Tool) resembles(ctx context.Context, c Clip, at, size float64, other str
 	if err != nil {
 		return 0, err
 	}
+	l, ok := likes(b)
+	if !ok {
+		return 0, errors.New("the two videos could not be compared")
+	}
+	return l, nil
+}
+
+// likes sums up what the ssim filter said, and whether it said anything.
+func likes(b []byte) (float64, bool) {
 	l, u, v := scores(b, "Y"), scores(b, "U"), scores(b, "V")
 	if len(l) == 0 || len(u) != len(l) || len(v) != len(l) {
-		return 0, errors.New("the two videos could not be compared")
+		return 0, false
 	}
 	for n := range l { // wrong colours are as bad as a wrong shape
 		l[n] = (l[n] + u[n] + v[n]) / 3
 	}
 	slices.Sort(l)
-	return l[len(l)/10], nil // nearly all of it must be right, but a cut may fall between two pictures
+	return l[len(l)/10], true // nearly all of it must be right, but a cut may fall between two pictures
 }
 
 // beside cuts the same piece out of a moment before and after, pixel for pixel.

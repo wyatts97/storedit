@@ -3,11 +3,13 @@ package clip
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -86,6 +88,9 @@ func (t Tool) Detect(ctx context.Context, want string) error {
 					why[i] = err
 					return
 				}
+				if errors.Is(err, errDamaged) {
+					log.Printf("%s: %v in %s, so the processor makes those", l[i].String(), err, strings.ToUpper(c))
+				}
 			}
 		})
 	}
@@ -102,14 +107,42 @@ func (t Tool) Detect(ctx context.Context, want string) error {
 	return nil
 }
 
+// try encodes a second with the card, and looks at what came out: drivers can
+// make a file that is broken without saying so.
 func (t Tool) try(ctx context.Context, e *Engine, codec string) error {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	args := append([]string{"-v", "error", "-nostdin"}, e.device()...)
-	args = append(args, "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30", "-frames:v", "10", "-vf", e.upload(false))
-	args = append(args, e.args(Spec{Codec: codec, Level: Good})...)
-	_, err := t.output(ctx, t.FFmpeg, append(args, "-f", "null", "-")...)
-	return err
+	dir, err := os.MkdirTemp("", "storedit-card-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	out, film := filepath.Join(dir, "a.mp4"), []string{"-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=1"}
+	s := shot{in: [][]string{film}, w: 640, h: 360, total: 1, graph: "[0:0]null", spec: Spec{Codec: codec, Level: Good}}
+	if _, err := t.output(ctx, t.FFmpeg, append([]string{"-v", "error", "-nostdin"}, s.args(e, false, out)...)...); err != nil {
+		return err
+	}
+	return t.shows(ctx, film, out)
+}
+
+var errDamaged = errors.New("the picture comes out damaged")
+
+// shows says whether a file shows the film that it was made from.
+func (t Tool) shows(ctx context.Context, film []string, out string) error {
+	const tiny = "scale=160:90:flags=area,format=yuv420p,gblur=1"
+	b, err := t.output(ctx, t.FFmpeg, slices.Concat([]string{"-v", "error", "-nostdin"}, film, []string{"-i", "file:" + out,
+		"-filter_complex", "[0:v:0]" + tiny + "[a];[1:v:0]" + tiny + "[b];[b][a]ssim=eof_action=endall:ts_sync_mode=nearest,metadata=print:file=-", "-f", "null", os.DevNull})...)
+	if err != nil {
+		return err
+	}
+	l, ok := likes(b)
+	if !ok {
+		return errors.New("it made no picture")
+	}
+	if l < broken {
+		return fmt.Errorf("%w (%.2f alike)", errDamaged, l)
+	}
+	return nil
 }
 
 func (e *Engine) device() []string {
@@ -207,6 +240,21 @@ func (e *Engine) args(s Spec) []string {
 		a = append(a, "-b:v", num(rate), "-maxrate", num(most), "-bufsize", num(2*most))
 	}
 	return append(a, "-g", num(cmp.Or(s.Keys, 120)))
+}
+
+// wrap is what the video needs to go in a kind of file. e may be nil.
+func (e *Engine) wrap(codec, ext string) []string {
+	if codec != "hevc" || strings.EqualFold(ext, ".mkv") {
+		return nil
+	}
+	a := []string{"-tag:v", "hvc1"} // or Apple devices do not play it
+	if e != nil && e.Kind == "vaapi" {
+		// AMD's driver writes other headers in the video than those it tells ffmpeg of, and
+		// hvc1 keeps only the latter, which makes garbage. This takes those in the video.
+		// https://gitlab.freedesktop.org/mesa/mesa/-/issues/17159
+		a = append(a, "-bsf:v", "extract_extradata")
+	}
+	return a
 }
 
 // processor gives the arguments for encoding without a graphics card.
@@ -389,9 +437,7 @@ func (s shot) args(e *Engine, whole bool, out string) []string {
 	} else {
 		a = append(a, processor(s.spec)...)
 	}
-	if x := strings.ToLower(filepath.Ext(out)); s.spec.Codec == "hevc" && x != ".mkv" {
-		a = append(a, "-tag:v", "hvc1") // or Apple devices do not play it
-	}
+	a = append(a, e.wrap(s.spec.Codec, filepath.Ext(out))...)
 	a = append(a, s.extra...)
 	if out == "" {
 		return a
