@@ -22,10 +22,12 @@ import (
 )
 
 // An upload is sent in pieces. What has arrived is kept, so picking the same
-// file again later, even after a restart, carries on from there.
+// file again later, even after a restart, carries on from there. The last piece
+// may carry the SHA-256 of the whole file; if the server's differs, the file
+// changed on the way and has to be sent again.
 //
-//	POST  /api/uploads {name, size, modified}  ->  {id, offset}
-//	PATCH /api/uploads/{id}?at=offset          ->  {offset} or {done, file, duplicate}
+//	POST  /api/uploads {name, size, modified, sample}  ->  {id, offset}
+//	PATCH /api/uploads/{id}?at=offset[&hash=sha256]    ->  {offset} or {done, file, duplicate}
 
 const unfinished = 7 * 24 * time.Hour
 
@@ -34,6 +36,7 @@ type upload struct {
 	Name     string `json:"-"`
 	Size     int64  `json:"-"`
 	Modified int64  `json:"-"` // milliseconds
+	Key      string `json:"-"` // see keyOf
 	Offset   int64  `json:"offset"`
 }
 
@@ -54,8 +57,13 @@ func (s *Server) startUpload(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name           string
 		Size, Modified int64
+		Sample         string
 	}
 	if !read(w, r, &in) {
+		return
+	}
+	if in.Sample != "" && !isSample.MatchString(in.Sample) {
+		http.Error(w, "That request was not understood.", http.StatusBadRequest)
 		return
 	}
 	name := cleanName(in.Name)
@@ -72,9 +80,9 @@ func (s *Server) startUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var u upload
-	err := s.Store.W.QueryRowContext(r.Context(), `INSERT INTO uploads (id, user, name, size, modified, created) VALUES (?,?,?,?,?,unixepoch())
-		ON CONFLICT (user, name, size, modified) DO UPDATE SET created = excluded.created RETURNING id`,
-		strings.ToLower(rand.Text()), who(r).ID, name, in.Size, in.Modified).Scan(&u.ID)
+	err := s.Store.W.QueryRowContext(r.Context(), `INSERT INTO uploads (id, user, name, size, modified, created, key) VALUES (?,?,?,?,?,unixepoch(),?)
+		ON CONFLICT (user, size, key) DO UPDATE SET created = excluded.created RETURNING id`,
+		strings.ToLower(rand.Text()), who(r).ID, name, in.Size, in.Modified, keyOf(in.Sample, name, in.Modified)).Scan(&u.ID)
 	if err != nil {
 		fail(w, err)
 		return
@@ -87,7 +95,7 @@ func (s *Server) startUpload(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) sendUpload(w http.ResponseWriter, r *http.Request) {
 	u := upload{ID: r.PathValue("id")}
-	err := s.Store.R.QueryRowContext(r.Context(), `SELECT name, size, modified FROM uploads WHERE id = ? AND user = ?`, u.ID, who(r).ID).Scan(&u.Name, &u.Size, &u.Modified)
+	err := s.Store.R.QueryRowContext(r.Context(), `SELECT name, size, modified, key FROM uploads WHERE id = ? AND user = ?`, u.ID, who(r).ID).Scan(&u.Name, &u.Size, &u.Modified, &u.Key)
 	if err != nil {
 		fail(w, err)
 		return
@@ -98,7 +106,7 @@ func (s *Server) sendUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.receiving.Delete(u.ID)
 
-	f, err := os.OpenFile(s.partial(u.ID), os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(s.partial(u.ID), os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		fail(w, err)
 		return
@@ -108,20 +116,27 @@ func (s *Server) sendUpload(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	if at, err := strconv.ParseInt(r.URL.Query().Get("at"), 10, 64); err != nil || at != u.Offset {
+	q := r.URL.Query()
+	if at, err := strconv.ParseInt(q.Get("at"), 10, 64); err != nil || at != u.Offset {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict)
 		fmt.Fprintf(w, `{"offset":%d}`, u.Offset)
 		return
 	}
-	n, err := io.Copy(f, &patient{r: io.LimitReader(r.Body, u.Size-u.Offset+1), c: http.NewResponseController(w)})
+	sum, err := s.resume(u.ID, f, u.Offset)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	n, err := io.Copy(io.MultiWriter(f, sum), &patient{r: io.LimitReader(r.Body, u.Size-u.Offset+1), c: http.NewResponseController(w)})
 	u.Offset += n
 	if u.Offset > u.Size {
 		f.Close()
-		os.Remove(s.partial(u.ID))
+		s.drop(r.Context(), u.ID)
 		http.Error(w, "More arrived than the file holds. Send it again.", http.StatusBadRequest)
 		return
 	}
+	s.keepSum(u.ID, sum)
 	if err != nil { // what did arrive is kept
 		if full(err) {
 			http.Error(w, "The server's disk is full.", http.StatusInsufficientStorage)
@@ -136,6 +151,11 @@ func (s *Server) sendUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := errors.Join(f.Sync(), f.Close()); err != nil {
 		fail(w, err)
+		return
+	}
+	if sum.n != u.Size || !sumMatches(sum, q.Get("hash")) {
+		s.drop(r.Context(), u.ID)
+		http.Error(w, "The file changed while it was being sent, so it has to be sent again.", http.StatusPreconditionFailed)
 		return
 	}
 	id, duplicate, err := s.finish(context.WithoutCancel(r.Context()), u)
@@ -170,6 +190,7 @@ func (s *Server) cancelUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	if n, _ := res.RowsAffected(); n > 0 { // so id is one we made, not a path
 		os.Remove(s.partial(id))
+		os.Remove(s.sumPath(id))
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -194,6 +215,12 @@ func (s *Server) finish(ctx context.Context, u upload) (id int64, duplicate bool
 		}
 		if id, err = s.keep(ctx, tmp, s.folder(ctx, "", at), u.Name, info); err != nil {
 			return 0, false, err
+		}
+	}
+	os.Remove(s.sumPath(u.ID))
+	if v, ok := strings.CutPrefix(u.Key, "s:"); ok { // the next backup need not read it
+		if _, err := s.Store.W.ExecContext(ctx, `UPDATE files SET sample = ?, sampled = mtime WHERE id = ?`, v, id); err != nil {
+			log.Printf("sample of file %d: %v", id, err)
 		}
 	}
 	_, err = s.Store.W.ExecContext(ctx, `DELETE FROM uploads WHERE id = ?`, u.ID)
@@ -352,6 +379,7 @@ func (s *Server) tidy(ctx context.Context) {
 	}
 	for _, id := range old {
 		os.Remove(s.partial(id))
+		os.Remove(s.sumPath(id))
 	}
 	if _, err := s.Store.W.ExecContext(ctx, `DELETE FROM sessions WHERE used < ?`, time.Now().Add(-staySigned).Unix()); err != nil {
 		log.Printf("old sessions: %v", err)

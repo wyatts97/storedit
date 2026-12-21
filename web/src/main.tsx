@@ -32,3 +32,6 @@ function Root() {
 }
 
 createRoot(document.getElementById("root")!).render(<Root />);
+
+// Keeps the app's own files and takes photos shared from a phone. Browsers offer it only over https.
+if (import.meta.env.PROD && "serviceWorker" in navigator) addEventListener("load", () => void navigator.serviceWorker.register("/sw.js").catch(() => {}));

@@ -114,6 +114,8 @@ export const api = {
   studioMedia: (ids: number[]) => get<Medium[]>(`/api/studio/media?ids=${ids.join()}`),
   makeVideo: (v: { name: string; project: Timeline; words: Record<string, string>; side: number; codec: string }) => post<{ job: number }>("/api/studio/export", v),
   item: (id: number, s?: AbortSignal) => get<Item>(`/api/items/${id}`, s),
+  /** For each file, by size and sample, the library file it already is (0 for none), and how much of it was sent before. At most 2,000 at once. */
+  have: (l: { size: number; sample: string }[]) => post<{ file: number[]; offset: number[] }>("/api/uploads/have", l),
   search: (q: string, s?: AbortSignal) => get<number[]>(`/api/search?q=${encodeURIComponent(q)}`, s),
 
   edit: (id: number, r: Recipe) => post<{ edit: number; job?: number }>(`/api/items/${id}/edits`, r),

@@ -131,7 +131,26 @@ const hiding = `
 ALTER TABLE files ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0; -- 1 part of a live photo
 CREATE TABLE imported (source TEXT NOT NULL, ref TEXT NOT NULL, file INTEGER NOT NULL, PRIMARY KEY (source, ref)) WITHOUT ROWID;`
 
-const version = 5
+// Version 6: backing up phones. An upload is found again by a sample of its
+// first and last bytes, or, from pages older than this, by its name and date.
+// A file keeps the same sample, with the mtime it was taken at, so asking whether
+// the library has a file reads it only once.
+const backup = `
+ALTER TABLE uploads RENAME TO uploads_old;
+CREATE TABLE uploads (
+  id TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,
+  name TEXT NOT NULL, size INTEGER NOT NULL, modified INTEGER NOT NULL, created INTEGER NOT NULL,
+  key TEXT NOT NULL,
+  UNIQUE (user, size, key)
+);
+INSERT INTO uploads (id, user, name, size, modified, created, key)
+  SELECT id, user, name, size, modified, created, 'n:' || name || ':' || modified FROM uploads_old;
+DROP TABLE uploads_old;
+ALTER TABLE files ADD COLUMN sample TEXT NOT NULL DEFAULT '';
+ALTER TABLE files ADD COLUMN sampled INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX files_size ON files (size);`
+
+const version = 6
 
 // migrate brings an older database up to date, or fills a new one.
 func migrate(ctx context.Context, db *sql.DB) error {
@@ -153,7 +172,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'files'`).Scan(&old); err != nil {
 		return err
 	}
-	later := []string{editing, sharing, studio, hiding} // versions 2 to 5
+	later := []string{editing, sharing, studio, hiding, backup} // versions 2 to 6
 	steps := append([]string{files, projects, rest}, later...)
 	if have > 0 {
 		steps = later[have-1:]

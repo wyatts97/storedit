@@ -452,6 +452,10 @@ dd { overflow-wrap: anywhere; }
 .rules small { display: block; font-size: 13.5px; }
 .rule { width: 100%; padding: 16px; border: 1px solid var(--line); border-radius: 16px; }
 .settings .rule > div, .settings .rule .stack { width: 100%; }
+.backup p { color: var(--dim); text-wrap: pretty; }
+.backup p strong { color: var(--text); font-weight: 600; }
+.backup .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.backup .callout { display: grid; gap: 6px; padding: 12px 14px; border-radius: 12px; background: var(--raise); }
 .row2 { display: flex; justify-content: flex-end; gap: 8px; }
 .row2 > :first-child { margin-right: auto; }
 .linked { display: flex; gap: 8px; }

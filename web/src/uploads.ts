@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { api, SIGNED_OUT } from "./api.ts";
+import { sample, Sum } from "./sums.ts";
 
 // Pieces stay under the 100 MB a Cloudflare tunnel lets through, and small
 // enough that a dropped phone connection costs little.
@@ -9,9 +10,20 @@ const TRIES = 8;
 
 export const ACCEPT = "image/jpeg,image/png,image/gif,image/webp,image/heic,image/heif,.heic,.heif,.hif,video/mp4,video/quicktime,video/webm,video/x-matroska,.m4v,.mkv";
 export const SOUNDS = ".mp3,.m4a,.aac,.wav,.flac,.ogg,.opus"; // only the studio shows these
-const known = /\.(jpe?g|png|gif|webp|mp4|mov|m4v|mkv|webm|mp3|m4a|aac|wav|flac|ogg|opus)$/i;
+const known = /\.(jpe?g|png|gif|webp|heic|heif|hif|mp4|mov|m4v|mkv|webm|mp3|m4a|aac|wav|flac|ogg|opus)$/i;
+/** Whether Storedit takes a file with this name. */
+export const canSend = (name: string) => known.test(name);
 
-interface Job { file: File; album: string; sent: number; state: "waiting" | "sending" | "done" | "failed"; error: string; stop: AbortController }
+/** How one file went: the file it became, or why it did not. */
+export type Outcome = { file: number; duplicate: boolean } | { error: string };
+interface Job {
+  file: File; album: string; sent: number; state: "waiting" | "sending" | "done" | "failed"; error: string; stop: AbortController;
+  /** Worked out before the first try. See sums.ts. */
+  sample?: string;
+  then?: (o: Outcome) => void;
+}
+/** For each file, in the order given: its sample, if known, and what to do when it has arrived or failed. */
+export interface Extra { samples?: string[]; then?: (file: File, o: Outcome) => void }
 export interface Progress { total: number; done: number; duplicates: number; failed: { name: string; error: string }[]; again: boolean; bytes: number; sent: number; active: boolean; waiting: boolean }
 
 let jobs: Job[] = [];
@@ -47,12 +59,14 @@ let finished: () => void = () => {};
 /** What to do when files have arrived. */
 export const onArrival = (f: () => void) => { finished = f; };
 
-export function add(list: File[], album: string) {
+export function add(list: File[], album: string, extra: Extra = {}) {
   if (!jobs.some((j) => j.state === "waiting" || j.state === "sending")) { jobs = []; duplicates = 0; }
-  for (const file of list) {
-    const ok = known.test(file.name);
-    jobs.push({ file, album, sent: 0, state: ok ? "waiting" : "failed", error: ok ? "" : "Storedit cannot show this kind of file.", stop: new AbortController() });
-  }
+  list.forEach((file, n) => {
+    const ok = known.test(file.name), error = ok ? "" : "Storedit cannot show this kind of file.";
+    const then = extra.then && ((o: Outcome) => extra.then!(file, o));
+    jobs.push({ file, album, sent: 0, state: ok ? "waiting" : "failed", error, stop: new AbortController(), sample: extra.samples?.[n], then });
+    if (!ok) then?.({ error });
+  });
   changed();
   next();
 }
@@ -80,15 +94,16 @@ function next() {
 async function work(j: Job) {
   let arrived = false;
   try {
-    const { file, duplicate } = await send(j);
+    const got = await send(j);
     j.state = "done";
     j.sent = j.file.size;
-    if (duplicate) duplicates++;
-    if (j.album) await api.put("albums", j.album, [file]);
+    if (got.duplicate) duplicates++;
+    j.then?.(got);
+    if (j.album) await api.put("albums", j.album, [got.file]);
     arrived = true;
   } catch (e) {
     if (j.stop.signal.aborted) return;
-    if (j.state !== "done") j.state = "failed";
+    if (j.state !== "done") { j.state = "failed"; j.then?.({ error: (e as Error).message }); }
     j.error = (e as Error).message;
   }
   changed();
@@ -100,45 +115,62 @@ const sleep = (ms: number, s: AbortSignal) => new Promise<void>((ok) => { const 
 
 class Refused extends Error {}
 
-/** Send one file, carrying on from wherever the server got to. */
+/**
+ * Send one file, carrying on from wherever the server got to. The server finds
+ * it again by its sample, even when a phone gives it another name or date. The
+ * last piece carries the sum of the whole file; if the server's differs, the
+ * file changed on the way and is sent again.
+ */
 async function send(j: Job): Promise<{ file: number; duplicate: boolean }> {
   const s = j.stop.signal;
-  for (let failures = 0; ;) {
-    try {
-      const r = await fetch("/api/uploads", { method: "POST", signal: s, body: JSON.stringify({ name: j.file.name, size: j.file.size, modified: j.file.lastModified }) });
-      if (!r.ok) throw await refusal(r.status, await r.text());
-      let { id, offset } = (await r.json()) as { id: string; offset: number };
-      offline = false;
-      for (;;) {
-        j.sent = offset;
+  j.sample ??= await sample(j.file).catch(() => ""); // unreadable: found by name and date instead
+  const sum = new Sum(j.file);
+  try {
+    for (let failures = 0; ;) {
+      try {
+        const r = await fetch("/api/uploads", { method: "POST", signal: s, body: JSON.stringify({ name: j.file.name, size: j.file.size, modified: j.file.lastModified, sample: j.sample }) });
+        if (!r.ok) throw await refusal(r.status, await r.text());
+        let { id, offset } = (await r.json()) as { id: string; offset: number };
+        offline = false;
+        for (;;) {
+          j.sent = offset;
+          changed();
+          sum.to(offset);
+          const last = offset + PIECE >= j.file.size;
+          const a = await piece(j, id, offset, last ? await sum.whole() : "");
+          if (a.done) return a as { file: number; duplicate: boolean };
+          if (a.offset > offset) failures = 0;
+          offset = a.offset;
+        }
+      } catch (e) {
+        if (s.aborted || e instanceof Refused) throw e;
+        if (++failures > TRIES) throw new Error(e instanceof Changed ? (e as Error).message : "The connection kept breaking. Try again when it is steadier.");
+        offline = !(e instanceof Changed);
         changed();
-        const a = await piece(j, id, offset);
-        if (a.done) return a as { file: number; duplicate: boolean };
-        if (a.offset > offset) failures = 0;
-        offset = a.offset;
+        await sleep(Math.min(30_000, 500 * 2 ** failures), s);
       }
-    } catch (e) {
-      if (s.aborted || e instanceof Refused) throw e;
-      if (++failures > TRIES) throw new Error("The connection kept breaking. Try again when it is steadier.");
-      offline = true;
-      changed();
-      await sleep(Math.min(30_000, 500 * 2 ** failures), s);
     }
+  } finally {
+    sum.drop();
   }
 }
+
+/** The server's sum of the whole file was not the page's. */
+class Changed extends Error {}
 
 async function refusal(status: number, text: string) {
   if (status === 401) dispatchEvent(new Event(SIGNED_OUT));
   if (status === 413) return new Refused("A proxy in front of Storedit does not allow uploads this large.");
+  if (status === 412) return new Changed(text.trim());
   // 423: the server is still waiting on the piece that broke off.
   return status >= 500 && status !== 507 || status === 423 || status === 400 || status === 404 ? new Error(text) : new Refused(text.trim() || `The server answered ${status}.`);
 }
 
 /** fetch cannot say how much has been sent, so this is an XMLHttpRequest. */
-function piece(j: Job, id: string, offset: number) {
+function piece(j: Job, id: string, offset: number, hash: string) {
   return new Promise<{ offset: number; done?: boolean; file?: number; duplicate?: boolean }>((ok, no) => {
     const x = new XMLHttpRequest();
-    x.open("PATCH", `/api/uploads/${id}?at=${offset}`);
+    x.open("PATCH", `/api/uploads/${id}?at=${offset}${hash && `&hash=${hash}`}`);
     x.upload.onprogress = (e) => { j.sent = Math.min(j.file.size, offset + e.loaded); offline = false; changed(); };
     x.onload = () => {
       if (x.status === 200 || x.status === 409) ok(JSON.parse(x.responseText));

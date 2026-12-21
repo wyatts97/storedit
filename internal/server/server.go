@@ -39,9 +39,9 @@ type Server struct {
 	// files there, and new files are put there. Otherwise it is sandboxed and only reads it.
 	Live     bool
 	ReadOnly bool // live mode was asked for, but the media folder cannot be written to
-	Web     fs.FS
-	Clips   clip.Tool
-	URLs    []string // public addresses from ParseURLs
+	Web      fs.FS
+	Clips    clip.Tool
+	URLs     []string // public addresses from ParseURLs
 
 	mu      sync.RWMutex
 	library []byte // gzipped JSON, rebuilt after each scan
@@ -215,6 +215,9 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc(path, h)
 	}
 	s.public(mux)
+	// Sharing to Storedit from a phone's gallery is taken by the page's service
+	// worker. Before that worker is running, the files cannot be kept: go to the app.
+	mux.HandleFunc("POST /share", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/", http.StatusSeeOther) })
 	mux.Handle("GET /", s.site())
 	// Other sites open in the same browser must not be able to write here.
 	guard := http.NewCrossOriginProtection()
@@ -264,6 +267,7 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"DELETE /api/shares/{id}": m(s.removeShare),
 
 		"POST /api/uploads":        m(s.startUpload),
+		"POST /api/uploads/have":   m(s.haveUploads),
 		"PATCH /api/uploads/{id}":  m(s.sendUpload),
 		"DELETE /api/uploads/{id}": m(s.cancelUpload),
 

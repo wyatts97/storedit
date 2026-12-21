@@ -1,11 +1,11 @@
 import { Drawer } from "@ark-ui/react/drawer";
 import { Portal } from "@ark-ui/react/portal";
-import { GearIcon, LinkIcon, ListChecksIcon, TrashIcon } from "./icons.tsx";
+import { GearIcon, LinkIcon, ListChecksIcon, TrashIcon, UploadSimpleIcon } from "./icons.tsx";
 import { useState, type ReactNode } from "react";
 import { List, type ListsProps, type Section } from "./Lists.tsx";
 import { Switch } from "./Switch.tsx";
 
-export interface More { trash: number; onLinks: () => void; onSelect: () => void; onSettings: () => void }
+export interface More { trash: number; onLinks: () => void; onSelect: () => void; onSettings: () => void; onBackup: () => void }
 
 /** What slides up from the bottom of a phone: the lists, or everything else. */
 export default function PhoneBrowse({ what, more, onClose, ...lists }: ListsProps & { what: "lists" | "more" | "links"; more: More; onClose: () => void }) {
@@ -22,6 +22,7 @@ export default function PhoneBrowse({ what, more, onClose, ...lists }: ListsProp
       ) : what === "links" ? <><h2>Shared links</h2><List section="links" {...lists} onLink={(x) => { setOpen(false); lists.onLink(x); }} /></> : (
         <div className="list">
           <button className="item" onClick={then(more.onSelect)}><ListChecksIcon /><span>Select files</span></button>
+          <button className="item" onClick={then(more.onBackup)}><UploadSimpleIcon /><span>Back up this phone</span></button>
           <button className="item" onClick={more.onLinks}><LinkIcon /><span>Shared links</span></button>
           <button className="item" aria-current={lists.view.at === "trash" || undefined} onClick={then(() => lists.onGo({ at: "trash" }))}><TrashIcon /><span>Trash</span><small>{more.trash || ""}</small></button>
           <button className="item" onClick={then(more.onSettings)}><GearIcon /><span>Settings</span></button>

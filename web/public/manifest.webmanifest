@@ -3,7 +3,22 @@
   "short_name": "Storedit",
   "id": "/",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "description": "Your photos and videos, on your own server.",
+  "share_target": {
+    "action": "/share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [
+        {
+          "name": "media",
+          "accept": ["image/*", "video/*", ".heic", ".heif", ".mkv", ".m4v"]
+        }
+      ]
+    }
+  },
   "background_color": "#0b0b0c",
   "theme_color": "#0b0b0c",
   "icons": [

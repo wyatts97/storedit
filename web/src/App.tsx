@@ -35,7 +35,8 @@ export type Ask =
   | { do: "convert"; ids: number[] }
   | { do: "name"; id: number; name: string }
   | { do: "share"; ids?: number[]; album?: number; name?: string; link?: Share }
-  | { do: "settings" };
+  | { do: "settings" }
+  | { do: "backup" };
 
 const none: ReadonlySet<number> = new Set();
 const kinds: [string, string][] = [["0", "All"], ["1", "Photos"], ["2", "Videos"]];
@@ -110,6 +111,20 @@ export function App({ user }: { user: User }) {
     onArrival(() => { soon(); makes(); });
     return () => { clearTimeout(timer); clearTimeout(due); removeEventListener("focus", back); };
   }, [refresh]);
+
+  // Photos shared from a phone's gallery wait in the browser for the app. See sw.js.
+  useEffect(() => {
+    if (!new URLSearchParams(location.search).has("shared")) return;
+    history.replaceState(history.state, "", location.pathname + location.hash);
+    void import("./saved.ts").then(async ({ sharedFiles, forgetShared }) => {
+      const all = await sharedFiles();
+      if (!all.length) { say("Nothing arrived. Try sharing again."); return; }
+      for (const { key, files } of all) {
+        let left = files.length;
+        add(files, "", { then: () => { if (--left === 0) void forgetShared(key); } });
+      }
+    }).catch(fail);
+  }, []);
 
   useEffect(() => {
     const q = query.trim();
@@ -368,7 +383,7 @@ export function App({ user }: { user: User }) {
 
   const dialogs = ask && (
     <Suspense>
-      <Dialogs ask={ask} user={user} lib={shown!} groups={groups} status={status} onClose={() => setAsk(null)}
+      <Dialogs ask={ask} user={user} lib={shown!} groups={groups} status={status} onClose={() => setAsk(null)} onBackup={() => setAsk({ do: "backup" })}
         onChanged={loadGroups} onScanned={(s) => { setStatus(s); refresh(); }}
         onRenamed={(name) => { setView((v) => ("id" in v ? { ...v, name } : v)); loadGroups(); }}
         onRemoved={() => { go({ at: "all" }); loadGroups(); }}
@@ -451,7 +466,7 @@ export function App({ user }: { user: User }) {
       {browse && (
         <Suspense>
           {phone && (browse === "lists" || browse === "more" || browse === "links")
-            ? <PhoneBrowse key={browse} what={browse} {...lists} onClose={() => setBrowse((b) => (b === browse ? null : b))} more={{ onLinks: () => setBrowse("links"), trash: trash?.id.length ?? 0, onSelect: () => setSelecting(true), onSettings: () => setAsk({ do: "settings" }) }} />
+            ? <PhoneBrowse key={browse} what={browse} {...lists} onClose={() => setBrowse((b) => (b === browse ? null : b))} more={{ onLinks: () => setBrowse("links"), trash: trash?.id.length ?? 0, onSelect: () => setSelecting(true), onSettings: () => setAsk({ do: "settings" }), onBackup: () => setAsk({ do: "backup" }) }} />
             : browse !== "lists" && browse !== "more" && <Browse key={browse} section={browse} {...lists} onClose={() => setBrowse((b) => (b === browse ? null : b))} />}
         </Suspense>
       )}

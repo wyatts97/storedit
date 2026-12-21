@@ -12,6 +12,7 @@ import Convert, { Rules } from "./Convert.tsx";
 import { PasswordField, TextField } from "./fields.tsx";
 import { Fold, useAction } from "./forms.tsx";
 import { follow } from "./jobs.ts";
+import Backup from "./Backup.tsx";
 import ShareWindow from "./Share.tsx";
 import { Switch } from "./Switch.tsx";
 import { Button, say, setTheme, theme, Tip, type Theme } from "./ui.tsx";
@@ -28,6 +29,7 @@ interface Props {
   onRenamed: (name: string) => void;
   onRemoved: () => void;
   onErased: (ids: number[]) => void;
+  onBackup: () => void;
 }
 
 const word = { albums: "album", tags: "tag" };
@@ -43,7 +45,7 @@ export default function Dialogs({ onClose, ...rest }: Props) {
         <Dialog.Backdrop />
         <Dialog.Positioner>
           <Dialog.Content className="float pop" style={ask.do === "settings" ? { "--wide": "560px" } as CSSProperties : undefined}>
-            {ask.do === "pick" ? <Pick {...p} ask={ask} /> : ask.do === "settings" ? <Settings {...p} /> : ask.do === "join" ? <Join {...p} ask={ask} />
+            {ask.do === "pick" ? <Pick {...p} ask={ask} /> : ask.do === "settings" ? <Settings {...p} /> : ask.do === "backup" ? <Backup /> : ask.do === "join" ? <Join {...p} ask={ask} />
               : ask.do === "convert" ? <Convert {...p} ids={ask.ids} /> : ask.do === "share" ? <ShareWindow {...ask} onClose={p.onClose} /> : <Sure {...p} ask={ask} />}
             <Dialog.CloseTrigger className="btn icon shut" aria-label="Close"><XIcon /></Dialog.CloseTrigger>
           </Dialog.Content>
@@ -173,7 +175,7 @@ function Mode({ status }: { status: Status }) {
   );
 }
 
-function Settings({ user, status: was, onScanned }: Props) {
+function Settings({ user, status: was, onScanned, onBackup }: Props) {
   const [status, setStatus] = useState(was);
   useEffect(() => { void api.status().then(setStatus, () => {}); }, []);
   const scan = useAction();
@@ -205,6 +207,11 @@ function Settings({ user, status: was, onScanned }: Props) {
             {status.mode !== "live" && <p className="hint">The media folder needs live mode.</p>}
           </section>
         )}
+        <section>
+          <h2>Back up</h2>
+          <p>Send a phone's photos and videos. Only those Storedit does not have yet are sent, so it can be stopped and started again.</p>
+          <Button look="soft" onClick={onBackup}>Back up photos and videos</Button>
+        </section>
         <section>
           <h2>Look</h2>
           <Switch label="Look" value={look} items={[["dark", "Dark"], ["light", "Light"], ["device", "Same as device"]]} onChange={(v) => { setLook(v as Theme); setTheme(v as Theme); }} />
