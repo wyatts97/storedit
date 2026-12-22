@@ -54,7 +54,7 @@ func press(v any) (pressed, error) {
 func (p pressed) send(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("ETag", p.etag)
-	h.Set("Cache-Control", "no-cache")
+	cached(w, "no-cache")
 	if r.Header.Get("If-None-Match") == p.etag {
 		w.WriteHeader(http.StatusNotModified)
 		return

@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -38,6 +39,8 @@ type upload struct {
 	Modified int64  `json:"-"` // milliseconds
 	Key      string `json:"-"` // see keyOf
 	Offset   int64  `json:"offset"`
+	user     int64
+	locked   bool // goes in the locked album of user
 }
 
 func (s *Server) partial(id string) string { return filepath.Join(s.Uploads, ".partial", id) }
@@ -58,6 +61,7 @@ func (s *Server) startUpload(w http.ResponseWriter, r *http.Request) {
 		Name           string
 		Size, Modified int64
 		Sample         string
+		Locked         bool
 	}
 	if !read(w, r, &in) {
 		return
@@ -75,14 +79,20 @@ func (s *Server) startUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "This file is empty.", http.StatusUnprocessableEntity)
 		return
 	}
+	if in.Locked {
+		if pin, err := s.pinOf(r.Context(), who(r).ID); err != nil || pin == "" || meta.KindOf(name) == meta.Sound {
+			refuse(w, cmp.Or(err, error(noPIN)))
+			return
+		}
+	}
 	if err := os.MkdirAll(filepath.Join(s.Uploads, ".partial"), 0o755); err != nil {
 		fail(w, err)
 		return
 	}
 	var u upload
-	err := s.Store.W.QueryRowContext(r.Context(), `INSERT INTO uploads (id, user, name, size, modified, created, key) VALUES (?,?,?,?,?,unixepoch(),?)
-		ON CONFLICT (user, size, key) DO UPDATE SET created = excluded.created RETURNING id`,
-		strings.ToLower(rand.Text()), who(r).ID, name, in.Size, in.Modified, keyOf(in.Sample, name, in.Modified)).Scan(&u.ID)
+	err := s.Store.W.QueryRowContext(r.Context(), `INSERT INTO uploads (id, user, name, size, modified, created, key, locked) VALUES (?,?,?,?,?,unixepoch(),?,?)
+		ON CONFLICT (user, size, key) DO UPDATE SET created = excluded.created, locked = excluded.locked RETURNING id`,
+		strings.ToLower(rand.Text()), who(r).ID, name, in.Size, in.Modified, keyOf(in.Sample, name, in.Modified), in.Locked).Scan(&u.ID)
 	if err != nil {
 		fail(w, err)
 		return
@@ -94,8 +104,8 @@ func (s *Server) startUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) sendUpload(w http.ResponseWriter, r *http.Request) {
-	u := upload{ID: r.PathValue("id")}
-	err := s.Store.R.QueryRowContext(r.Context(), `SELECT name, size, modified, key FROM uploads WHERE id = ? AND user = ?`, u.ID, who(r).ID).Scan(&u.Name, &u.Size, &u.Modified, &u.Key)
+	u := upload{ID: r.PathValue("id"), user: who(r).ID}
+	err := s.Store.R.QueryRowContext(r.Context(), `SELECT name, size, modified, key, locked FROM uploads WHERE id = ? AND user = ?`, u.ID, u.user).Scan(&u.Name, &u.Size, &u.Modified, &u.Key, &u.locked)
 	if err != nil {
 		fail(w, err)
 		return
@@ -198,11 +208,16 @@ func (s *Server) cancelUpload(w http.ResponseWriter, r *http.Request) {
 // finish files a complete upload under its year and month and adds it to the index.
 func (s *Server) finish(ctx context.Context, u upload) (id int64, duplicate bool, err error) {
 	tmp := s.partial(u.ID)
-	if id, err = s.same(ctx, tmp, u.Size); err != nil {
+	if id, err = s.same(ctx, tmp, u.Size, u.user); err != nil {
 		return 0, false, err
 	}
 	if duplicate = id > 0; duplicate {
 		os.Remove(tmp)
+		if u.locked { // it was in the library until now
+			if _, err := s.lock(ctx, u.user, []int64{id}); err != nil {
+				return 0, false, err
+			}
+		}
 	} else {
 		info, _ := scan.Info(tmp, u.Name, u.Size) // an unreadable header still leaves a file worth keeping
 		at := time.Now()
@@ -213,7 +228,12 @@ func (s *Server) finish(ctx context.Context, u upload) (id int64, duplicate bool
 		if !info.Taken.IsZero() {
 			at = info.Taken
 		}
-		if id, err = s.keep(ctx, tmp, s.folder(ctx, "", at), u.Name, info); err != nil {
+		if u.locked {
+			id, err = s.keepLocked(ctx, u.user, tmp, u.Name, info)
+		} else {
+			id, err = s.keep(ctx, tmp, s.folder(ctx, "", at), u.Name, info)
+		}
+		if err != nil {
 			return 0, false, err
 		}
 	}
@@ -230,19 +250,20 @@ func (s *Server) finish(ctx context.Context, u upload) (id int64, duplicate bool
 }
 
 // erased is a file someone deleted for good that is still in the media folder. The other
-// hidden files are parts of live photos, which come only from imports.
-const erased = `hidden > 0 AND (trashed > 0 OR id NOT IN (SELECT file FROM imported))`
+// hidden files are locked, or parts of live photos, which come only from imports.
+const erased = `hidden > 0 AND locked = 0 AND (trashed > 0 OR id NOT IN (SELECT file FROM imported))`
 
 // same looks for a file with the same contents. One in the trash comes back out, and
-// so does one that was deleted for good but is still in the media folder.
-func (s *Server) same(ctx context.Context, p string, size int64) (int64, error) {
-	l, err := collect(ctx, s.Store.R, scanPlace, `SELECT id, root, dir, name FROM files WHERE size = ? AND gone = 0 ORDER BY trashed > 0, hidden, id LIMIT 50`, size)
+// so does one that was deleted for good but is still in the media folder. What others than
+// user have locked is not mentioned: this one is then kept as another file.
+func (s *Server) same(ctx context.Context, p string, size, user int64) (int64, error) {
+	l, err := collect(ctx, s.Store.R, scanPlace, `SELECT id, root, dir, name FROM files WHERE size = ? AND gone = 0 AND locked IN (0, ?) ORDER BY trashed > 0, hidden, id LIMIT 50`, size, user)
 	if err != nil {
 		return 0, err
 	}
 	for _, i := range l {
 		if equal(p, s.path(i)) {
-			_, err := s.Store.W.ExecContext(ctx, `UPDATE files SET trashed = 0, until = 0, hidden = 0 WHERE id = ? AND (trashed > 0 OR `+erased+`)`, i.ID)
+			_, err := s.Store.W.ExecContext(ctx, `UPDATE files SET trashed = 0, until = 0, hidden = 0 WHERE id = ? AND locked = 0 AND (trashed > 0 OR `+erased+`)`, i.ID)
 			s.stale.Store(true)
 			return i.ID, err
 		}
@@ -313,8 +334,28 @@ func (s *Server) keep(ctx context.Context, tmp, dir, name string, info meta.Info
 
 func (s *Server) keepIn(ctx context.Context, base string, root int, tmp, dir, name string, info meta.Info) (int64, error) {
 	folder := filepath.Join(base, filepath.FromSlash(dir))
-	if err := os.MkdirAll(folder, 0o755); err != nil {
+	try, err := claim(folder, name)
+	if err != nil {
 		return 0, err
+	}
+	to := filepath.Join(folder, try)
+	if err := move(tmp, to); err != nil {
+		os.Remove(to)
+		return 0, err
+	}
+	fi, err := os.Stat(to)
+	if err != nil {
+		return 0, err
+	}
+	id, err := scan.Add(ctx, s.Store, root, dir, try, fi.Size(), fi.ModTime().UnixNano(), info)
+	s.stale.Store(true)
+	return id, err
+}
+
+// claim makes an empty file with this name, or with a number behind it if it is taken.
+func claim(folder, name string) (string, error) {
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		return "", err
 	}
 	ext := path.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
@@ -323,29 +364,17 @@ func (s *Server) keepIn(ctx context.Context, base string, root int, tmp, dir, na
 		if i > 1 {
 			try = fmt.Sprintf("%s (%d)%s", stem, i, ext)
 		}
-		// Claim the name first. Hard links would be neater, but many NAS shares lack them.
-		to := filepath.Join(folder, try)
-		c, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		// Hard links would be neater, but many NAS shares lack them.
+		c, err := os.OpenFile(filepath.Join(folder, try), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 		if errors.Is(err, fs.ErrExist) {
 			continue
 		}
 		if err != nil {
-			return 0, err
+			return "", err
 		}
-		c.Close()
-		if err := move(tmp, to); err != nil {
-			os.Remove(to)
-			return 0, err
-		}
-		fi, err := os.Stat(to)
-		if err != nil {
-			return 0, err
-		}
-		id, err := scan.Add(ctx, s.Store, root, dir, try, fi.Size(), fi.ModTime().UnixNano(), info)
-		s.stale.Store(true)
-		return id, err
+		return try, c.Close()
 	}
-	return 0, errors.New("too many files share that name")
+	return "", errors.New("too many files share that name")
 }
 
 // move puts a file in place of to. When the two are on different disks, as the

@@ -23,7 +23,7 @@ const names: Record<Page, string> = { quality: "Quality", video: "Video", pictur
 const icons: Record<Page, FC<SVGProps<SVGSVGElement>>> = { quality: SlidersHorizontalIcon, video: FilmStripIcon, picture: FrameCornersIcon, audio: SpeakerHighIcon, other: DotsThreeIcon, photos: ImagesIcon };
 
 /** A menu with its settings beside it, as in Settings. On a phone the files and the quality are above the menu. An estimate is only made when asked for. */
-export default function Compress({ ids, lib, encoder, cards, phone, onStarted, onClose }: { ids: number[]; phone: boolean; lib: Library; encoder?: string; cards?: string[]; onStarted: () => void; onClose: () => void }) {
+export default function Compress({ ids, lib, encoder, cards, phone, locked, onStarted, onClose }: { ids: number[]; /** In the locked album, where the originals always stay. */ locked: boolean; phone: boolean; lib: Library; encoder?: string; cards?: string[]; onStarted: () => void; onClose: () => void }) {
   const [l, setL] = useState(ids);
   const [s, setS] = useState<Settings>(() => { const s = lastSettings(); return encoder ? s : { ...s, video: change(s.video, { processor: true }) }; });
   const [known, setKnown] = useState<ReadonlyMap<number, { name: string; size: number }>>(new Map());
@@ -51,7 +51,8 @@ export default function Compress({ ids, lib, encoder, cards, phone, onStarted, o
 
   const kind = (id: number) => lib.k[placeOf(lib, id)];
   const videos = l.some((id) => kind(id) === 2), photos = l.some((id) => kind(id) !== 2);
-  const how = { ...(videos ? { video: s.video } : {}), ...(photos ? { photo: s.photo } : {}), keep: s.keep };
+  const both = locked || s.keep;
+  const how = { ...(videos ? { video: s.video } : {}), ...(photos ? { photo: s.photo } : {}), keep: both };
   const halt = () => { stop.current?.abort(); stop.current = null; setTrying(0); };
   const set = (n: Settings) => { setS(n); keepSettings(n); halt(); clear(); setFound(new Map()); }; // what was found is about other settings
   const video = (to: Partial<VideoSettings>) => set({ ...s, video: change(s.video, to) });
@@ -72,7 +73,7 @@ export default function Compress({ ids, lib, encoder, cards, phone, onStarted, o
       setTrying(0);
     })();
   };
-  const grew = (t?: Trial) => !s.keep && !!t?.after && t.after >= 0.98 * t.size;
+  const grew = (t?: Trial) => !both && !!t?.after && t.after >= 0.98 * t.size;
   const go = l.filter((id) => !found.get(id)?.why && !grew(found.get(id)));
   const good = go.filter((id) => found.has(id)), done = l.filter((id) => found.has(id)).length;
   const saved = good.reduce((n, id) => n + found.get(id)!.size - found.get(id)!.after!, 0), takes = good.reduce((n, id) => n + (found.get(id)!.seconds ?? 0), 0);
@@ -133,10 +134,10 @@ export default function Compress({ ids, lib, encoder, cards, phone, onStarted, o
             {g !== "custom" && <small>At most {most}% of the original size</small>}</div>
           <Switch label="Quality" value={g} items={[["high", "High"], ["balanced", "Balanced"], ["small", "Small"], ["custom", "Custom"]]} onChange={(x) => { if (x !== "custom") set(regrade(s, x as Grade)); }} />
         </div>
-        <div className="line" data-wide="">
+        {!locked && <div className="line" data-wide="">
           <Named about="originals" help={s.keep ? "Saves the new file in Converted. The original stays." : "Originals stay in the trash for 30 days, then they are deleted."}><b>Originals</b></Named>
           <Switch label="Originals" value={s.keep ? "keep" : "replace"} items={[["replace", "Replace"], ["keep", "Keep both"]]} onChange={(x) => set({ ...s, keep: x === "keep" })} />
-        </div>
+        </div>}
       </Card>
       {!phone && <>{fine}<h3>Files</h3>{rows}</>}
     </>

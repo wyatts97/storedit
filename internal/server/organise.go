@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -72,13 +73,13 @@ func (s *Server) tx(ctx context.Context, f func(*sql.Tx) error) error {
 }
 
 // ids reads {"ids": [...]} and returns the list as JSON, which SQLite unpacks
-// itself: one statement however many files are picked.
-func ids(w http.ResponseWriter, r *http.Request) (string, bool) {
+// itself: one statement however many files are picked. Locked files are left out.
+func (s *Server) ids(w http.ResponseWriter, r *http.Request) (string, bool) {
 	var in struct{ IDs []int64 }
 	if !read(w, r, &in) {
 		return "", false
 	}
-	return pack(in.IDs), true
+	return pack(s.only(r, in.IDs, false)), true
 }
 
 func pack(ids []int64) string {
@@ -124,11 +125,11 @@ func (s *Server) tags(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) albumFiles(w http.ResponseWriter, r *http.Request) {
-	s.listGroup(w, r, "albums", `SELECT file FROM album_files WHERE album = ?`)
+	s.listGroup(w, r, "albums", `SELECT file FROM album_files WHERE album = ? AND file NOT IN `+inLocked)
 }
 
 func (s *Server) tagFiles(w http.ResponseWriter, r *http.Request) {
-	s.listGroup(w, r, "tags", `SELECT file FROM tag_files WHERE tag = ?`)
+	s.listGroup(w, r, "tags", `SELECT file FROM tag_files WHERE tag = ? AND file NOT IN `+inLocked)
 }
 
 // listGroup tells an album or tag that was deleted from an empty one, as an old address may lead to it.
@@ -142,7 +143,7 @@ func (s *Server) listGroup(w http.ResponseWriter, r *http.Request, groups, q str
 }
 
 func (s *Server) favourites(w http.ResponseWriter, r *http.Request) {
-	list(w, r, s.Store.R, one[int64], `SELECT file FROM favourites WHERE user = ?`, who(r).ID)
+	list(w, r, s.Store.R, one[int64], `SELECT file FROM favourites WHERE user = ? AND file NOT IN `+inLocked, who(r).ID)
 }
 
 // putAlbum and putTag add files to the one with this name, making it if needed.
@@ -170,11 +171,12 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, find, add string) {
 		return
 	}
 	var g group
+	list := pack(s.only(r, in.IDs, false))
 	err = s.tx(r.Context(), func(tx *sql.Tx) error {
 		if err := tx.QueryRow(find, name, who(r).ID).Scan(&g.ID, &g.Name); err != nil {
 			return err
 		}
-		_, err := tx.Exec(add, g.ID, pack(in.IDs))
+		_, err := tx.Exec(add, g.ID, list)
 		return err
 	})
 	if err != nil {
@@ -187,7 +189,7 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, find, add string) {
 // take removes files from an album or tag.
 func (s *Server) take(q string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if l, ok := ids(w, r); ok {
+		if l, ok := s.ids(w, r); ok {
 			s.exec(w, r, q, number(r, "id"), l)
 		}
 	}
@@ -251,7 +253,7 @@ func (s *Server) favourite(on bool) http.HandlerFunc {
 		q = `INSERT OR IGNORE INTO favourites (user, file) SELECT ?, f.id FROM json_each(?) j JOIN files f ON f.id = j.value`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
-		if l, ok := ids(w, r); ok {
+		if l, ok := s.ids(w, r); ok {
 			s.exec(w, r, q, who(r).ID, l)
 		}
 	}
@@ -264,7 +266,7 @@ func (s *Server) trash(on bool) http.HandlerFunc {
 		q = `UPDATE files SET trashed = unixepoch() WHERE trashed = 0 AND id IN (SELECT value FROM json_each(?))`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
-		if l, ok := ids(w, r); ok {
+		if l, ok := s.ids(w, r); ok {
 			s.exec(w, r, q, l)
 			s.stale.Store(true)
 		}
@@ -274,7 +276,7 @@ func (s *Server) trash(on bool) http.HandlerFunc {
 // erase deletes trashed files for good, but only ones Storedit stored itself.
 // Files in the owner's media folder are left where they are.
 func (s *Server) erase(w http.ResponseWriter, r *http.Request) {
-	l, ok := ids(w, r)
+	l, ok := s.ids(w, r)
 	if !ok {
 		return
 	}
@@ -305,12 +307,15 @@ func (s *Server) eraseAll(ctx context.Context, found []Item) (done, removed []in
 			log.Printf("deleting %s: %v", s.path(i), err)
 			continue
 		}
+		if i.Root == store.Locked {
+			os.Remove(filepath.Dir(s.path(i)))
+		}
 		done = append(done, i.ID)
 	}
 	if _, err := s.Store.W.ExecContext(ctx, `DELETE FROM files WHERE id IN (SELECT value FROM json_each(?))`, pack(done)); err != nil {
 		return nil, nil, err
 	}
-	if _, err := s.Store.W.ExecContext(ctx, `UPDATE files SET hidden = 1 WHERE id IN (SELECT value FROM json_each(?))`, pack(removed)); err != nil {
+	if _, err := s.Store.W.ExecContext(ctx, `UPDATE files SET hidden = 1, locked = 0 WHERE id IN (SELECT value FROM json_each(?))`, pack(removed)); err != nil {
 		return nil, nil, err
 	}
 	s.dropEdited(done)

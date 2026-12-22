@@ -79,6 +79,7 @@ Storedit prints a link in the terminal for creating your account. Open that.
 | `-every` | How often to look for new files while Storedit is used. Default: `1h`. When nobody has used it for that long, it rests, and looks as soon as someone opens it. With a rule in **Settings > Converting** it never rests |
 | `-user` | User and group to run as when started by root, such as `1000:1000`. Not on Windows |
 | `-reset-password NAME` | Gives an account a new password, prints it and stops |
+| `-reset-pin NAME` | Takes the PIN off an account's [locked album](guide.md#locked-album) and stops. They choose a new one the next time they open it |
 | `-restore NAME` | Goes back to a copy of the database and stops. `-restore list` shows them. See [Go back to a copy](#go-back-to-a-copy) |
 
 In Docker: `docker compose exec storedit storedit -reset-password NAME`.

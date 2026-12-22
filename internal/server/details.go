@@ -40,7 +40,11 @@ func (s *Server) details(w http.ResponseWriter, r *http.Request) {
 	b.send(w, r)
 }
 
-func (s *Server) makeDetails(ctx context.Context) (out pressed, err error) {
+func (s *Server) makeDetails(ctx context.Context) (pressed, error) {
+	return s.detailsOf(ctx, `f.gone = 0 AND f.kind < 3 AND f.hidden = 0`)
+}
+
+func (s *Server) detailsOf(ctx context.Context, where string) (out pressed, err error) {
 	type row struct {
 		id, size  int64
 		name, ext string
@@ -56,11 +60,11 @@ func (s *Server) makeDetails(ctx context.Context) (out pressed, err error) {
 		x.ext, x.name = typeName(disk), strings.ToLower(x.name)
 		return
 	}, `SELECT f.id, f.size, f.name, coalesce(nullif(f.label, ''), f.name), f.kind, f.edit, coalesce(e.ext, '') FROM files f LEFT JOIN edits e ON e.id = f.edit
-		WHERE f.gone = 0 AND f.kind < 3 AND f.hidden = 0 ORDER BY f.id`)
+		WHERE `+where+` ORDER BY f.id`)
 	if err != nil {
 		return out, err
 	}
-	auto, err := s.everyAutomatic(ctx)
+	auto, err := s.automatics(ctx, where)
 	if err != nil {
 		return out, err
 	}

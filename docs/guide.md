@@ -68,6 +68,31 @@ find cropped, turned or mirrored copies, or photos with hardly anything in them,
 same hour at the same size, and copies you made with Convert. "Keep best" is the one that was edited or has the most detail.
 Look before you press it: two very similar photos can look the same to Storedit.
 
+## Locked album
+
+Each account can have one album that opens with a PIN of 4 digits. Nobody else sees what is in it, admins included. It is
+the lock in the menu on the left, or under **More** on a phone. The first time, you choose the PIN.
+
+- **Put files in** with **Move to locked album** in the menu of a file or a selection, or in the details of an opened file.
+  Copies made from a file go along. While you are looking at the locked album, uploads go straight into it.
+- **They leave everything else:** the library, search, albums, tags and share links. That goes for everyone, so only lock a
+  file from the library if the others can do without it.
+- **Take them out** and they return to the folder they came from, with their edits, date, albums and tags. Share links do
+  not come back.
+- **Inside** you can watch, edit, rename, date, convert, compress and download. What you make there stays there. Sharing,
+  albums, tags, favourites and the studio work only outside it.
+- **Deleting** in it is for good, as everyone can see the trash. Only admins can delete files that came from the library;
+  you can always delete what you uploaded straight into it.
+- **It closes** with **Lock**, when you leave the page or switch to another tab or app, and after 5 minutes without use.
+  After 5 wrong PINs you have to wait, longer each time.
+- **Change the PIN** in **Settings > Account**. A forgotten one is taken off on the server with
+  [`-reset-pin`](install.md#options). No files are lost by that.
+
+It is a lock in the app, not encryption. Locked files move to `.locked` in the uploads folder, so other apps that read your
+media folder do not show them, but whoever can open that folder on the server can open the files. In
+[sandboxed mode](install.md#sandboxed-or-live) files in the media folder stay where they are, and only Storedit hides
+them. A browser may also have kept pictures it showed before you locked a file.
+
 ## Watch videos
 
 Open a video and it plays. Move the mouse along the seekbar, or drag it on a phone, to see small pictures of each moment.
@@ -280,7 +305,8 @@ If the picker still seems stuck:
 ## Accounts
 
 Everyone with an account sees the same library. In **Settings > People**, an admin adds people, changes their name, makes them
-an admin or removes them.
+an admin or removes them. Removing someone who has files in a [locked album](#locked-album) deletes those too; Storedit asks
+first.
 
 - **Only admins** can delete files for good, compress, finalize an edit, rename files on disk and cancel everything in the
   list of what is being made.

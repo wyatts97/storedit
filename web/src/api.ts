@@ -69,6 +69,8 @@ export interface Item {
   source: Related | null; copies: Related[];
   /** When it is deleted from the trash by itself, or 0. */
   until: number; /** Whether someone set its date. */ dated: boolean;
+  /** Whether it is in the locked album of whoever asks. */
+  locked: boolean;
 }
 /** What only the file itself says. size is of an edited video, bits are a second, and taken is on the clock where it was taken, or 0. */
 export interface Facts { size: number; codec: string; fps: number; hdr: boolean; bits: number; camera: string; taken: number }
@@ -130,7 +132,8 @@ export const api = {
   password: (old: string, next: string) => run("PUT", "/api/password", { old, new: next }),
   people: () => get<User[]>("/api/people"),
   addPerson: (name: string, password: string, admin: boolean) => post<User>("/api/people", { name, password, admin }),
-  removePerson: (id: number) => run("DELETE", `/api/people/${id}`),
+  /** Fails with 409 if they have locked files, unless those may go too. */
+  removePerson: (id: number, locked = false) => run("DELETE", `/api/people/${id}${locked ? "?locked=delete" : ""}`),
   changePerson: (id: number, name: string, admin: boolean) => run("PATCH", `/api/people/${id}`, { name, admin }),
   devices: () => get<Device[]>("/api/devices"),
   /** Signs out one device, or all but this one. */
@@ -197,6 +200,20 @@ export const api = {
   changeShare: (id: number, t: Terms) => call("PATCH", `/api/shares/${id}`, t).then((r) => r.json() as Promise<Share>),
   removeShare: (id: number) => run("DELETE", `/api/shares/${id}`),
   dropJob: (id: number) => run("DELETE", `/api/jobs/${id}`),
+
+  locked: () => get<{ pin: boolean; open: boolean }>("/api/locked"),
+  setPin: (old: string, pin: string) => run("PUT", "/api/locked/pin", { old, pin }),
+  openLocked: (pin: string) => run("POST", "/api/locked/open", { pin }),
+  stayOpen: () => run("PUT", "/api/locked/open"),
+  /** Also gets there while the page is closing. If not, the server closes it by itself. */
+  closeLocked: () => void fetch("/api/locked/open", { method: "DELETE", keepalive: true }).catch(() => {}),
+  lockedFiles: () => get<Library>("/api/locked/files"),
+  lockedDetails: () => get<Details>("/api/locked/details"),
+  lockedSearch: (q: string, s?: AbortSignal) => get<number[]>(`/api/locked/search?q=${encodeURIComponent(q)}`, s),
+  /** The answer counts the copies made from them too. */
+  lock: (ids: number[]) => post<{ locked: number }>("/api/locked/add", { ids }),
+  unlock: (ids: number[]) => post<{ removed: number }>("/api/locked/remove", { ids }),
+  eraseLocked: (ids: number[]) => post<{ deleted: number }>("/api/locked/delete", { ids }),
 
   groups: (kind: Kind) => get<Group[]>(`/api/${kind}`),
   automatic: () => get<Automatic>("/api/automatic"),

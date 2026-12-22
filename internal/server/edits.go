@@ -77,7 +77,7 @@ func (s *Server) asked(w http.ResponseWriter, r *http.Request) (i Item, e edit.R
 		http.Error(w, "That is too much to read.", http.StatusBadRequest)
 		return i, e, false
 	}
-	if i, err = s.load(r); err != nil {
+	if i, err = s.load(w, r); err != nil {
 		fail(w, err)
 		return i, e, false
 	}
@@ -217,7 +217,7 @@ func (s *Server) inStep(ctx context.Context, i Item) error {
 // finalize makes the edited video the only file. It takes the place of the
 // original, which goes to the trash without its edits.
 func (s *Server) finalize(w http.ResponseWriter, r *http.Request) {
-	i, err := s.load(r)
+	i, err := s.load(w, r)
 	if err != nil {
 		fail(w, err)
 		return
@@ -243,6 +243,8 @@ func (s *Server) finalizeOne(ctx context.Context, i Item) (int64, error) {
 		return 0, err
 	}
 	switch {
+	case i.locked > 0:
+		return 0, clip.Message("Take this video out of the locked album first.")
 	case i.Kind != meta.Video || i.Edit == 0:
 		return 0, clip.Message("Only an edited video can be finalized.")
 	case i.Root == store.Media && !s.Live:
@@ -300,6 +302,14 @@ func (s *Server) chooseEdits(w http.ResponseWriter, r *http.Request) {
 	if !read(w, r, &in) {
 		return
 	}
+	ids := make([]int64, len(in.Set))
+	for n, c := range in.Set {
+		ids[n] = c.File
+	}
+	if len(s.only(r, ids, true)) < len(ids) {
+		fail(w, sql.ErrNoRows)
+		return
+	}
 	if err := s.show(context.WithoutCancel(r.Context()), in.Set); err != nil {
 		fail(w, err)
 		return
@@ -323,7 +333,7 @@ func (s *Server) pasteEdits(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := context.WithoutCancel(r.Context())
-	l, err := collect(ctx, s.Store.R, scanItem, items+` WHERE f.kind = 1 AND f.gone = 0 AND f.id IN (SELECT value FROM json_each(?))`, pack(in.IDs))
+	l, err := collect(ctx, s.Store.R, scanItem, items+` WHERE f.kind = 1 AND f.gone = 0 AND f.id IN (SELECT value FROM json_each(?))`, pack(s.only(r, in.IDs, true)))
 	if err != nil {
 		fail(w, err)
 		return
@@ -406,7 +416,7 @@ func (s *Server) saveFrame(w http.ResponseWriter, r *http.Request) {
 	if !read(w, r, &in) {
 		return
 	}
-	i, err := s.load(r)
+	i, err := s.load(w, r)
 	if err != nil {
 		fail(w, err)
 		return
@@ -458,7 +468,17 @@ func (s *Server) keepBytes(ctx context.Context, b []byte, folder, name string, i
 func (s *Server) keepMade(ctx context.Context, tmp, dir, name string, info meta.Info, from, taken int64) (int64, error) {
 	info.Taken = time.Unix(taken, 0).UTC()
 	os.Chtimes(tmp, info.Taken, info.Taken) // so the date is right even if the index is ever made again
-	id, err := s.keep(ctx, tmp, dir, name, info)
+	// What is made from a locked file is locked too.
+	owner, err := s.ownerOf(ctx, from)
+	if err != nil {
+		return 0, err
+	}
+	var id int64
+	if owner > 0 {
+		id, err = s.keepLocked(ctx, owner, tmp, name, info)
+	} else {
+		id, err = s.keep(ctx, tmp, dir, name, info)
+	}
 	if err == nil {
 		made := 0
 		if dir == "Edited" {
@@ -471,7 +491,7 @@ func (s *Server) keepMade(ctx context.Context, tmp, dir, name string, info meta.
 
 // keyframe says where a lossless cut near this moment would really fall.
 func (s *Server) keyframe(w http.ResponseWriter, r *http.Request) {
-	i, err := s.load(r)
+	i, err := s.load(w, r)
 	if err != nil {
 		fail(w, err)
 		return
@@ -493,7 +513,7 @@ func (s *Server) keyframe(w http.ResponseWriter, r *http.Request) {
 
 // filmstrip is a row of frames from the original, for the cutting bar.
 func (s *Server) filmstrip(w http.ResponseWriter, r *http.Request) {
-	i, err := s.load(r)
+	i, err := s.load(w, r)
 	if err != nil {
 		fail(w, err)
 		return
@@ -509,7 +529,7 @@ func (s *Server) filmstrip(w http.ResponseWriter, r *http.Request) {
 // sheet is what the player shows above its seekbar. It is made the first time
 // someone watches the video.
 func (s *Server) sheet(w http.ResponseWriter, r *http.Request) {
-	i, err := s.load(r)
+	i, err := s.load(w, r)
 	if err != nil {
 		fail(w, err)
 		return

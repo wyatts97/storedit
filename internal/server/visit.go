@@ -392,6 +392,6 @@ func (s *Server) send(w http.ResponseWriter, r *http.Request, p, name, kind stri
 		h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 	}
 	h.Set("ETag", fmt.Sprintf(`"%x-%x"`, fi.ModTime().UnixNano(), fi.Size()))
-	h.Set("Cache-Control", "private, no-cache")
+	cached(w, "private, no-cache")
 	http.ServeContent(w, r, "", fi.ModTime(), f)
 }

@@ -706,7 +706,7 @@ func (s *Server) importOne(ctx context.Context, im *immich, a immichAsset, parti
 	if err != nil {
 		return 0, false, err
 	}
-	if id, err = s.same(ctx, tmp, fi.Size()); err != nil {
+	if id, err = s.same(ctx, tmp, fi.Size(), 0); err != nil {
 		return 0, false, err
 	}
 	if id == 0 {

@@ -81,9 +81,9 @@ func (s *Server) haveUploads(w http.ResponseWriter, r *http.Request) {
 			sizes[x.Size] = true
 		}
 	}
-	have, err := s.sampled(ctx, sizes)
+	have, err := s.sampled(ctx, sizes, who(r).ID)
 	if err == nil {
-		err = s.compressedFrom(ctx, sizes, have)
+		err = s.compressedFrom(ctx, sizes, who(r).ID, have)
 	}
 	if err != nil {
 		fail(w, err)
@@ -123,8 +123,9 @@ func (s *Server) haveUploads(w http.ResponseWriter, r *http.Request) {
 
 // sampled finds the samples of every file of these sizes, reading those not
 // read since they last changed. The answer goes from size and sample to file. Files
-// deleted for good are left out, even if the media folder still has them.
-func (s *Server) sampled(ctx context.Context, sizes map[int64]bool) (map[string]int64, error) {
+// deleted for good are left out, even if the media folder still has them, and so are
+// those that someone else than user has locked.
+func (s *Server) sampled(ctx context.Context, sizes map[int64]bool, user int64) (map[string]int64, error) {
 	type candidate struct {
 		Item
 		size, mtime, sampled int64
@@ -138,7 +139,7 @@ func (s *Server) sampled(ctx context.Context, sizes map[int64]bool) (map[string]
 		err = rows.Scan(&c.ID, &c.Root, &c.Dir, &c.disk, &c.size, &c.mtime, &c.sample, &c.sampled)
 		return
 	}, `SELECT id, root, dir, name, size, mtime, sample, sampled FROM files
-		WHERE gone = 0 AND NOT (`+erased+`) AND size IN (SELECT value FROM json_each(?)) ORDER BY id`, pack(list))
+		WHERE gone = 0 AND NOT (`+erased+`) AND locked IN (0, ?) AND size IN (SELECT value FROM json_each(?)) ORDER BY id`, user, pack(list))
 	if err != nil {
 		return nil, err
 	}

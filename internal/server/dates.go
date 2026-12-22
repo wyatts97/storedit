@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,9 +47,9 @@ func (s *Server) setDates(w http.ResponseWriter, r *http.Request) {
 	if !read(w, r, &in) {
 		return
 	}
-	before, missed := []dated{}, 0
+	before, missed, ids := []dated{}, 0, pack(s.only(r, in.IDs, true))
 	err := s.tx(r.Context(), func(tx *sql.Tx) error {
-		rows, err := tx.Query(`SELECT id, taken, own, coalesce(nullif(label, ''), name), name FROM files WHERE id IN (SELECT value FROM json_each(?))`, pack(in.IDs))
+		rows, err := tx.Query(`SELECT id, taken, own, coalesce(nullif(label, ''), name), name FROM files WHERE id IN (SELECT value FROM json_each(?))`, ids)
 		if err != nil {
 			return err
 		}
@@ -123,6 +124,15 @@ func (s *Server) putDatesBack(w http.ResponseWriter, r *http.Request) {
 	if !read(w, r, &in) {
 		return
 	}
+	ids := make([]int64, len(in.Before))
+	for n, d := range in.Before {
+		ids[n] = d.ID
+	}
+	may := map[int64]bool{}
+	for _, id := range s.only(r, ids, true) {
+		may[id] = true
+	}
+	in.Before = slices.DeleteFunc(in.Before, func(d dated) bool { return !may[d.ID] })
 	for _, d := range in.Before {
 		if d.Taken < firstDate || d.Taken >= lastDate { // a camera's own date can be further off
 			if d.Own != nil {

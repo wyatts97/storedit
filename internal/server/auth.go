@@ -471,8 +471,28 @@ func (s *Server) removePerson(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "You cannot remove your own account.", http.StatusUnprocessableEntity)
 		return
 	}
-	s.exec(w, r, `DELETE FROM users WHERE id = ? AND `+adminLeft, id, id)
+	ctx := context.WithoutCancel(r.Context())
+	l, err := collect(ctx, s.Store.R, scanPlace, `SELECT id, root, dir, name FROM files WHERE locked = ?`, id)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if len(l) > 0 && r.FormValue("locked") != "delete" { // nobody else can open their locked album
+		http.Error(w, "This person has files in a locked album. Removing the account deletes those for good.", http.StatusConflict)
+		return
+	}
+	res, err := s.Store.W.ExecContext(ctx, `DELETE FROM users WHERE id = ? AND `+adminLeft, id, id)
 	s.forget()
+	if n := int64(0); err == nil && len(l) > 0 {
+		if n, _ = res.RowsAffected(); n > 0 {
+			_, _, err = s.eraseAll(ctx, l)
+		}
+	}
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // adminLeft holds while there is an admin besides user ?. Two admins could take

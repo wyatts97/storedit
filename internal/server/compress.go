@@ -64,6 +64,8 @@ func (s *Server) compresses(i Item, in compression) string {
 		return "Choose settings for this kind of file."
 	case in.Keep:
 		return ""
+	case i.locked > 0:
+		return "In your locked album. Choose Keep both, or take it out first."
 	case i.Root == store.Media && !s.Live:
 		return "In your media folder, which is read-only in sandboxed mode. Choose Keep both."
 	case i.Edit > 0:
@@ -79,10 +81,13 @@ func edited(i Item) string {
 	return "Edited here. Choose Keep both, or go back to the original first."
 }
 
+// here finds files in the library or a locked album.
+const here = `(` + shown + ` OR f.locked > 0 AND f.gone = 0 AND f.trashed = 0 AND f.kind < 3)`
+
 // untouched says whether a file is in the library and on disk as the index has it.
 func (s *Server) untouched(ctx context.Context, i Item) error {
 	var n int
-	if err := s.Store.R.QueryRowContext(ctx, `SELECT count(*) FROM files f WHERE f.id = ? AND f.edit = ? AND f.size = ? AND f.mtime = ? AND `+shown, i.ID, i.Edit, i.Size, i.MTime).Scan(&n); err != nil {
+	if err := s.Store.R.QueryRowContext(ctx, `SELECT count(*) FROM files f WHERE f.id = ? AND f.edit = ? AND f.size = ? AND f.mtime = ? AND f.locked = ? AND `+here, i.ID, i.Edit, i.Size, i.MTime, i.locked).Scan(&n); err != nil {
 		return err
 	}
 	fi, err := os.Stat(s.path(i))
@@ -106,7 +111,7 @@ func (s *Server) tryCompress(w http.ResponseWriter, r *http.Request) {
 		refuse(w, err)
 		return
 	}
-	i, err := s.findItem(r.Context(), number(r, "id"))
+	i, err := s.load(w, r)
 	if err != nil {
 		fail(w, err)
 		return
@@ -183,7 +188,7 @@ func (s *Server) compress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := context.WithoutCancel(r.Context())
-	l, err := collect(ctx, s.Store.R, scanItem, items+` JOIN json_each(?) j ON j.value = f.id WHERE `+shown+` ORDER BY j.key`, pack(in.IDs))
+	l, err := collect(ctx, s.Store.R, scanItem, items+` JOIN json_each(?) j ON j.value = f.id WHERE `+here+` ORDER BY j.key`, pack(s.only(r, in.IDs, true)))
 	if err != nil {
 		fail(w, err)
 		return
@@ -334,7 +339,7 @@ func (s *Server) expire(ctx context.Context) {
 		if i.Root == store.Media && !s.Live {
 			continue
 		}
-		n, err := collect(ctx, s.Store.R, scanItem, items+` WHERE f.id = (SELECT file FROM replaced WHERE was = ?) AND `+shown, i.ID)
+		n, err := collect(ctx, s.Store.R, scanItem, items+` WHERE f.id = (SELECT file FROM replaced WHERE was = ?) AND `+here, i.ID)
 		if err != nil || len(n) == 0 {
 			continue
 		}
@@ -370,7 +375,7 @@ func (s *Server) expire(ctx context.Context) {
 
 // compressedFrom adds the originals that were compressed to those a phone need
 // not send again.
-func (s *Server) compressedFrom(ctx context.Context, sizes map[int64]bool, have map[string]int64) error {
+func (s *Server) compressedFrom(ctx context.Context, sizes map[int64]bool, user int64, have map[string]int64) error {
 	list := make([]int64, 0, len(sizes))
 	for n := range sizes {
 		list = append(list, n)
@@ -382,7 +387,7 @@ func (s *Server) compressedFrom(ctx context.Context, sizes map[int64]bool, have 
 	l, err := collect(ctx, s.Store.R, func(rows *sql.Rows) (o original, err error) {
 		err = rows.Scan(&o.file, &o.size, &o.sample)
 		return
-	}, `SELECT r.file, r.size, r.sample FROM replaced r JOIN files f ON f.id = r.file WHERE f.gone = 0 AND r.size IN (SELECT value FROM json_each(?))`, pack(list))
+	}, `SELECT r.file, r.size, r.sample FROM replaced r JOIN files f ON f.id = r.file WHERE f.gone = 0 AND f.locked IN (0, ?) AND r.size IN (SELECT value FROM json_each(?))`, user, pack(list))
 	for _, o := range l {
 		have[fmt.Sprintf("%d %s", o.size, o.sample)] = o.file
 	}

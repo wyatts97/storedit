@@ -212,7 +212,7 @@ func (s *Server) addShare(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 		res, err := tx.Exec(`INSERT OR IGNORE INTO share_files (share, file, pos) SELECT ?, f.id, j.key FROM json_each(?) j JOIN files f ON f.id = j.value
-			WHERE f.gone = 0 AND f.trashed = 0`, id, pack(in.IDs))
+			WHERE f.gone = 0 AND f.trashed = 0 AND f.locked = 0`, id, pack(in.IDs))
 		if err != nil {
 			return err
 		}
@@ -318,7 +318,7 @@ func (s *Server) lights() func(Item) bool {
 
 // shared lists the videos that some link shows.
 func (s *Server) shared(ctx context.Context) ([]Item, error) {
-	return collect(ctx, s.Store.R, scanItem, items+` WHERE f.kind = 2 AND f.gone = 0 AND f.trashed = 0 AND f.id IN (
+	return collect(ctx, s.Store.R, scanItem, items+` WHERE f.kind = 2 AND f.gone = 0 AND f.trashed = 0 AND f.locked = 0 AND f.id IN (
 		SELECT x.file FROM share_files x JOIN shares s ON s.id = x.share WHERE `+alive+`
 		UNION SELECT x.file FROM album_files x JOIN shares s ON s.album = x.album WHERE `+alive+`)`)
 }

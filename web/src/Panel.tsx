@@ -1,6 +1,6 @@
 import { Collapsible } from "@ark-ui/react/collapsible";
 import { Editable } from "@ark-ui/react/editable";
-import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, CaretDownIcon, CheckIcon, ClipboardTextIcon, CopyIcon, FilmStripIcon, LinkIcon, PaintBrushIcon, PencilSimpleIcon, PlusIcon, SlidersHorizontalIcon, XIcon } from "./icons.tsx";
+import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, CaretDownIcon, CheckIcon, ClipboardTextIcon, CopyIcon, FilmStripIcon, LinkIcon, LockIcon, LockOpenIcon, PaintBrushIcon, PencilSimpleIcon, PlusIcon, SlidersHorizontalIcon, XIcon } from "./icons.tsx";
 import { About, useAbout } from "./About.tsx";
 import { api, bytes, dayShort, type Group, type Item, type Kind, type Library } from "./api.ts";
 import { lookOf, type Recipe } from "./edit/recipe.ts";
@@ -15,6 +15,10 @@ export interface PanelProps {
   changes: number;
   favourite: boolean;
   trashed: boolean;
+  /** Whether it is in the locked album. */
+  locked: boolean;
+  /** Moves it to the locked album, or out of it. */
+  onLock: () => void;
   onFavourite: () => void;
   onAdd: (kind: Kind) => void;
   onTake: (kind: Kind, id: number) => void;
@@ -56,7 +60,7 @@ function Name({ item, onName }: { item: Item; onName: (name: string) => void }) 
 }
 
 /** A file's name, details, albums and tags. */
-export function Details({ lib, i, studio, changes, trashed, copied, ...on }: PanelProps) {
+export function Details({ lib, i, studio, changes, trashed, locked, copied, ...on }: PanelProps) {
   const id = lib.id[i];
   const { item: now, setItem, facts, why } = useAbout(lib, i, true, changes);
   const groups = (kind: Kind, name: string) => (
@@ -79,7 +83,7 @@ export function Details({ lib, i, studio, changes, trashed, copied, ...on }: Pan
       {now && !trashed ? <Name item={now} onName={(name) => setItem((i) => (i?.id === id ? { ...i, name } : i))} /> : <h1>{now?.name ?? "\u00a0"}</h1>}
       {why && <p className="error" role="alert">The details did not load. {why}</p>}
       <About lib={lib} i={i} item={now} facts={facts} onDate={trashed ? undefined : on.onDate} />
-      {!trashed && <>{groups("albums", "Albums")}{groups("tags", "Tags")}</>}
+      {!trashed && !locked && <>{groups("albums", "Albums")}{groups("tags", "Tags")}</>}
       {now && (now.source || now.copies.length > 0) && (
         <section className="chips">
           <h3>{now.source ? "Made from" : "Copies"}</h3>
@@ -87,12 +91,13 @@ export function Details({ lib, i, studio, changes, trashed, copied, ...on }: Pan
         </section>
       )}
       {!trashed && now && <Edits item={now} copied={copied} {...on} />}
-      {!trashed && <div className="two go"><Button look="soft" onClick={on.onShare}><LinkIcon />Share</Button><Button look="soft" onClick={on.onConvert}><ArrowsClockwiseIcon />Convert</Button></div>}
+      {!trashed && <div className="two go">{!locked && <Button look="soft" onClick={on.onShare}><LinkIcon />Share</Button>}<Button look="soft" onClick={on.onConvert}><ArrowsClockwiseIcon />Convert</Button></div>}
       {!trashed && on.onEdit && now?.editable && <Button look="solid go edit" onClick={on.onEdit}><SlidersHorizontalIcon />Edit</Button>}
       {trashed && now && now.until > 0 && <p className="hint">A newer file took its place. This one is deleted for good on {dayShort(now.until)}, unless you restore it.</p>}
       {trashed && <Button look="soft go" onClick={on.onRestore}><ArrowCounterClockwiseIcon />Restore</Button>}
       {studio && lib.k[i] !== 1 && <Button asChild look="soft go"><a href={`#/studio/new?media=${id}`}><FilmStripIcon />Open in studio</a></Button>}
       {studio && lib.k[i] === 1 && <div className="two go"><Button asChild look="soft"><a href={`#/studio/new?media=${id}`}><FilmStripIcon />Studio</a></Button><Button asChild look="soft"><a href={`#/design/new?media=${id}`}><PaintBrushIcon />Design</a></Button></div>}
+      {!trashed && <Button look="soft go" onClick={on.onLock}>{locked ? <><LockOpenIcon />Take out of locked album</> : <><LockIcon />Move to locked album</>}</Button>}
     </>
   );
 }

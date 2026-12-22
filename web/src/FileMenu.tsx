@@ -1,10 +1,10 @@
 import { Menu } from "@ark-ui/react/menu";
 import { Portal } from "@ark-ui/react/portal";
-import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, ArrowsInSimpleIcon, ArrowsMergeIcon, CalendarBlankIcon, ClipboardTextIcon, CopySimpleIcon, DownloadSimpleIcon, EyeIcon, FilmStripIcon, FolderMinusIcon, FolderStarIcon, HeartStraightIcon, LinkIcon, ListChecksIcon, PaintBrushIcon, PencilSimpleIcon, SlidersHorizontalIcon, TagIcon, TrashIcon } from "./icons.tsx";
+import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, ArrowsInSimpleIcon, ArrowsMergeIcon, CalendarBlankIcon, ClipboardTextIcon, CopySimpleIcon, DownloadSimpleIcon, EyeIcon, FilmStripIcon, FolderMinusIcon, FolderStarIcon, HeartStraightIcon, LinkIcon, ListChecksIcon, LockIcon, LockOpenIcon, PaintBrushIcon, PencilSimpleIcon, SlidersHorizontalIcon, TagIcon, TrashIcon } from "./icons.tsx";
 import { useEffect, useState, type ReactNode } from "react";
 import { files } from "./api.ts";
 
-export type Act = "open" | "edit" | "share" | "convert" | "compress" | "name" | "date" | "zip" | "favourite" | "album" | "tag" | "select" | "join" | "paste" | "take" | "trash" | "restore" | "erase" | "twins";
+export type Act = "open" | "edit" | "share" | "convert" | "compress" | "name" | "date" | "zip" | "favourite" | "album" | "tag" | "select" | "join" | "paste" | "take" | "trash" | "restore" | "erase" | "twins" | "lock" | "unlock";
 
 export interface MenuFor {
   /** Goes up with every menu, so a new one never takes over the place of the last. */
@@ -21,6 +21,8 @@ interface Props extends MenuFor {
   kinds: (number | undefined)[];
   liked: boolean;
   trashed: boolean;
+  /** Whether these are in the locked album. */
+  locked: boolean;
   /** Whether light and colour were copied, to paste on these. */
   pastes: boolean;
   joins: boolean;
@@ -37,7 +39,7 @@ interface Props extends MenuFor {
 }
 
 /** What can be done with some files. Opens with a right click on a picture, or from the bar under a selection. */
-export default function FileMenu({ n, ids, at, from, kinds, liked, trashed, pastes, joins, twin, group, studio, clips, admin, onAct, onClose }: Props) {
+export default function FileMenu({ n, ids, at, from, kinds, liked, trashed, locked, pastes, joins, twin, group, studio, clips, admin, onAct, onClose }: Props) {
   const [open, setOpen] = useState(true);
   const one = ids.length === 1;
   useEffect(() => {
@@ -54,18 +56,19 @@ export default function FileMenu({ n, ids, at, from, kinds, liked, trashed, past
     [item("restore", <ArrowCounterClockwiseIcon />, "Restore"), admin && item("erase", <TrashIcon />, "Delete forever")],
   ] : [
     [one && item("open", <EyeIcon />, "Open"), one && (clips || kinds[0] === 1) && item("edit", <SlidersHorizontalIcon />, "Edit"), one && item("name", <PencilSimpleIcon />, "Rename", "F2")],
-    [item("share", <LinkIcon />, "Share"), item("convert", <ArrowsClockwiseIcon />, "Convert"), admin && item("compress", <ArrowsInSimpleIcon />, "Compress"), download, joins && item("join", <ArrowsMergeIcon />, "Join"),
+    [!locked && item("share", <LinkIcon />, "Share"), item("convert", <ArrowsClockwiseIcon />, "Convert"), admin && item("compress", <ArrowsInSimpleIcon />, "Compress"), download, joins && item("join", <ArrowsMergeIcon />, "Join"),
       studio && link("studio", <FilmStripIcon />, "Open in studio", `#/studio/new?media=${ids.join()}`, {}),
       studio && kinds.some((k) => k === 1) && link("design", <PaintBrushIcon />, "Use in a design", `#/design/new?media=${ids.filter((_, k) => kinds[k] === 1).join()}`, {}),
       pastes && item("paste", <ClipboardTextIcon />, "Paste edits")],
-    [item("favourite", <HeartStraightIcon />, liked ? "Unfavourite" : "Favourite", "F"), item("album", <FolderStarIcon />, "Add to album"), item("tag", <TagIcon />, "Add tag"), item("date", <CalendarBlankIcon />, "Change date"),
+    [!locked && item("favourite", <HeartStraightIcon />, liked ? "Unfavourite" : "Favourite", "F"), !locked && item("album", <FolderStarIcon />, "Add to album"), !locked && item("tag", <TagIcon />, "Add tag"), item("date", <CalendarBlankIcon />, "Change date"),
       one && from.matches(".tile") && item("select", <ListChecksIcon />, "Select"), one && twin && item("twins", <CopySimpleIcon />, "Compare duplicates"), group && item("take", <FolderMinusIcon />, `Take out of ${group}`)],
-    [item("trash", <TrashIcon />, "Move to trash", "Del")],
+    locked ? [item("unlock", <LockOpenIcon />, "Take out of locked album"), item("erase", <TrashIcon />, "Delete forever", "Del")]
+      : [item("lock", <LockIcon />, "Move to locked album"), item("trash", <TrashIcon />, "Move to trash", "Del")],
   ];
   return (
     <Menu.Root open={open} onOpenChange={(d) => setOpen(d.open)} onExitComplete={() => onClose(n)} lazyMount unmountOnExit
       aria-label={one ? (kinds[0] === 2 ? "Video" : "Photo") : files(ids.length)} finalFocusEl={() => from}
-      positioning={{ placement: "bottom-start", gutter: 4, getAnchorRect: () => at }}
+      positioning={{ placement: "bottom-start", gutter: 4, overlap: true, getAnchorRect: () => at }}
       onSelect={(d) => { if (d.value !== "download" && d.value !== "studio" && d.value !== "design") onAct(d.value as Act, ids); }}>
       <Portal>
         <Menu.Positioner>

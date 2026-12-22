@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { picker } from "./locked.ts";
 import { say } from "./ui.tsx";
 
 // On an iPhone the photo picker stays open, saying nothing, while iOS copies or
@@ -29,8 +30,9 @@ export function Chooser({ input, accept, onFiles, onNothing }: Props) {
   useEffect(() => { // React does not listen for cancel on a field
     const el = input.current!;
     let opened = 0;
-    const open = () => { opened = Date.now(); };
+    const open = () => { opened = Date.now(); picker(true); };
     const cancel = () => {
+      picker(false);
       if (!iphone() || Date.now() - opened < LONG) return;
       if (nothing.current) nothing.current();
       else say({ type: "error", title: NOTHING, description: ADVICE, duration: 20_000 });
@@ -39,5 +41,5 @@ export function Chooser({ input, accept, onFiles, onNothing }: Props) {
     el.addEventListener("cancel", cancel);
     return () => { el.removeEventListener("click", open); el.removeEventListener("cancel", cancel); };
   }, [input]);
-  return <input ref={input} type="file" multiple accept={accept} hidden onChange={(e) => { onFiles([...e.target.files!]); e.target.value = ""; }} />;
+  return <input ref={input} type="file" multiple accept={accept} hidden onChange={(e) => { picker(false); onFiles([...e.target.files!]); e.target.value = ""; }} />;
 }

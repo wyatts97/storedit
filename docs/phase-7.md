@@ -1,102 +1,80 @@
-# Phase 7 plan: a locked folder
+# Phase 7 results: a locked album
 
-Planned on 20 December 2026. Nothing here is built yet; this page becomes the results once it is.
+Built and checked on 22 December 2026 on Windows 11, in the Claude app's browser at desktop and phone sizes. Not yet tried
+on a real phone: see [Not tested](#not-tested).
 
-The goal is "lock a few photos with a PIN, and no other account can tell they are there". Today every account sees the
-whole library; only favourites are each person's own, and the only password is on share links.
+The goal was "lock a few photos with a PIN, and no other account can tell they are there". How to use it is in the
+[guide](guide.md#locked-album).
 
 ## The choices
 
-- **A lock in the app, not encryption.** Files stay ordinary files on the server's disk. Anyone who can read that disk,
-  or use the server's command line, can still get to them; the settings say so. A forgotten PIN loses nothing.
-  Encrypting would make video playback, edits and conversions far harder, and a lost PIN would lose the files.
-- **Each account has its own.** Nobody else sees what one person locked, admins included. Each person sets their own PIN.
+- **A lock in the app, not encryption.** Files stay ordinary files on the server's disk. Anyone who can read that disk, or
+  use the server's command line, can still get to them; the app says so when you choose a PIN. A forgotten PIN loses
+  nothing. Encrypting would make video playback, edits and conversions far harder, and a lost PIN would lose the files.
+- **Each account has its own**, with a PIN of 4 digits. Nobody else sees what one person locked, admins included.
 - **Locked files move into Storedit's own folder**, so a NAS share or another app reading the media folder does not show
-  them. In sandboxed mode Storedit never changes the media folder, so files there stay where they are and are only
-  hidden in the app. The lock dialog says so.
+  them. In sandboxed mode Storedit never changes the media folder, so files there stay and are only hidden in the app.
+- **Anyone may lock a file from the library**, but only admins may delete it for good from there, as it was everyone's.
 
-## What it does
-
-- A PIN, apart from the password, opens the locked folder. It closes again with the lock button, when the app is closed
-  or signed out, and after 5 minutes without use.
-- Lock or take out files from the grid and the viewer, one or many. When the folder is open, uploads can go straight in.
-- Inside, files can be seen, downloaded and edited. Copies made from a locked file are locked too.
-- Deleting a locked file deletes it for good, after asking, because the trash is shared by everyone.
-- A locked file is in no one else's library, search, albums, tags, share links, job list or duplicate check.
-
-## How it will work
+## How it works
 
 ### Keeping the files
 
-- A new database version adds `locked` to `files`, the owner's account or 0, and `pin` to `users`, kept like passwords
-  with Argon2id.
-- A third place beside the media folder and Storedit's own: `store.Locked`, in `.locked/<account>/` inside the uploads
-  folder. The ordinary scan skips folders that start with a dot, so this place gets its own pass.
-- Locking moves the file with the existing `move()` and changes only its place and folder in the database. The number
-  stays the same, so its edits, versions, tags and albums go with it.
-- The moving part of a live photo, and edited and converted copies, are locked with the photo.
+- Database version 13 adds `locked` (the owner's account, or 0) and `back` (the folder it came from) to `files`, `pin` to
+  `users`, kept like a password with Argon2id, and `locked` to `uploads`.
+- A locked file also gets a bit in `files.hidden`. Everything that asks for files that are not hidden leaves it out, with no
+  change of its own.
+- Files move to `.locked/<account>/<number>/` in the uploads folder. The number of the file stays the same, so its edits,
+  albums and tags wait for it. Moving happens after the answer, and one that was cut off is finished later.
+- Copies, the originals that compressing replaced, and the moving part of a live photo go along.
+- After going back to an older copy of the database, the next scan finds the files in `.locked` again and keeps them locked.
 
-### Opening the folder
+### Opening the album
 
-- `PUT /api/locked/pin` sets or changes the PIN, `POST /api/locked/unlock` opens the folder and `DELETE` closes it.
-- Wrong PINs are slowed down by the same guard as wrong passwords.
-- Which sessions have it open is kept in memory with a time limit, so a restart closes every locked folder.
-- A forgotten PIN is reset from the command line, as a password can be, not from the people screen. Someone who is
-  admin only in the app cannot quietly open another person's folder.
+- Which sessions have it open is kept in memory, so a restart closes every locked album. It closes after 5 minutes without
+  use, and the page also closes it when it is hidden.
+- After 5 wrong PINs the next try has to wait: 1 minute, 2, 4 and so on, up to an hour. This is counted for each person, not
+  for each address, as 10,000 PINs are few.
+- `storedit -reset-pin NAME` takes a forgotten PIN off. The people screen cannot, so someone who is admin only in the app
+  cannot open another person's album.
 
-### Where a locked file could show
+### Keeping it out of sight
 
-Most of it goes through three places:
+- Every address with a file number looks the file up with `load`. It answers "not found" for a locked file, unless it is the
+  asker's and their album is open. Not "forbidden", which would say it exists.
+- Lists of numbers that people send, for a zip, a link, an album and so on, go through `only`, which drops locked files.
+- Someone else who uploads the same photo gets it as a file of their own, and is not told it was there.
+- Others see "A locked file" in the list of what is being made, without a name or picture.
+- Pictures and lists of locked files are sent with `no-store`, so the browser does not keep them.
 
-- **`shown`** in `organise.go` gains `f.locked = 0`: the library, the counts of albums and tags, and thumbnail filling.
-- **`load`** in `server.go` answers "not found" for a locked file unless it is the asker's and their folder is open. Not
-  "forbidden", which would say it exists. Every address with a file number goes through it: the item, thumbnail,
-  preview, file, edits, copies, frames, studio file, sound shape and conversion.
-- **The studio** looks files up itself in three places (the media list and the two export checks). They get the same
-  test, and a locked file shows as missing in someone else's project.
+## Checked
 
-The rest ask the `files` table on their own and each need a look:
-
-| Where | Today | Change |
-| --- | --- | --- |
-| Search | Answers every match | Leave out locked files |
-| An item's copies and source | Lists every one | Leave out locked files |
-| Duplicate check on upload | Would answer "already there" with the locked file, so the uploader's photo never shows | Compare only with the uploader's own locked files |
-| Conversion rules | Would make a copy in the library | Skip locked files |
-| Share links | Album links show the album's files | Leave out locked files; locking a file takes it out of links |
-| The queue | Shows every file's name | "A locked file" to everyone else |
-| Picture caching | Kept for a year in the browser | `no-store` for locked files, which also keeps them out of phase 6's service worker |
-
-Removing an account that has locked files asks the admin to confirm that that many locked files are deleted for good,
-without showing them.
-
-### In the web app
-
-- **Locked** in the menu asks for the PIN, or to choose one the first time.
-- The locked grid reuses the library's grid with its own list from `GET /api/locked`, made for each request rather than
-  kept with the shared library.
-- **Lock** and **Take out of locked** in the file menu.
-- In the locked folder the viewer has no share and no albums.
-- Hiding the app, signing out or the time running out closes the folder and forgets its list.
-
-## Checks for the results
-
-| What | Wanted |
+| What | Result |
 | --- | --- |
-| Every address with a file number, asked for a locked file by another account, and by its owner with the folder closed | Not found, each one; a test goes over the list of addresses, so new ones are checked too |
-| Search, albums, tags, share links, the queue and conversion rules, as another account | No sign of a locked file |
-| Another account uploads the same photo | Kept as their own file, not called a copy |
-| Lock and take out again | Same number, edits, versions and tags |
+| Every address with a file number, asked by an admin, by someone else with their own album open, and by its owner while closed | Not found, each one. The test reads the server's own list of addresses, so new ones are checked too |
+| Library, trash, search, albums, tags, favourites, links, duplicates, the studio, zips and conversions, as another account | No sign of a locked file |
+| Another account uploads the same photo | Kept as their own file |
+| Lock and take out again | Same number, date, edit, tags and albums, back in its folder |
+| Live mode and uploads | Moved into `.locked` |
 | Sandboxed: a file from the media folder | Stays in place, hidden in the app |
-| Live mode or an upload | Moved into `.locked/<account>/` |
-| Wrong PINs | Slowed down like passwords |
-| Restart, or 5 minutes without use | Folder closed |
-| Library first paint with 50,000 files | No slower than before |
-| Go tests, Windows and Linux; web tests | All pass |
+| Wrong PINs | Refused, then made to wait |
+| 5 minutes without use, Lock, and hiding the page with a video open | Closed, nothing left on the screen, and the server answers "not found" again |
+| A photo picker that hides the page | The album stays open |
+| Uploading two new photos and one the library had | All three in the album, the third moved out of the library |
+| Going back to a database copy from before locking | Found and locked again |
+| Removing an account that has locked files | Asked first, then deleted |
+| 1,280, 393 and 320 pixels wide, dark and light | Everything fits |
+| Go tests, Windows; web tests | All pass |
+
+## Not tested
+
+- A real iPhone or Android phone: the number keyboard, the photo picker with the album open, and closing when the app goes
+  to the background. All were only imitated in a browser on a computer.
+- Linux and Docker.
+- How fast the library opens with 50,000 files. Nothing was added to what it asks for but one column.
 
 ## Left out
 
 - Encryption on disk. Thumbnails of locked files stay in the data folder like any other.
-- Bringing Immich's locked photos across. The import still leaves them out; they could go to the importing admin's
-  locked folder later.
-- A trash for locked files.
+- Bringing Immich's locked photos across. The import still leaves them out.
+- A trash for locked files, and albums inside the locked album.

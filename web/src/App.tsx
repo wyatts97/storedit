@@ -1,6 +1,6 @@
 import { useAbout } from "./About.tsx";
 import { brief } from "./facts.ts";
-import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, DotsThreeIcon, DownloadSimpleIcon, FilmStripIcon, FolderIcon, FolderStarIcon, FunnelSimpleIcon, HeartStraightIcon, ImagesIcon, InfoIcon, LinkIcon, ListChecksIcon, ListIcon, MagnifyingGlassIcon, MagnifyingGlassMinusIcon, MagnifyingGlassPlusIcon, PlusIcon, SlidersHorizontalIcon, TagIcon, TrashIcon, UploadSimpleIcon, XIcon } from "./icons.tsx";
+import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, DotsThreeIcon, DownloadSimpleIcon, FilmStripIcon, FolderIcon, FolderStarIcon, FunnelSimpleIcon, HeartStraightIcon, ImagesIcon, InfoIcon, LinkIcon, ListChecksIcon, ListIcon, LockIcon, LockOpenIcon, MagnifyingGlassIcon, MagnifyingGlassMinusIcon, MagnifyingGlassPlusIcon, PlusIcon, SlidersHorizontalIcon, TagIcon, TrashIcon, UploadSimpleIcon, XIcon } from "./icons.tsx";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api, bytes, files, placeOf, thumb, type Choice, type Automatic, type Details, type Failed, type Group, type Kind, type Library, type Project, type Share, type Status, type Twins, type User } from "./api.ts";
 import type { Act, MenuFor } from "./FileMenu.tsx";
@@ -9,6 +9,7 @@ import type { Section } from "./Lists.tsx";
 import type { Recipe } from "./edit/recipe.ts";
 import { follow as makes, onReady, useJobs } from "./jobs.ts";
 import { align, arrange, everything, filtering, heads, needsDetails, passes, ways, type Filters, type Sort } from "./sorting.ts";
+import { close as closeLocked, load as loadLocked, onScreen, useVault } from "./locked.ts";
 import { part } from "./parts.tsx";
 import { elsewhere, here, keep, listOf, type Place, type Top } from "./place.ts";
 import { StorageRing } from "./Storage.tsx";
@@ -26,13 +27,14 @@ const Viewer = part(() => import("./Viewer.tsx"));
 const Dialogs = part(() => import("./Dialogs.tsx"));
 const Sorting = part(() => import("./Sorting.tsx"));
 const Tray = part(() => import("./Tray.tsx"));
+const Door = part(() => import("./Locked.tsx"));
 const UploadScreen = part(() => import("./UploadScreen.tsx"));
 const Work = part(() => import("./Work.tsx"));
 const narrow = matchMedia("(max-width: 800px)"); // the same width as in style.css
 const watchNarrow = (f: () => void) => { narrow.addEventListener("change", f); return () => narrow.removeEventListener("change", f); };
 
 export type View =
-  | { at: "all" | "favourites" | "trash" }
+  | { at: "all" | "favourites" | "trash" | "locked" }
   | { at: "folder"; folder: string }
   | { at: "automatic"; name: string }
   | { at: Kind; id: number; name: string };
@@ -48,6 +50,7 @@ export type Ask =
   | { do: "name"; id: number; name: string }
   | { do: "final"; id: number; name: string }
   | { do: "date"; ids: number[] }
+  | { do: "lock"; ids: number[] }
   | { do: "share"; ids?: number[]; album?: number; name?: string; link?: Share }
   | { do: "zip"; ids: number[]; name: string }
   | { do: "settings" }
@@ -81,6 +84,7 @@ export function App({ user }: { user: User }) {
   const [sort, setSort] = useState<Sort>(begin.sort);
   const [filters, setFilters] = useState<Filters>(begin.filters);
   const [query, setQuery] = useState(begin.query);
+  const vault = useVault(), locked = view.at === "locked";
   const [zoom, setZoom] = useState(zoomKept);
   const toZoom = useCallback((n: number) => { if (n in SIZES) { setZoom(n); keepZoom(n); } }, []);
   const [hits, setHits] = useState<{ of: string; ids: Set<number> } | null>(null);
@@ -115,6 +119,7 @@ export function App({ user }: { user: User }) {
   const loaded = useRef(false);
   const loadLibrary = useCallback(() => Promise.all([
     api.library().then((l) => { loaded.current = true; setLib(l); setGone(none); setError(""); }, (e) => { setError(e.message); if (loaded.current) missed("The library was not refreshed", e); }),
+    loadLocked(),
     api.trashed().then((l) => { setTrash(l); lose("trash"); }, (e) => lose("trash", e.message)),
   ]), [missed, lose]);
   const loadFavourites = useCallback(() => void api.favourites().then((l) => { setHearts(new Set(l)); lose("favourites"); }, (e) => { lose("favourites", e.message); missed("Your favourites did not load", e); }), [missed, lose]);
@@ -179,7 +184,7 @@ export function App({ user }: { user: User }) {
     const soon = () => { due ||= window.setTimeout(() => { due = 0; refresh(); }, 2000); };
     let last = 0;
     onReady(() => { if (Date.now() - last > 2000) { last = Date.now(); refresh(); } else soon(); });
-    onArrival((all) => { if (all) { refresh(); makes(); } else void api.library().then(setLib, () => {}); });
+    onArrival((all) => { if (all) { refresh(); makes(); } else { void api.library().then(setLib, () => {}); void loadLocked(); } });
     return () => { clearTimeout(timer); clearTimeout(due); clearTimeout(later.current); clearTimeout(reading.current); removeEventListener("focus", back); };
   }, [refresh, loadFavourites]);
 
@@ -199,13 +204,13 @@ export function App({ user }: { user: User }) {
 
   useEffect(() => {
     const q = query.trim();
-    if (!q) { setHits(null); lose("search"); return; }
+    if (!q || locked && !vault.open) { setHits(null); lose("search"); return; }
     const c = new AbortController();
     const t = setTimeout(() => {
-      api.search(q, c.signal).then((ids) => { setHits({ of: q, ids: new Set(ids) }); lose("search"); }, (e) => { if (!c.signal.aborted) { setHits({ of: q, ids: new Set() }); lose("search", e.message); } });
+      (locked ? api.lockedSearch : api.search)(q, c.signal).then((ids) => { setHits({ of: q, ids: new Set(ids) }); lose("search"); }, (e) => { if (!c.signal.aborted) { setHits({ of: q, ids: new Set() }); lose("search", e.message); } });
     }, 80);
     return () => { clearTimeout(t); c.abort(); };
-  }, [query, changes, lose]);
+  }, [query, changes, lose, locked, vault.open]);
 
   const group = view.at === "albums" || view.at === "tags" ? `${view.at}/${view.id}` : view.at === "automatic" ? `${view.at}/${view.name}` : "";
   useEffect(() => {
@@ -231,18 +236,18 @@ export function App({ user }: { user: User }) {
 
   // What is shown
 
-  const shown = view.at === "trash" ? trash : lib;
+  const shown = view.at === "trash" ? trash : locked ? vault.lib : lib;
   const within = group ? (members?.of === group ? members.ids : undefined) : view.at === "favourites" ? hearts ?? undefined : null;
   // Sizes, types and names are only fetched to sort or filter by them, and again when the library has changed since.
-  const [known, setKnown] = useState<{ of: Library | null; d: Details } | null>(null);
+  const [known, setKnown] = useState<{ of: Library | null; d: Details; locked: boolean } | null>(null), whole = locked ? vault.lib : lib;
   const need = browse === "sort" || needsDetails(sort, filters), weigh = phone && picked.size > 1;
   useEffect(() => {
-    if (!(need || weigh) || !lib || known?.of === lib) return;
+    if (!(need || weigh) || !whole || known?.of === whole) return;
     let on = true;
-    api.details().then((d) => { if (on) setKnown({ of: lib, d }); }, (e) => { if (on) fail(e); });
+    (locked ? api.lockedDetails : api.details)().then((d) => { if (on) setKnown({ of: whole, d, locked }); }, (e) => { if (on) fail(e); });
     return () => { on = false; };
-  }, [need, weigh, lib, known]);
-  const extra = useMemo(() => (need && shown && known ? align(shown, known.d) : null), [need, shown, known]);
+  }, [need, weigh, whole, known, locked]);
+  const extra = useMemo(() => (need && shown && known?.locked === locked ? align(shown, known.d) : null), [need, shown, known, locked]);
 
   const headings = useMemo(() => shown && heads(shown, sort, extra), [shown, sort, extra]);
   const order = useMemo(() => {
@@ -268,7 +273,7 @@ export function App({ user }: { user: User }) {
   const narrowed = filtering(filters);
   const total = useMemo(() => (extra ? order.reduce((n, i) => n + extra.size[i], 0) * 1000 : 0), [order, extra]);
 
-  const doubled = useMemo(() => (view.at === "trash" ? none : new Set(twins.groups.flatMap((g) => g.files))), [twins, view.at]);
+  const doubled = useMemo(() => (view.at === "trash" || locked ? none : new Set(twins.groups.flatMap((g) => g.files))), [twins, view.at, locked]);
   const at = useMemo(() => (shown && current ? placeOf(shown, current) : -1), [shown, current]);
 
   // Going places. See place.ts.
@@ -377,6 +382,28 @@ export function App({ user }: { user: User }) {
   const compare = useCallback((i: number) => { if (picking) pick(i, "toggle"); else if (shown) setAsk({ do: "twins", id: shown.id[i] }); }, [picking, pick, shown]);
   const move = useCallback((i: number) => { if (shown) setCurrent(shown.id[i]); }, [shown]);
 
+  // The locked album closes by itself too. Then nothing of it stays on the screen.
+  useEffect(() => { onScreen(locked && vault.open); return () => onScreen(false); }, [locked, vault.open]);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !vault.open) {
+      setKnown((k) => (k?.locked ? null : k));
+      if (locked) {
+        setViewing(false);
+        setInfo(false);
+        setEditing(false);
+        setPicked(none);
+        setSelecting(false);
+        setCurrent(0);
+        setQuery("");
+        setMenuFor(null);
+        setBrowse(null);
+        setAsk((a) => (a?.do === "settings" ? a : null));
+      }
+    }
+    wasOpen.current = vault.open;
+  }, [vault.open, locked]);
+
   const clear = useCallback(() => { setPicked(none); setCurrent(0); setSelecting(false); }, []);
 
   // Changing things
@@ -403,6 +430,25 @@ export function App({ user }: { user: User }) {
     } catch (e) { fail(e); }
     refresh();
   }, [refresh, restore]);
+
+  /** They are in the locked album now. */
+  const away = (ids: number[]) => {
+    if (viewing && ids.includes(current)) onward();
+    hide(ids);
+    setPicked(none);
+    setSelecting(false);
+    refresh();
+  };
+  const unlock = async (ids: number[]) => {
+    hide(ids);
+    setPicked(none);
+    setSelecting(false);
+    try {
+      const { removed } = await api.unlock(ids);
+      if (removed) say({ title: `Took ${files(removed)} out of the locked album`, description: `Everyone can see ${removed === 1 ? "it" : "them"} in the library again` });
+    } catch (e) { fail(e); }
+    refresh();
+  };
 
   // Moved to the trash because another copy stays.
   const doubles = (ids: number[], left = 0) => {
@@ -470,8 +516,9 @@ export function App({ user }: { user: User }) {
       else if (e.key === "-") toZoom(zoom - 1);
       else if (e.key === "Escape") clear();
       else if (e.key === "F2" && view.at !== "trash" && (picked.size === 1 || !picked.size && current)) { e.preventDefault(); rename(picked.size ? [...picked][0] : current); }
+      else if (e.key === "Delete" && locked) { if (picked.size) setAsk({ do: "erase", ids: [...picked] }); }
       else if (e.key === "Delete" && view.at !== "trash") void discard([...picked]);
-      else if (e.key === "f" && picked.size && view.at !== "trash") favourite([...picked], ![...picked].every((id) => favourites.has(id)));
+      else if (e.key === "f" && picked.size && view.at !== "trash" && !locked) favourite([...picked], ![...picked].every((id) => favourites.has(id)));
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
@@ -482,7 +529,8 @@ export function App({ user }: { user: User }) {
   const into = view.at === "albums" ? view.name : "";
   const upload = (l: File[]) => {
     if (view.at === "albums" && !into) say("This album is still loading. Try again in a moment."); // or they would not get into it
-    else add(l, into);
+    else if (locked && vault.pin === false) say("Choose a PIN first");
+    else add(l, into, { locked });
   };
   const depth = useRef(0);
   const drag = {
@@ -509,7 +557,8 @@ export function App({ user }: { user: User }) {
   };
   // For the opened file, and on phones for the one that is selected.
   const detailsOf = (i: number, current: number, leave: () => void, onward: () => void) => ({
-    lib: shown!, i, studio: studio && view.at !== "trash", changes, trashed: view.at === "trash",
+    lib: shown!, i, studio: studio && view.at !== "trash" && !locked, changes, trashed: view.at === "trash", locked,
+    onLock: () => { if (locked) { onward(); void unlock([current]); } else setAsk({ do: "lock", ids: [current] }); },
     favourite: favourites.has(current), onFavourite: () => favourite([current], !favourites.has(current)),
     onAdd: (kind: Kind) => setAsk({ do: "pick", kind, ids: [current] }),
     onTake: (kind: Kind, id: number) => void take(kind, id, [current]),
@@ -518,14 +567,15 @@ export function App({ user }: { user: User }) {
     copied, onCopyLook: (r: Recipe) => { setCopied(r); say("Copied. Open or select other photos to paste it."); }, onPaste: () => void paste([current]),
     onDate: () => setAsk({ do: "date", ids: [current] }),
     onVersion: (edit: number) => void choose([{ file: current, edit }]),
-    onFinal: user.admin ? (name: string) => setAsk({ do: "final", id: current, name }) : undefined,
-    onTrash: () => { onward(); void discard([current]); },
+    onFinal: user.admin && !locked ? (name: string) => setAsk({ do: "final", id: current, name }) : undefined,
+    onTrash: () => { if (locked) { setAsk({ do: "erase", ids: [current] }); return; } onward(); void discard([current]); },
     onRestore: () => { onward(); hide([current]); void restore([current]); },
     onShare: () => setAsk({ do: "share", ids: [current] }), onConvert: () => setAsk({ do: "convert", ids: [current] }),
     onFile: (id: number) => {
+      if (locked && placeOf(shown!, id) >= 0) { setCurrent(id); if (!viewing) setPicked(new Set([id])); return; }
       const i = placeOf(lib!, id);
       if (i < 0) { say("That file is no longer in the library"); refresh(); return; }
-      if (!order.includes(i)) { // leave what hides it
+      if (locked || !order.includes(i)) { // leave what hides it
         if (viewing) { setView({ at: "all" }); setQuery(""); } else go({ at: "all" });
         setKind("0");
         setFilters(everything);
@@ -545,7 +595,7 @@ export function App({ user }: { user: User }) {
     const i = placeOf(shown!, ids[0]);
     if (what === "open") open(i);
     else if (what === "edit") { clear(); open(i); setEditing(true); }
-    else if (what === "share" || what === "convert" || what === "compress") setAsk({ do: what, ids: inOrder(ids) });
+    else if (what === "share" || what === "convert" || what === "compress" || what === "lock") setAsk({ do: what, ids: inOrder(ids) });
     else if (what === "name") rename(ids[0]);
     else if (what === "date") setAsk({ do: "date", ids });
     else if (what === "zip") void zip(inOrder(ids));
@@ -557,6 +607,7 @@ export function App({ user }: { user: User }) {
     else if (what === "twins") setAsk({ do: "twins", id: ids[0] });
     else if (what === "take" && "id" in view) { setPicked(none); void take(view.at, view.id, ids); }
     else if (what === "trash") void discard(ids);
+    else if (what === "unlock") void unlock(ids);
     else if (what === "restore") { hide(ids); setPicked(none); void restore(ids); }
   };
   const showMenu = (ids: number[], at: { x: number; y: number; width?: number; height?: number }, from: HTMLElement) =>
@@ -565,9 +616,9 @@ export function App({ user }: { user: User }) {
     const { ids } = menuFor!, kinds = ids.slice(0, 500).map((id) => shown!.k[placeOf(shown!, id)]); // enough to know what fits
     return (
       <Suspense>
-        <FileMenu key={menuFor!.n} {...menuFor!} kinds={kinds} liked={ids.every((id) => favourites.has(id))} trashed={view.at === "trash"} admin={user.admin}
+        <FileMenu key={menuFor!.n} {...menuFor!} kinds={kinds} liked={ids.every((id) => favourites.has(id))} trashed={view.at === "trash"} locked={locked} admin={user.admin}
           pastes={!!copied && kinds.includes(1)} joins={ids.length > 1 && ids.length <= AT_ONCE && kinds.every((k) => k === 2)} twin={ids.length === 1 && doubled.has(ids[0])} group={"id" in view ? view.name : ""} clips={!!status?.convert}
-          studio={studio && ids.length <= AT_ONCE} onAct={act} onClose={(n) => setMenuFor((m) => (m?.n === n ? null : m))} />
+          studio={studio && !locked && ids.length <= AT_ONCE} onAct={act} onClose={(n) => setMenuFor((m) => (m?.n === n ? null : m))} />
       </Suspense>
     );
   };
@@ -576,19 +627,20 @@ export function App({ user }: { user: User }) {
   const was = useRef<typeof browse>(null);
 
   const searching = !!query.trim(), waste = trash && view.at === "trash" ? trash.id.filter((id) => !gone.has(id)) : [], bare = view.at === "all" && !searching && !narrowed;
-  const name = searching ? `“${query.trim()}”` : "name" in view ? view.name : view.at === "folder" ? view.folder.split("/").pop() : view.at === "trash" ? "Trash" : view.at === "favourites" ? "Favourites" : "All files";
+  const name = searching ? `“${query.trim()}”` : "name" in view ? view.name : view.at === "folder" ? view.folder.split("/").pop() : view.at === "trash" ? "Trash" : view.at === "favourites" ? "Favourites" : locked ? "Locked album" : "All files";
   const zooms = (
     <div className="zoom" role="group" aria-label="Picture size">
       <Button look="icon" aria-label="Smaller pictures" title="Smaller pictures (-)" disabled={!zoom} onClick={() => toZoom(zoom - 1)}><MagnifyingGlassMinusIcon /></Button>
       <Button look="icon" aria-label="Larger pictures" title="Larger pictures (+)" disabled={zoom === SIZES.length - 1} onClick={() => toZoom(zoom + 1)}><MagnifyingGlassPlusIcon /></Button>
     </div>
   );
-  const title = (!!lib?.id.length || view.at === "trash") && (
+  const title = (!!lib?.id.length || view.at === "trash" || locked) && (
     <div className={bare ? "title bare" : "title"}>
       {!bare && <><h1>{name}</h1><p>{files(order.length)}{total > 0 && `, ${bytes(total)}`}</p></>}
       {!bare && <div className="does">
         {view.at !== "trash" && order.length > 0 && <Button look="small soft" onClick={() => setAsk({ do: "zip", ids: Array.from(order, (i) => shown!.id[i]), name: searching ? query.trim() : name! })}><DownloadSimpleIcon />Download all</Button>}
         {view.at === "trash" && user.admin && waste.length > 0 && <Button look="small soft" onClick={() => setAsk({ do: "erase", ids: waste, all: true })}><TrashIcon />Empty trash</Button>}
+        {locked && <Button look="small soft" onClick={closeLocked}><LockIcon />Lock</Button>}
         {"id" in view && !searching && <>
           {view.at === "albums" && <Button look="small" onClick={() => setAsk({ do: "share", album: view.id, name: view.name })}>Share</Button>}
           <Button look="small" onClick={() => setAsk({ do: "rename", kind: view.at, id: view.id, name: view.name })}>Rename</Button>
@@ -611,6 +663,7 @@ export function App({ user }: { user: User }) {
     : searching && trouble.search ? <Lost title="The search did not work" why={trouble.search} onAgain={retry} />
     : within === undefined ? trouble[group || view.at] ? <Lost title="This did not load" why={trouble[group || view.at]} onAgain={retry} /> : null
     : searching ? <Note title="Nothing matches">Try part of a file name, a folder or a tag.</Note>
+    : locked && !vault.lib?.id.length ? <Note title="Your locked album is empty">Upload here, or choose Move to locked album in the menu of a file.</Note>
     : lib?.id.length === 0 && status?.scanning ? <Note title="Scanning your folder">{status.found.toLocaleString("en")} files so far</Note>
     : view.at === "trash" && !trash?.id.length ? <Note title="The trash is empty" />
     : lib?.id.length === 0 ? <Note title="No photos or videos yet">Drop some here, or put them in your media folder.</Note>
@@ -621,7 +674,7 @@ export function App({ user }: { user: User }) {
     : <Note title="Nothing here" />;
 
   const lists = { view, groups, automatic, lib, projects, onGo: go, onLink: (link: Share) => setAsk({ do: "share", link }) };
-  const tab = (label: string, icon: ReactNode, v: "all" | "favourites" | "trash") => (
+  const tab = (label: string, icon: ReactNode, v: "all" | "favourites" | "trash" | "locked") => (
     <button className="tab" aria-label={label} aria-current={view.at === v || undefined} onClick={() => go({ at: v })}>{icon}</button>
   );
   const menu = (label: string, icon: ReactNode, what: NonNullable<typeof browse>, here = false) => (
@@ -636,18 +689,28 @@ export function App({ user }: { user: User }) {
         onChanged={loadGroups} onScanned={(s) => { setStatus(s); refresh(); }}
         onRenamed={(name) => { setView((v) => ("id" in v ? { ...v, name } : v)); loadGroups(); }}
         onRemoved={() => { go({ at: "all" }, true); loadGroups(); }}
-        onErased={(ids) => { hide(ids); setPicked(none); setCurrent(0); refresh(); }} />
+        locked={locked} onLocked={away}
+        onErased={(ids) => {
+          const next = viewing && ids.includes(current);
+          if (next) onward();
+          hide(ids);
+          setPicked(none);
+          if (!next && !viewing) setCurrent(0);
+          refresh();
+        }} />
     </Suspense>
   );
 
-  const lost = !shown && (view.at === "trash" ? trouble.trash : error);
+  const lost = !shown && (view.at === "trash" ? trouble.trash : locked ? vault.why : error);
+  const more = <Button look="icon" aria-label="More" aria-haspopup="menu" disabled={!picked.size} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); showMenu(chosen, r, e.currentTarget); }}><DotsThreeIcon /></Button>;
   const selectAll = picking && order.length > 0 && <Button className="every" look="small" aria-label={all ? "Unselect all" : "Select all"} title={all ? "Unselect all" : "Select all"} onClick={() => many(order, !all)}><ListChecksIcon /><span>{all ? "Unselect all" : "Select all"}</span></Button>;
 
   return (
     <>
       <div className={picking ? "app selecting" : "app"} {...drag}>
         <main>
-          {lost ? <Lost title={view.at === "trash" ? "The trash did not load" : "The library did not load"} why={lost} onAgain={retry} />
+          {locked && !vault.open ? <Suspense><Door /></Suspense>
+            : lost ? <Lost title={view.at === "trash" ? "The trash did not load" : locked ? "The locked album did not load" : "The library did not load"} why={lost} onAgain={retry} />
             : shown && <Grid lib={shown} order={order} heads={headings} current={at} picked={picked} favourites={favourites} twins={doubled} zoom={zoom} onZoom={toZoom} place={listOf(now.current)} start={start} ready={ready} where={where} onRest={note} onMany={many}
                 onPress={press} onPick={pick} onTwin={compare} onOpen={open} onMove={move}
                 onMenu={(i, at, from) => { const id = shown.id[i]; showMenu(picked.has(id) ? chosen : [id], at, from); }} empty={empty} title={title} />}
@@ -656,7 +719,7 @@ export function App({ user }: { user: User }) {
           <strong className="brand"><Mark /><span>Storedit</span></strong>
           <label className="search float">
             <MagnifyingGlassIcon aria-hidden />
-            <input ref={search} type="search" aria-label="Search names, folders and tags" placeholder={lib ? `Search ${files(lib.id.length)}` : "Search"} value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input ref={search} type="search" aria-label="Search names, folders and tags" placeholder={locked ? "Search" : lib ? `Search ${files(lib.id.length)}` : "Search"} value={query} onChange={(e) => setQuery(e.target.value)} />
             {query ? <Button look="small icon" aria-label="Clear search" onClick={() => { setQuery(""); search.current?.focus(); }}><XIcon /></Button> : <kbd aria-hidden>/</kbd>}
           </label>
           <div className="mine">
@@ -676,6 +739,7 @@ export function App({ user }: { user: User }) {
             {menu("Shared links", <LinkIcon />, "links")}
             {studio && menu("Studio", <FilmStripIcon />, "studio")}
             <hr />
+            {tab("Locked album", <LockIcon />, "locked")}
             {tab("Trash", <TrashIcon />, "trash")}
             <StorageRing fresh={lib} />
           </nav>
@@ -686,7 +750,7 @@ export function App({ user }: { user: User }) {
               {tab("All files", <ImagesIcon />, "all")}
               {tab("Favourites", <HeartStraightIcon />, "favourites")}
               {menu("Albums, folders and tags", <FolderStarIcon />, "lists", "id" in view || view.at === "folder" || view.at === "automatic")}
-              {menu("More", <ListIcon />, "more", view.at === "trash")}
+              {menu("More", <ListIcon />, "more", view.at === "trash" || locked)}
             </nav>
             <Button look="solid" aria-label="Upload" onClick={() => chooser.current?.click()}><PlusIcon /></Button>
           </Dock>
@@ -701,13 +765,18 @@ export function App({ user }: { user: User }) {
             {view.at === "trash" ? <>
               <Button aria-label="Restore" disabled={!picked.size} onClick={() => { hide(chosen); setPicked(none); void restore(chosen); }}><ArrowCounterClockwiseIcon /><span>Restore</span></Button>
               {user.admin && <Button aria-label="Delete forever" disabled={!picked.size} onClick={() => setAsk({ do: "erase", ids: chosen })}><TrashIcon /><span>Delete forever</span></Button>}
+            </> : locked ? <>
+              <Button aria-label="Take out" disabled={!picked.size} onClick={() => act("unlock", chosen)}><LockOpenIcon /><span>Take out</span></Button>
+              <Button aria-label="Convert" disabled={!picked.size} onClick={() => act("convert", chosen)}><ArrowsClockwiseIcon /><span>Convert</span></Button>
+              <Button aria-label="Delete forever" disabled={!picked.size} onClick={() => act("erase", chosen)}><TrashIcon /><span>Delete</span></Button>
+              {more}
             </> : <>
               <Button aria-label={allLiked ? "Unfavourite" : "Favourite"} data-liked={allLiked || undefined} disabled={!picked.size} onClick={() => act("favourite", chosen)}><HeartStraightIcon /><span>Favourite</span></Button>
               <Button aria-label="Album" disabled={!picked.size} onClick={() => act("album", chosen)}><FolderStarIcon /><span>Album</span></Button>
               <Button aria-label="Share" disabled={!picked.size} onClick={() => act("share", chosen)}><LinkIcon /><span>Share</span></Button>
               {!phone && <Button aria-label="Convert" disabled={!picked.size} onClick={() => act("convert", chosen)}><ArrowsClockwiseIcon /><span>Convert</span></Button>}
               <Button aria-label="Trash" disabled={!picked.size} onClick={() => act("trash", chosen)}><TrashIcon /><span>Trash</span></Button>
-              <Button look="icon" aria-label="More" aria-haspopup="menu" disabled={!picked.size} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); showMenu(chosen, r, e.currentTarget); }}><DotsThreeIcon /></Button>
+              {more}
               {picked.size === 1 && !phone && (status?.convert || shown!.k[placeOf(shown!, chosen[0])] === 1) && <Button look="solid" onClick={() => act("edit", chosen)}><SlidersHorizontalIcon />Edit</Button>}
               {studio && picked.size > 1 && picked.size <= AT_ONCE && <Button asChild look="solid"><a href={`#/studio/new?media=${chosen.join()}`}><FilmStripIcon />Studio</a></Button>}
             </>}
@@ -715,7 +784,7 @@ export function App({ user }: { user: User }) {
           </div>
         )}
         <div className={picking ? "trays up" : "trays"}><Working admin={user.admin} /><Uploads /></div>
-        {over && <div className="drop" aria-hidden>Drop to upload{into && ` to ${into}`}</div>}
+        {over && <div className="drop" aria-hidden>Drop to upload{locked ? " to your locked album" : into && ` to ${into}`}</div>}
       </div>
       {browse && (
         <Suspense>

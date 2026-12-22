@@ -3,13 +3,15 @@ import { Dialog } from "@ark-ui/react/dialog";
 import { Progress } from "@ark-ui/react/progress";
 import { Switch as Toggle } from "@ark-ui/react/switch";
 import { useEffect, useRef, useState, type FC, type ReactNode, type SVGProps } from "react";
-import { api, bytes, dayShort, files, type Automatic, type Copies, type Device, type Importing, type Layout, type SaveTo, type Status, type Twins, type User } from "./api.ts";
+import { api, bytes, dayShort, files, type Automatic, type Copies, type Device, type Failed, type Importing, type Layout, type SaveTo, type Status, type Twins, type User } from "./api.ts";
 import { Choice } from "./Choice.tsx";
 import { Rules } from "./Convert.tsx";
 import { DuplicateSettings } from "./Duplicates.tsx";
 import { PasswordField, TextField } from "./fields.tsx";
 import { Fold, useAction } from "./forms.tsx";
 import { ArrowsClockwiseIcon, CaretLeftIcon, CaretRightIcon, CheckIcon, CopyIcon, DownloadSimpleIcon, ImagesIcon, LockIcon, MoonIcon, PencilSimpleIcon, TagIcon, UploadSimpleIcon, UserIcon, UsersIcon } from "./icons.tsx";
+import { Pin } from "./Locked.tsx";
+import { look as lookLocked, useVault } from "./locked.ts";
 import { lastRun, type Run } from "./saved.ts";
 import { Card, Row } from "./Rows.tsx";
 import { StorageBars } from "./Storage.tsx";
@@ -183,7 +185,9 @@ function DatabaseCopies() {
 
 function Account({ user }: { user: User }) {
   const [on, setOn] = useState<Device[]>([]);
+  const { pin } = useVault(), [n, setN] = useState(0);
   const { run, error } = useAction();
+  useEffect(() => { void lookLocked(); }, []);
   useEffect(() => { void run(() => api.devices().then(setOn)); /* once */ }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const out = (id?: string) => void run(async () => { await api.removeDevice(id); setOn(await api.devices()); });
   return (
@@ -200,6 +204,9 @@ function Account({ user }: { user: User }) {
             <PasswordField label="New password" help="At least 10 characters." name="new" required minLength={10} autoComplete="new-password" />
           </Form>
         </Fold>
+        {pin !== null && <Fold key={n} title={pin ? "Change the PIN of your locked album" : "Choose a PIN for your locked album"}>
+          <Pin how={pin ? "change" : "choose"} onDone={() => { setN(n + 1); say("PIN saved"); }} />
+        </Fold>}
       </Card>
       <h3>Signed in on</h3>
       {error}
@@ -382,7 +389,7 @@ const Admin = ({ on }: { on?: boolean }) => (
 
 function People({ user }: { user: User }) {
   const [people, setPeople] = useState<User[]>([]);
-  const [open, setOpen] = useState(0), [sure, setSure] = useState(false); // whose name and rights are being changed
+  const [open, setOpen] = useState(0), [sure, setSure] = useState<"" | "sure" | "locked">(""); // whose name and rights are being changed
   const { run, error } = useAction();
   const load = () => api.people().then(setPeople);
   useEffect(() => { void run(load); /* once */ }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -395,11 +402,15 @@ function People({ user }: { user: User }) {
           <li key={p.id}>
             <i className="face" aria-hidden>{p.name.slice(0, 1)}</i>
             <span><b>{p.name}</b>{p.admin && <small>Admin</small>}</span>
-            <Button look="small" aria-label={`Change ${p.name}`} aria-expanded={open === p.id} onClick={() => { setSure(false); setOpen(open === p.id ? 0 : p.id); }}>{open === p.id ? "Close" : "Change"}</Button>
+            <Button look="small" aria-label={`Change ${p.name}`} aria-expanded={open === p.id} onClick={() => { setSure(""); setOpen(open === p.id ? 0 : p.id); }}>{open === p.id ? "Close" : "Change"}</Button>
             {open === p.id && (
               <Form button="Save" keep beside={p.id !== user.id && (sure
-                ? <Button look="danger" onClick={() => void run(async () => { await api.removePerson(p.id); await load(); setOpen(0); })}>Remove {p.name}</Button>
-                : <Button onClick={() => setSure(true)}>Remove person</Button>)} act={async (v) => {
+                ? <Button look="danger" onClick={() => void run(async () => {
+                  try { await api.removePerson(p.id, sure === "locked"); } catch (e) { if ((e as Failed).status === 409) setSure("locked"); throw e; }
+                  await load();
+                  setOpen(0);
+                })}>Remove {p.name}{sure === "locked" && " and those files"}</Button>
+                : <Button onClick={() => setSure("sure")}>Remove person</Button>)} act={async (v) => {
                 await api.changePerson(p.id, v("name"), p.id === user.id ? p.admin : v("admin") === "on");
                 if (p.id === user.id) location.reload(); // the name is shown all over
                 await load();

@@ -189,6 +189,21 @@ svg .on, [data-liked] svg .off { display: none; }
 
 .note { display: grid; place-content: center; justify-items: center; gap: 6px; min-height: 60%; padding: 24px; text-align: center; color: var(--dim); text-wrap: balance; }
 .note .btn { margin-top: 8px; }
+.door { gap: 10px; max-width: 380px; min-height: 100dvh; margin: auto; padding-block: 92px 110px; }
+.door > svg { width: 40px; height: 40px; }
+.door .pin { margin: 12px 0; }
+/* One field, with four dots drawn over what is typed. */
+.pin { display: grid; justify-items: center; gap: 12px; color: var(--text); }
+[data-scope="collapsible"] .pin { padding: 10px 0 6px; }
+.pin label { position: relative; display: grid; justify-items: center; gap: 12px; }
+.pin label div { display: flex; gap: 10px; }
+.pin i { display: grid; place-items: center; width: 52px; height: 60px; border: 1px solid var(--edge); border-radius: 14px; background: var(--well); }
+.pin i[data-on]::before { content: ""; width: 14px; height: 14px; border-radius: 50%; background: currentColor; }
+.pin label:focus-within i[data-next] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.pin [data-busy] { opacity: 0.55; }
+.pin input { position: absolute; inset: auto 0 0; width: 100%; height: 60px; padding: 0; border: 0; outline: 0; background: none; color: transparent; caret-color: transparent; font-size: 16px; }
+.pin input::selection { background: none; }
+.pin .error { margin: 0; text-align: center; text-wrap: balance; }
 .note strong { color: var(--text); font-size: 22px; font-weight: 650; letter-spacing: -0.02em; }
 
 .actions { position: absolute; z-index: 5; left: 50%; bottom: 26px; translate: -50% 0; display: flex; align-items: center; gap: 2px; padding: 8px; border-radius: 22px; animation: rise 0.18s ease-out; }
@@ -508,6 +523,7 @@ dd { overflow-wrap: anywhere; }
 .chip svg { width: 14px; }
 .side > .go { flex: none; margin-top: auto; }
 .two.go .btn { height: 48px; }
+.two.go .btn:only-child { grid-column: 1 / -1; }
 .side > .go + .go { margin-top: 8px; }
 .go { width: 100%; height: 48px; }
 .go + .hint, .side > .hint { margin-top: auto; padding: 0; }
@@ -682,7 +698,7 @@ dd { overflow-wrap: anywhere; }
 .backup p strong { color: var(--text); font-weight: 600; }
 .backup .buttons, .settings .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .backup .callout { display: block; }
-.row2 { display: flex; justify-content: flex-end; gap: 8px; }
+.row2 { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .row2 > :first-child { margin-right: auto; }
 .linked { display: flex; gap: 8px; }
 .linked .btn { height: 46px; min-width: 108px; }

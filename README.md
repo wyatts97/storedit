@@ -56,6 +56,7 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 - Daily copies of the database with your albums, tags and edits, and one before each update to it
 - Back up a phone's camera roll: only what is missing is sent, and an interrupted backup carries on where it stopped
 - Pictures as small or large as you like, with a pinch on a phone
+- A locked album for each account, behind a PIN, that no one else can see
 - Several accounts, with a list of devices to sign out, installable on a phone's home screen, with sharing to Storedit from Android's gallery
 
 **Editing**
@@ -110,9 +111,8 @@ Pick Storedit for a fast library you also edit, convert and share from.
 
 **Next**
 
-1. **[Locked folder](docs/phase-7.md):** a folder for each account that opens with a PIN and that no one else can see
-2. **More quick video edits:** light, colour and filters for videos, as photos have, and HDR kept when a video is
-   encoded again
+- **More quick video edits:** light, colour and filters for videos, as photos have, and HDR kept when a video is
+  encoded again
 
 **Later**
 

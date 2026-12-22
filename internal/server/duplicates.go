@@ -103,7 +103,7 @@ func (s *Server) compare(ctx context.Context, pictures bool) (int, error) {
 		shared[n] = true
 	}
 	if len(shared) > 0 {
-		if _, err := s.sampled(ctx, shared); err != nil {
+		if _, err := s.sampled(ctx, shared, 0); err != nil {
 			return 0, err
 		}
 	}
@@ -446,7 +446,7 @@ func (s *Server) apart(on bool) http.HandlerFunc {
 			WHERE x.id IN (SELECT value FROM json_each(?1)) AND y.id IN (SELECT value FROM json_each(?1))`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
-		if l, ok := ids(w, r); ok {
+		if l, ok := s.ids(w, r); ok {
 			s.exec(w, r, q, l)
 		}
 	}

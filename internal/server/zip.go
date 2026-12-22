@@ -42,6 +42,7 @@ type bundle struct {
 	name string
 	ids  []int64
 	made time.Time
+	kept []int64 // without its locked files
 }
 
 const zipLasts = time.Hour
@@ -61,6 +62,7 @@ func (s *Server) startZip(w http.ResponseWriter, r *http.Request) {
 	if !read(w, r, &in) {
 		return
 	}
+	in.IDs = s.only(r, in.IDs, true)
 	l, left, err := s.packing(r.Context(), in.IDs)
 	if err != nil {
 		fail(w, err)
@@ -85,7 +87,7 @@ func (s *Server) startZip(w http.ResponseWriter, r *http.Request) {
 			delete(s.zips.m, t)
 		}
 	}
-	s.zips.m[token] = bundle{who(r).ID, name + ".zip", in.IDs, now}
+	s.zips.m[token] = bundle{who(r).ID, name + ".zip", in.IDs, now, s.only(r, in.IDs, false)}
 	s.zips.mu.Unlock()
 	size, about := int64(0), false
 	for _, p := range l {
@@ -97,7 +99,7 @@ func (s *Server) startZip(w http.ResponseWriter, r *http.Request) {
 
 // packing finds what is shown of each file, as a download of one gives, in the order asked for.
 func (s *Server) packing(ctx context.Context, ids []int64) (out []packed, left int, err error) {
-	l, err := collect(ctx, s.Store.R, scanItem, items+` JOIN json_each(?) j ON j.value = f.id WHERE f.gone = 0 AND f.hidden = 0 AND f.kind < 3 ORDER BY j.key`, pack(ids))
+	l, err := collect(ctx, s.Store.R, scanItem, items+` JOIN json_each(?) j ON j.value = f.id WHERE f.gone = 0 AND (f.hidden = 0 OR f.locked > 0) AND f.kind < 3 ORDER BY j.key`, pack(ids))
 	if err != nil {
 		return nil, 0, err
 	}
@@ -176,6 +178,9 @@ func (s *Server) sendZip(w http.ResponseWriter, r *http.Request) {
 	if !ok || b.user != who(r).ID || time.Since(b.made) > zipLasts {
 		http.Error(w, "This download has ended. Start it again.", http.StatusNotFound)
 		return
+	}
+	if len(b.kept) < len(b.ids) && time.Since(b.made) > closesAfter { // the locked album may be closed by now
+		b.ids = b.kept
 	}
 	s.zipOut(w, r, b.ids, b.name)
 }

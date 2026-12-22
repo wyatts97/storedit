@@ -50,6 +50,7 @@ func (s *Store) Version() (v Version, err error) {
 const (
 	Media   = 0 // the owner's folder, only ever read
 	Uploads = 1 // Storedit's own folder
+	Locked  = 2 // .locked in there: see files.locked
 )
 
 const files = `
@@ -230,7 +231,16 @@ ALTER TABLE projects ADD COLUMN owner INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE sessions ADD COLUMN device TEXT NOT NULL DEFAULT '';
 UPDATE shares SET owner = coalesce((SELECT id FROM users WHERE name = shares.by), 0);`
 
-const version = 12
+// Version 13: locked albums. locked is whose album a file is in, and back the place it came
+// from. pin is kept like a password, and empty until someone chooses one.
+const locking = `
+ALTER TABLE files ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE files ADD COLUMN back TEXT NOT NULL DEFAULT '';
+CREATE INDEX files_locked ON files (locked) WHERE locked > 0;
+ALTER TABLE users ADD COLUMN pin TEXT NOT NULL DEFAULT '';
+ALTER TABLE uploads ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;`
+
+const version = 13
 
 // migrate brings an older database up to date, or fills a new one.
 func migrate(ctx context.Context, db *sql.DB, path string) error {
@@ -257,7 +267,7 @@ func migrate(ctx context.Context, db *sql.DB, path string) error {
 		return err
 	}
 	defer tx.Rollback()
-	later := []string{editing, sharing, studio, hiding, backup, alike, compressed, automatic, dating, matroska, owning} // versions 2 to 12
+	later := []string{editing, sharing, studio, hiding, backup, alike, compressed, automatic, dating, matroska, owning, locking} // versions 2 to 13
 	steps := append([]string{files, projects, rest}, later...)
 	if have > 0 {
 		steps = later[have-1:]

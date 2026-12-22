@@ -17,7 +17,7 @@ export const canSend = (name: string) => known.test(name);
 /** How one file went: the file it became, or why it did not. */
 export type Outcome = { file: number; duplicate: boolean } | { error: string };
 export interface Job {
-  id: number; file: File; album: string; sent: number; error: string; stop: AbortController;
+  id: number; file: File; album: string; /** Goes into the locked album. */ locked: boolean; sent: number; error: string; stop: AbortController;
   /** Checking: finding out whether the server has it. */
   state: "checking" | "waiting" | "sending" | "done" | "failed";
   /** The library file it became. */
@@ -37,6 +37,8 @@ export interface Extra {
   then?: (file: File, o: Outcome) => void;
   /** Leaves files that are in the trash there. Otherwise sending one again takes it out. */
   backup?: boolean;
+  /** Puts them in the locked album. */
+  locked?: boolean;
   /** Without the upload screen, where a page shows the progress itself. */
   quiet?: boolean;
 }
@@ -133,7 +135,7 @@ export function add(list: File[], album: string, extra: Extra = {}) {
   for (const file of list) {
     const ok = known.test(file.name), error = ok ? "" : "Storedit cannot show this kind of file.";
     const then = extra.then && ((o: Outcome) => extra.then!(file, o));
-    const j: Job = { id: ++count, file, album, sent: 0, state: ok ? "checking" : "failed", error, stop: new AbortController(), then };
+    const j: Job = { id: ++count, file, album, locked: !!extra.locked, sent: 0, state: ok ? "checking" : "failed", error, stop: new AbortController(), then };
     jobs.push(j);
     if (ok) fresh.push(j); else then?.({ error });
   }
@@ -159,9 +161,10 @@ async function check(list: Job[], backup: boolean) {
       const { file } = await api.have(ask.map((j) => ({ size: j.file.size, sample: j.sample! })));
       have = new Map(ask.map((j, k): [Job, number] => [j, file[k]]).filter(([j, id]) => id > 0 && !gone(j) && !twice.has(j)));
       if (have.size && !backup) await api.restore([...have.values()]);
-      const album = list[0].album;
+      const { album, locked } = list[0];
+      if (have.size && locked) await api.lock([...have.values()]);
       if (have.size && album) await api.put("albums", album, [...have.values()]);
-      if (have.size && (album || !backup)) fresh = true;
+      if (have.size && (album || locked || !backup)) fresh = true;
     } catch { have = new Map(); } // sending finds out as well, only later
     jobs = jobs.filter((j) => !twice.has(j));
     for (const j of part) {
@@ -258,7 +261,7 @@ async function send(j: Job): Promise<{ file: number; duplicate: boolean }> {
   try {
     for (let failures = 0; ;) {
       try {
-        const r = await fetch("/api/uploads", { method: "POST", signal: s, body: JSON.stringify({ name: j.file.name, size: j.file.size, modified: j.file.lastModified, sample: j.sample }) });
+        const r = await fetch("/api/uploads", { method: "POST", signal: s, body: JSON.stringify({ name: j.file.name, size: j.file.size, modified: j.file.lastModified, sample: j.sample, locked: j.locked || undefined }) });
         if (!r.ok) throw await refusal(r.status, await r.text());
         let { id, offset } = (await r.json()) as { id: string; offset: number };
         offline = false;

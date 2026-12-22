@@ -67,7 +67,7 @@ func (s *Server) convert(w http.ResponseWriter, r *http.Request) {
 	body, _ := json.Marshal(in.conversion)
 	res, err := s.Store.W.ExecContext(context.WithoutCancel(r.Context()), `INSERT INTO jobs (kind, file, body, name)
 		SELECT 'convert', f.id, ?, coalesce(nullif(f.label, ''), f.name) FROM json_each(?) j JOIN files f ON f.id = j.value
-		WHERE f.gone = 0 AND (f.kind = 1 AND ? OR f.kind = 2 AND ?)`, body, pack(in.IDs), in.Photo != nil, in.Video != nil)
+		WHERE f.gone = 0 AND (f.kind = 1 AND ? OR f.kind = 2 AND ?)`, body, pack(s.only(r, in.IDs, true)), in.Photo != nil, in.Video != nil)
 	if err != nil {
 		fail(w, err)
 		return
@@ -112,7 +112,7 @@ func (s *Server) convertOne(ctx context.Context, i Item, in conversion, tmp func
 			return err
 		}
 	}
-	if in.Album == "" {
+	if in.Album == "" || i.locked > 0 {
 		return nil
 	}
 	_, err := s.Store.W.ExecContext(context.WithoutCancel(ctx), `INSERT INTO albums (name, owner, created) VALUES (?, ?, unixepoch()) ON CONFLICT (name) DO NOTHING`, in.Album, in.Owner)
@@ -327,7 +327,7 @@ func (s *Server) renameFile(w http.ResponseWriter, r *http.Request) {
 	if !read(w, r, &in) {
 		return
 	}
-	i, err := s.load(r)
+	i, err := s.load(w, r)
 	if err != nil {
 		fail(w, err)
 		return

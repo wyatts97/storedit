@@ -159,7 +159,7 @@ func (s *Server) studioMedia(w http.ResponseWriter, r *http.Request) {
 	out := make([]medium, 0, len(ids))
 	for _, id := range ids {
 		i, err := s.findItem(ctx, id)
-		if err != nil || !there(s.current(i)) {
+		if err != nil || i.locked > 0 || !there(s.current(i)) {
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				fail(w, err)
 				return
@@ -226,7 +226,7 @@ const ofOriginal = `{"original":true}`
 // lighter tells about the lighter copy of a video as it was before its edits, for
 // an editor whose browser cannot show the file itself. A POST asks for one.
 func (s *Server) lighter(w http.ResponseWriter, r *http.Request) {
-	i, err := s.load(r)
+	i, err := s.load(w, r)
 	if err != nil {
 		fail(w, err)
 		return
@@ -284,7 +284,7 @@ func (s *Server) standinPath(i Item) string {
 
 // studioFile plays the lighter copy of a video if there is one.
 func (s *Server) studioFile(w http.ResponseWriter, r *http.Request) {
-	i, err := s.load(r)
+	i, err := s.load(w, r)
 	if err != nil {
 		fail(w, err)
 		return
@@ -303,7 +303,7 @@ func (s *Server) studioFile(w http.ResponseWriter, r *http.Request) {
 
 // wave is the shape of the sound of a file, to draw on the timeline.
 func (s *Server) wave(w http.ResponseWriter, r *http.Request) {
-	i, err := s.load(r)
+	i, err := s.load(w, r)
 	if err != nil {
 		fail(w, err)
 		return
@@ -335,7 +335,7 @@ func (s *Server) wave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Cache-Control", "private, max-age=86400")
+	cached(w, "private, max-age=86400")
 	w.Write(b)
 }
 
@@ -394,7 +394,7 @@ func (s *Server) makeProject(w http.ResponseWriter, r *http.Request) {
 				if first == 0 {
 					first = c.File
 				}
-				if i, err := s.findItem(r.Context(), c.File); err != nil || !there(s.current(i)) {
+				if i, err := s.findItem(r.Context(), c.File); err != nil || i.locked > 0 || !there(s.current(i)) {
 					refuse(w, problem("A file on the timeline is no longer in the library. Remove it or put another one in its place."))
 					return
 				}
@@ -456,6 +456,9 @@ func (s *Server) performProject(ctx context.Context, j job, tmp func(string) str
 			i, err := s.findItem(ctx, c.File)
 			if err != nil {
 				return err
+			}
+			if i.locked > 0 {
+				return clip.Message("A file on the timeline is no longer in the library.")
 			}
 			c.Path = s.current(i)
 			if c.Kind == "photo" && (i.Edit > 0 || i.Orient > 1 || meta.IsHEIC(c.Path)) {

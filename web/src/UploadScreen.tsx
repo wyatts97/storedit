@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { bytes, files } from "./api.ts";
 import { iphone } from "./Chooser.tsx";
 import { CaretDownIcon, CheckIcon, FileIcon, PlayIcon, XIcon } from "./icons.tsx";
+import { useVault } from "./locked.ts";
 import { useSmallPicture } from "./smallPictures.ts";
 import { Button } from "./ui.tsx";
 import { cancel, clear, queue, retry, show, type Job, type Progress as Uploads } from "./uploads.ts";
@@ -98,13 +99,14 @@ function List() {
 
 function Row({ j, y, at, of }: { j: Job; y: number; at: number; of: number }) {
   const own = useSmallPicture(j.file), [broken, setBroken] = useState(false);
-  const url = own || (own === "" && j.got ? `/api/thumb/${j.got}` : ""); // such as HEIC outside Safari: the server's, once it has the file
+  const secret = !useVault().open && j.locked;
+  const url = secret ? "" : own || (own === "" && j.got ? `/api/thumb/${j.got}` : ""); // such as HEIC outside Safari: the server's, once it has the file
   const video = /\.(mp4|mov|m4v|mkv|webm)$/i.test(j.file.name), part = Math.min(100, Math.floor((100 * j.sent) / Math.max(1, j.file.size)));
   return (
     <li style={{ translate: `0 ${y}px` }} data-state={j.state} data-stray={j.stray || undefined} aria-posinset={at} aria-setsize={of}>
       <span className="mini">{url && !broken ? <img src={url} alt="" onError={() => setBroken(true)} /> : video ? <PlayIcon /> : <FileIcon />}{url && !broken && video && <PlayIcon className="mark" />}</span>
       <div>
-        <strong>{j.file.name}</strong>
+        <strong>{secret ? "A locked file" : j.file.name}</strong>
         {j.state === "sending" ? <i className="bit" aria-hidden><b style={{ width: `${part}%` }} /></i>
           : <small>{j.state === "failed" ? j.error : j.stray ? `Not in the album: ${j.error}` : j.state === "done" ? (j.already ? "Already in Storedit" : bytes(j.file.size)) : j.state === "checking" ? "Checking" : bytes(j.file.size)}</small>}
       </div>

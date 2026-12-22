@@ -69,6 +69,7 @@ type Server struct {
 	copying   copying
 	zips      zips
 	rest      resting
+	locks     locking
 
 	allDetails kept[pressed]
 	allTrash   kept[pressed]
@@ -97,6 +98,8 @@ func (s *Server) Rescan(ctx context.Context) error {
 	s.found.Store(0)
 	s.tidy(ctx)
 	s.expire(ctx)
+	s.adopt(ctx)
+	s.settleAll(ctx)
 	var res scan.Result
 	var failed error
 	for place, root := range []string{store.Media: s.Root, store.Uploads: s.Uploads} {
@@ -172,7 +175,7 @@ func (s *Server) Reload(ctx context.Context) error {
 
 func (s *Server) build(ctx context.Context, which string) (out pressed, err error) {
 	rows, err := s.Store.R.QueryContext(ctx, `SELECT f.id, f.root, f.taken, coalesce(e.w, f.w), coalesce(e.h, f.h), f.kind,
-		coalesce(nullif(e.dur, 0), f.dur), f.dir, f.mtime, f.edit FROM files f LEFT JOIN edits e ON e.id = f.edit WHERE `+which+` ORDER BY f.taken DESC, f.id DESC`)
+		coalesce(nullif(e.dur, 0), f.dur), CASE WHEN f.locked > 0 THEN '' ELSE f.dir END, f.mtime, f.edit, f.locked FROM files f LEFT JOIN edits e ON e.id = f.edit WHERE `+which+` ORDER BY f.taken DESC, f.id DESC`)
 	if err != nil {
 		return out, err
 	}
@@ -180,14 +183,16 @@ func (s *Server) build(ctx context.Context, which string) (out pressed, err erro
 	l := Library{ID: []int64{}, Taken: []int64{}, Ratio: []int{}, Kind: []uint8{}, Dur: []int64{}, Dir: []int{}, Ver: []int64{}, Dirs: []string{}}
 	seen := map[string]int{}
 	for rows.Next() {
-		var id, taken, dur, mtime, edit int64
+		var id, taken, dur, mtime, edit, locked int64
 		var w, h, root int
 		var kind uint8
 		var dir string
-		if err := rows.Scan(&id, &root, &taken, &w, &h, &kind, &dur, &dir, &mtime, &edit); err != nil {
+		if err := rows.Scan(&id, &root, &taken, &w, &h, &kind, &dur, &dir, &mtime, &edit, &locked); err != nil {
 			return out, err
 		}
-		dir = shownDir(root, dir)
+		if locked == 0 {
+			dir = shownDir(root, dir)
+		}
 		ratio := 1500
 		if w > 0 && h > 0 {
 			ratio = min(max(w*1000/h, 300), 4000)
@@ -218,6 +223,9 @@ func (s *Server) build(ctx context.Context, which string) (out pressed, err erro
 
 // shownDir puts uploads under a folder of their own.
 func shownDir(root int, dir string) string {
+	if root == store.Locked { // only just taken out
+		return "Uploads"
+	}
 	if root == store.Uploads {
 		return strings.TrimSuffix("Uploads/"+dir, "/")
 	}
@@ -327,6 +335,18 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"POST /api/shares":        m(s.addShare),
 		"PATCH /api/shares/{id}":  m(s.changeShare),
 		"DELETE /api/shares/{id}": m(s.removeShare),
+
+		"GET /api/locked":         m(s.lockedState),
+		"PUT /api/locked/pin":     m(s.setPIN),
+		"POST /api/locked/open":   m(s.openLocked),
+		"PUT /api/locked/open":    s.opened(s.stayOpen),
+		"DELETE /api/locked/open": m(s.closeLocked),
+		"GET /api/locked/files":   s.opened(s.lockedFiles),
+		"GET /api/locked/details": s.opened(s.lockedDetails),
+		"GET /api/locked/search":  s.opened(s.lockedSearch),
+		"POST /api/locked/add":    m(s.addLocked),
+		"POST /api/locked/remove": s.opened(s.removeLocked),
+		"POST /api/locked/delete": s.opened(s.eraseLocked),
 
 		"POST /api/uploads":        m(s.startUpload),
 		"POST /api/uploads/have":   m(s.haveUploads),
@@ -527,6 +547,22 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) search(w http.ResponseWriter, r *http.Request) {
+	ids, err := s.matching(r, `SELECT id, name || char(10) || label || char(10) || dir FROM files WHERE locked = 0 AND (name LIKE ?1 ESCAPE '\' OR label LIKE ?1 ESCAPE '\' OR dir LIKE ?1 ESCAPE '\')
+		UNION ALL SELECT x.file, t.name FROM tags t JOIN tag_files x ON x.tag = t.id WHERE t.name LIKE ?1 ESCAPE '\' AND x.file NOT IN `+inLocked)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	auto, err := s.withAutomatic(r.Context(), strings.TrimSpace(r.FormValue("q")))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, append(ids, auto...))
+}
+
+// matching gives the files with q in the text that a query has for them. The query has ?1 for it.
+func (s *Server) matching(r *http.Request, query string) ([]int64, error) {
 	// The database knows å and Å only as two different letters. It takes any letter in
 	// the place of one like that, and what it finds is looked at again below.
 	want, plain := strings.ToLower(strings.TrimSpace(r.FormValue("q"))), true
@@ -541,12 +577,9 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 			like = append(like, byte(c))
 		}
 	}
-	q := string(append(like, '%'))
-	rows, err := s.Store.R.QueryContext(r.Context(), `SELECT id, name || char(10) || label || char(10) || dir FROM files WHERE name LIKE ?1 ESCAPE '\' OR label LIKE ?1 ESCAPE '\' OR dir LIKE ?1 ESCAPE '\'
-		UNION ALL SELECT x.file, t.name FROM tags t JOIN tag_files x ON x.tag = t.id WHERE t.name LIKE ?1 ESCAPE '\'`, q)
+	rows, err := s.Store.R.QueryContext(r.Context(), query, string(append(like, '%')))
 	if err != nil {
-		fail(w, err)
-		return
+		return nil, err
 	}
 	defer rows.Close()
 	ids, seen := []int64{}, map[int64]bool{}
@@ -554,20 +587,14 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 		var id int64
 		var text sql.RawBytes
 		if err := rows.Scan(&id, &text); err != nil {
-			fail(w, err)
-			return
+			return nil, err
 		}
 		if !seen[id] && (plain || strings.Contains(strings.ToLower(string(text)), want)) {
 			seen[id] = true
 			ids = append(ids, id)
 		}
 	}
-	auto, err := s.withAutomatic(r.Context(), strings.TrimSpace(r.FormValue("q")))
-	if err := errors.Join(err, rows.Err()); err != nil {
-		fail(w, err)
-		return
-	}
-	reply(w, append(ids, auto...))
+	return ids, rows.Err()
 }
 
 type Item struct {
@@ -591,6 +618,7 @@ type Item struct {
 	body, ext string // what the edit is, and the kind of file a made video is
 	ew, eh    int
 	edur      int64
+	locked    int64 // whose locked album it is in, or 0
 }
 
 var types = map[string]string{".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".mkv": "video/x-matroska", ".webm": "video/webm",
@@ -598,10 +626,10 @@ var types = map[string]string{".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": 
 	".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".wav": "audio/wav", ".flac": "audio/flac", ".ogg": "audio/ogg", ".opus": "audio/ogg"}
 
 const items = `SELECT f.id, f.root, f.dir, f.name, coalesce(nullif(f.label, ''), f.name), f.size, f.mtime, f.kind, f.w, f.h, f.orient, f.dur, f.taken, f.edit,
-	coalesce(e.body, ''), coalesce(e.ext, ''), coalesce(e.w, 0), coalesce(e.h, 0), coalesce(e.dur, 0) FROM files f LEFT JOIN edits e ON e.id = f.edit`
+	coalesce(e.body, ''), coalesce(e.ext, ''), coalesce(e.w, 0), coalesce(e.h, 0), coalesce(e.dur, 0), f.locked FROM files f LEFT JOIN edits e ON e.id = f.edit`
 
 func scanItem(rows *sql.Rows) (i Item, err error) {
-	err = rows.Scan(&i.ID, &i.Root, &i.Dir, &i.disk, &i.Name, &i.Size, &i.MTime, &i.Kind, &i.W, &i.H, &i.Orient, &i.Dur, &i.Taken, &i.Edit, &i.body, &i.ext, &i.ew, &i.eh, &i.edur)
+	err = rows.Scan(&i.ID, &i.Root, &i.Dir, &i.disk, &i.Name, &i.Size, &i.MTime, &i.Kind, &i.W, &i.H, &i.Orient, &i.Dur, &i.Taken, &i.Edit, &i.body, &i.ext, &i.ew, &i.eh, &i.edur, &i.locked)
 	i.Type = typeOf(filepath.Ext(i.Name))
 	return
 }
@@ -614,8 +642,16 @@ func typeOf(ext string) string {
 	return mime.TypeByExtension(ext)
 }
 
-func (s *Server) load(r *http.Request) (Item, error) {
+// load finds the file in the address. A locked one is not there for anyone who cannot see it,
+// and browsers are told not to keep anything of it.
+func (s *Server) load(w http.ResponseWriter, r *http.Request) (Item, error) {
 	i, err := s.findItem(r.Context(), number(r, "id"))
+	if err == nil && !s.sees(r, i) {
+		return Item{}, sql.ErrNoRows
+	}
+	if i.locked > 0 {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	if r.URL.Query().Has("original") {
 		i.Edit = 0
 	}
@@ -658,14 +694,17 @@ func (s *Server) setSaveTo(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) path(i Item) string {
 	root := s.Root
-	if i.Root == store.Uploads {
+	switch i.Root {
+	case store.Uploads:
 		root = s.Uploads
+	case store.Locked:
+		root = s.lockedRoot()
 	}
 	return filepath.Join(root, filepath.FromSlash(i.Dir), i.disk)
 }
 
 func (s *Server) item(w http.ResponseWriter, r *http.Request) {
-	i, err := s.load(r)
+	i, err := s.load(w, r)
 	if err != nil {
 		fail(w, err)
 		return
@@ -685,7 +724,8 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 		Copies    []related       `json:"copies"`
 		Until     int64           `json:"until"` // when it leaves the trash by itself, or 0
 		Dated     bool            `json:"dated"` // whether someone set its date
-	}{Item: i, Uploaded: i.Root == store.Uploads, Editable: s.canEdit(i), Recipe: json.RawMessage("{}"), Automatic: []string{},
+		Locked    bool            `json:"locked"`
+	}{Item: i, Uploaded: i.Root != store.Media, Locked: i.locked > 0, Editable: s.canEdit(i), Recipe: json.RawMessage("{}"), Automatic: []string{},
 		Original: map[string]any{"w": i.W, "h": i.H, "durationMs": i.Dur}}
 	if i.Edit > 0 { // describe what people see, and what /api/file sends
 		out.Recipe, out.W, out.H = json.RawMessage(i.body), i.ew, i.eh
@@ -696,6 +736,9 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out.Dir = shownDir(i.Root, i.Dir)
+	if i.locked > 0 {
+		out.Dir = "Locked album"
+	}
 	db, ctx := s.Store.R, r.Context()
 	if err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM favourites WHERE user = ? AND file = ?)`, who(r).ID, i.ID).Scan(&out.Favourite); err == nil {
 		out.Albums, err = collect(ctx, db, scanGroup, `SELECT a.id, a.name, 0 FROM album_files x JOIN albums a ON a.id = x.album WHERE x.file = ? ORDER BY a.name`, i.ID)
@@ -719,11 +762,11 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 		out.History, err = collect(ctx, db, scanVersion, `SELECT id, by, made, body FROM edits WHERE file = ? ORDER BY id DESC`, i.ID)
 	}
 	if err == nil {
-		out.Copies, err = collect(ctx, db, scanRelated, relatives+` WHERE source = ? AND gone = 0 AND trashed = 0 ORDER BY id`, i.ID)
+		out.Copies, err = collect(ctx, db, scanRelated, relatives+` WHERE source = ? AND gone = 0 AND trashed = 0 AND locked IN (0, ?) ORDER BY id`, i.ID, i.locked)
 	}
 	if err == nil {
 		var from []related
-		if from, err = collect(ctx, db, scanRelated, relatives+` WHERE id = (SELECT source FROM files WHERE id = ?) AND gone = 0 AND trashed = 0`, i.ID); len(from) > 0 {
+		if from, err = collect(ctx, db, scanRelated, relatives+` WHERE id = (SELECT source FROM files WHERE id = ?) AND gone = 0 AND trashed = 0 AND locked IN (0, ?)`, i.ID, i.locked); len(from) > 0 {
 			out.Source = &from[0]
 		}
 	}
@@ -737,7 +780,7 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 // facts are details that only the file itself knows. They are read when someone
 // looks, so that the index stays small and scanning stays fast.
 func (s *Server) facts(w http.ResponseWriter, r *http.Request) {
-	i, err := s.load(r)
+	i, err := s.load(w, r)
 	if err != nil {
 		fail(w, err)
 		return
@@ -805,7 +848,7 @@ func (s *Server) source(i Item) thumb.Source {
 }
 
 func (s *Server) thumb(w http.ResponseWriter, r *http.Request) {
-	i, err := s.load(r)
+	i, err := s.load(w, r)
 	if err != nil {
 		fail(w, err)
 		return
@@ -816,7 +859,7 @@ func (s *Server) thumb(w http.ResponseWriter, r *http.Request) {
 // preview is a photo at screen size, far quicker to send and draw than the
 // original. Small photos and animations are sent as they are.
 func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
-	i, err := s.load(r)
+	i, err := s.load(w, r)
 	if err != nil {
 		fail(w, err)
 		return
@@ -851,15 +894,15 @@ func (s *Server) picture(w http.ResponseWriter, r *http.Request, src thumb.Sourc
 		v %= 100000
 	}
 	if v == stamp(src.MTime, src.Edit) {
-		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+		cached(w, "private, max-age=31536000, immutable")
 	} else {
-		w.Header().Set("Cache-Control", "private, no-cache")
+		cached(w, "private, no-cache")
 	}
 	http.ServeFile(w, r, p)
 }
 
 func (s *Server) file(w http.ResponseWriter, r *http.Request) {
-	i, err := s.load(r)
+	i, err := s.load(w, r)
 	if err != nil {
 		fail(w, err)
 		return

@@ -9,6 +9,7 @@ import Compress from "./Compress.tsx";
 import Dates from "./Dates.tsx";
 import Convert from "./Convert.tsx";
 import Duplicates from "./Duplicates.tsx";
+import { LockFiles } from "./Locked.tsx";
 import { menuFirst } from "./player/index.tsx";
 import { useAction } from "./forms.tsx";
 import { follow } from "./jobs.ts";
@@ -30,6 +31,9 @@ interface Props {
   onRenamed: (name: string) => void;
   onRemoved: () => void;
   onErased: (ids: number[]) => void;
+  onLocked: (ids: number[]) => void;
+  /** Whether lib is the locked album. */
+  locked: boolean;
   onBackup: () => void;
   /** The whole library, whatever is shown. */
   all: Library;
@@ -58,7 +62,7 @@ export default function Dialogs({ onClose, ...rest }: Props) {
         <Dialog.Positioner className={ask.do === "settings" || ask.do === "compress" ? "full" : undefined}>
           <Dialog.Content className="float pop" style={ask.do === "settings" || ask.do === "twins" ? { "--wide": ask.do === "twins" ? "960px" : "880px" } as CSSProperties : undefined}>
             {ask.do === "pick" ? <Pick {...p} ask={ask} /> : ask.do === "settings" ? <Settings {...p} /> : ask.do === "backup" ? <Backup onClose={p.onClose} /> : ask.do === "twins" ? <Duplicates id={ask.id} lib={p.all} twins={p.twins} onTrashed={p.onTrashed} onChanged={p.onLook} onClose={p.onClose} /> : ask.do === "join" ? <Join {...p} ask={ask} />
-              : ask.do === "convert" ? <Convert {...p} ids={ask.ids} /> : ask.do === "compress" ? <Compress ids={ask.ids} lib={p.lib} encoder={p.status?.encoder} cards={p.status?.cards} phone={p.phone} onStarted={p.onCompressed} onClose={p.onClose} /> : ask.do === "zip" ? <Zip {...p} ask={ask} /> : ask.do === "date" ? <Dates ids={ask.ids} lib={p.lib} onDated={p.onDated} onClose={p.onClose} /> : ask.do === "share" ? <ShareWindow {...ask} onClose={p.onClose} /> : <Sure {...p} ask={ask} />}
+              : ask.do === "convert" ? <Convert {...p} ids={ask.ids} /> : ask.do === "compress" ? <Compress ids={ask.ids} lib={p.lib} encoder={p.status?.encoder} cards={p.status?.cards} phone={p.phone} locked={p.locked} onStarted={p.onCompressed} onClose={p.onClose} /> : ask.do === "zip" ? <Zip {...p} ask={ask} /> : ask.do === "date" ? <Dates ids={ask.ids} lib={p.lib} onDated={p.onDated} onClose={p.onClose} /> : ask.do === "lock" ? <LockFiles ids={ask.ids} sandboxed={p.status?.mode !== "live"} onLocked={p.onLocked} onClose={p.onClose} /> : ask.do === "share" ? <ShareWindow {...ask} onClose={p.onClose} /> : <Sure {...p} ask={ask} />}
             <Dialog.CloseTrigger className="btn icon shut" aria-label="Close"><XIcon /></Dialog.CloseTrigger>
           </Dialog.Content>
         </Dialog.Positioner>
@@ -155,7 +159,7 @@ function Pick({ ask, groups, onClose, onChanged }: Props & { ask: Extract<Ask, {
   );
 }
 
-function Sure({ ask, status, onClose, onChanged, onRenamed, onRemoved, onErased, onFinal }: Props & { ask: Extract<Ask, { do: "rename" | "remove" | "erase" | "name" | "final" }> }) {
+function Sure({ ask, user, status, locked, onClose, onChanged, onRenamed, onRemoved, onErased, onFinal }: Props & { ask: Extract<Ask, { do: "rename" | "remove" | "erase" | "name" | "final" }> }) {
   const { busy, run, error } = useAction();
   const dot = ask.do === "name" ? ask.name.lastIndexOf(".") : 0, names = ask.do === "rename" || ask.do === "name";
   const submit = (e: FormEvent<HTMLFormElement>) => {
@@ -174,6 +178,11 @@ function Sure({ ask, status, onClose, onChanged, onRenamed, onRemoved, onErased,
       } else if (ask.do === "final") {
         await onFinal(ask.id, (await api.finalize(ask.id)).file);
         say({ title: "The edit is now the only file", description: "The original is in the trash for 30 days" });
+      } else if (locked) {
+        const { deleted } = await api.eraseLocked(ask.ids), left = ask.ids.length - deleted;
+        if (left > 0) say({ type: "error", title: `${files(left)} could not be deleted`, description: user.admin ? "The server log says why" : "Only an admin can delete files that came from the library. You can take them out instead.", duration: 10_000 });
+        if (deleted) say(`Deleted ${files(deleted)}`);
+        onErased(left ? [] : ask.ids);
       } else {
         const { deleted, removed } = await api.erase(ask.ids), left = ask.ids.length - deleted.length - removed.length;
         if (left > 0) say({ type: "error", title: `${files(left)} could not be deleted`, description: "The server log says why", duration: 10_000 });
@@ -187,7 +196,7 @@ function Sure({ ask, status, onClose, onChanged, onRenamed, onRemoved, onErased,
   const text = ask.do === "name" ? { title: "Rename file", yes: "Rename" } : ask.do === "rename" ? { title: `Rename ${word[ask.kind]}`, yes: "Rename" }
     : ask.do === "remove" ? { title: `Delete “${ask.name}”?`, about: "The files in it stay in your library.", yes: `Delete ${word[ask.kind]}` }
     : ask.do === "final" ? { title: "Finalize this edit?", about: `The edit you see becomes ${ask.name}. Other saved versions are deleted, and the original is deleted after 30 days in the trash.`, yes: "Finalize" }
-    : { title: ask.all ? `Empty the trash?` : `Delete ${files(ask.ids.length)} forever?`, about: (ask.all ? `${ask.ids.length === 1 ? "The only file in it is" : `All ${files(ask.ids.length)} in it are`} deleted forever, including originals kept after compressing or finalizing. ` : "") + (status?.mode === "live" ? "This cannot be undone. Files in your media folder are deleted there too."
+    : { title: ask.all ? `Empty the trash?` : `Delete ${files(ask.ids.length)} forever?`, about: (ask.all ? `${ask.ids.length === 1 ? "The only file in it is" : `All ${files(ask.ids.length)} in it are`} deleted forever, including originals kept after compressing or finalizing. ` : "") + (locked && status?.mode === "live" ? "This cannot be undone. Locked files do not go to the trash." : status?.mode === "live" ? "This cannot be undone. Files in your media folder are deleted there too."
       : "This cannot be undone. Files in your media folder are only removed from Storedit."), yes: ask.all ? "Empty trash" : "Delete forever" };
   return (
     <form onSubmit={submit}>

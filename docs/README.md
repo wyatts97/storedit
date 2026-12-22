@@ -19,4 +19,4 @@ What was built, how it works, and what was measured, in the order it was built. 
 | [4. Video studio](phase-4.md) | The multi-track timeline and exports on the server |
 | [5. Designs](phase-5.md) | Layers of photos, text and shapes in one picture |
 | [6. Phone backup](phase-6.md) | Backing up a camera roll that survives a broken connection, sharing from Android |
-| [7. Locked folder](phase-7.md) | Planned: a PIN-locked folder for each account that no one else can see |
+| [7. Locked album](phase-7.md) | An album for each account that opens with a PIN and that no one else can see |

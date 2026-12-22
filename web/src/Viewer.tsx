@@ -34,7 +34,7 @@ interface Props extends PanelProps {
 /** One opened file. Arrow keys, a swipe or the strip below move on; clicking a photo shows its real pixels, and tapping it twice brings it closer. */
 export default function Viewer({ order, phone, onMove, onClose, onInfo, editing, onEditing, leaving, onSaved, ...rest }: Props) {
   const edit = () => onEditing(true), details = { ...rest, onEdit: edit };
-  const { lib, i, favourite, trashed, onFavourite, onTrash } = rest;
+  const { lib, i, favourite, trashed, locked, onFavourite, onTrash } = rest;
   const at = order.indexOf(i), id = lib.id[i], video = lib.k[i] === 2;
   const before = at > 0 ? order[at - 1] : -1, after = at >= 0 && at < order.length - 1 ? order[at + 1] : -1;
   const [zoom, setZoom] = useState<{ id: number; x: number; y: number; /** Not its real pixels but this size, on a touch screen. */ size?: { width: number; height: number } } | null>(null);
@@ -134,7 +134,7 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
     if (editing || (e.target as Element).closest(".player, video, input") || document.querySelector(".pop, [data-scope=drawer]") || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "ArrowRight" && after >= 0) onMove(after);
     else if (e.key === "ArrowLeft" && before >= 0) onMove(before);
-    else if (e.key === "f" && !trashed) onFavourite();
+    else if (e.key === "f" && !trashed && !locked) onFavourite();
     else if (e.key === "e" && !trashed) { if (!phone) document.querySelector<HTMLElement>(".side .edit")?.click(); else if (editable) edit(); }
     else if (e.key === "Delete" && !trashed) onTrash();
     else if (e.key === "F2" && !trashed) document.querySelector<HTMLElement>(".side [data-part=edit-trigger]")?.click();
@@ -152,9 +152,9 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
   }, []);
 
   const full = () => void (document.fullscreenElement ? document.exitFullscreen() : box.current!.requestFullscreen()).catch(() => {});
-  const like = !trashed && <Button look="icon" data-liked={favourite || undefined} aria-pressed={favourite} aria-label="Favourite" title="Favourite (f)" onClick={onFavourite}><HeartStraightIcon /></Button>;
+  const like = !trashed && !locked && <Button look="icon" data-liked={favourite || undefined} aria-pressed={favourite} aria-label="Favourite" title="Favourite (f)" onClick={onFavourite}><HeartStraightIcon /></Button>;
   const download = <Button asChild look="icon" aria-label="Download" title="Download"><a href={`/api/file/${id}?download=1`} download><DownloadSimpleIcon /></a></Button>;
-  const bin = !trashed && <Button look="icon" aria-label="Move to trash" title="Move to trash (Delete)" onClick={onTrash}><TrashIcon /></Button>;
+  const bin = !trashed && <Button look="icon" aria-label={locked ? "Delete forever" : "Move to trash"} title={locked ? "Delete forever (Delete)" : "Move to trash (Delete)"} onClick={onTrash}><TrashIcon /></Button>;
 
   const frame = !trashed && video && <Button look="icon" aria-label="Save this frame as a photo" title="Save this frame as a photo" onClick={() => {
     api.frame(id, box.current!.querySelector("video")!.currentTime).then(onSaved).then(() => say("Saved the frame as a photo"), fail);

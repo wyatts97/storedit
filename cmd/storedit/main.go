@@ -34,6 +34,7 @@ func main() {
 	gpu := flag.String("gpu", "auto", "graphics card for encoding: auto, off, vaapi (AMD and Intel on Linux), nvenc (NVIDIA), qsv (Intel) or amf (AMD)")
 	every := flag.Duration("every", time.Hour, "how often to look for new files; 0 for only at the start")
 	reset := flag.String("reset-password", "", "name of an account to give a new password, then exit")
+	resetPIN := flag.String("reset-pin", "", "name of an account to take the PIN off its locked album, then exit")
 	restore := flag.String("restore", "", "name of a database copy to go back to, then exit; list shows them")
 	user := flag.String("user", "", "user and group to run as when started by root, such as 1000:1000 (not on Windows)")
 	scanOnly := flag.Bool("scan", false, "scan once, print the time and exit")
@@ -57,6 +58,18 @@ func main() {
 		if err := goBack(filepath.Join(*data, "storedit.db"), *restore); err != nil {
 			log.Fatal(err)
 		}
+		return
+	}
+	if *resetPIN != "" {
+		st, err := store.Open(filepath.Join(*data, "storedit.db"))
+		if err == nil {
+			err = server.ResetPIN(context.Background(), st, *resetPIN)
+			st.Close()
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("%s can choose a new PIN by opening the locked album.\n", *resetPIN)
 		return
 	}
 	if err := run(context.Background(), *media, *data, *uploads, *addr, *urls, *gpu, *reset, *mode, *every, *scanOnly); err != nil {
