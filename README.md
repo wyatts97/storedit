@@ -48,7 +48,7 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 - Sort by date, size, length, type or name, and filter by date, size, length and type, to find your biggest files at once
 - Automatic tags, if you turn them on: 4K, 1080p, HDR, Edited, Finalized, Compressed
 - Finds duplicates by itself, identical or only looking the same, and compares them side by side
-- JPEG, PNG, GIF, WebP and HEIC photos; MP4, MOV, M4V, MKV and WebM videos
+- JPEG, PNG, GIF, WebP, HEIC and RAW photos, with the HDR of iPhone photos; MP4, MOV, M4V, MKV and WebM videos
 - A player with pictures above the seekbar, that also plays many files browsers cannot open by themselves, with no converting first
 - Resumable uploads that show every file with its picture and progress, filed by date in plain folders: year and month, year, day, or one folder
 - Download a selection or a whole album as one zip
@@ -63,12 +63,13 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 - Photos: light, colour, filters, crop, straighten, turn and mirror
 - Videos: trim, cut out the middle, light, colour, filters, crop, turn, speed, mute, join clips, save a frame
 - MP4 cuts in seconds without touching the picture; picture and sound checked to be in step; every version kept, the original always one click away
+- HDR videos stay HDR in every edit
 
 **Convert and share**
 - Compress videos and photos with your own settings, from three presets to CRF, bitrate, codec and ffmpeg options: see the saving before you start
 - Fit a video under a size such as Discord's limit, or convert to H.264, HEVC, AV1, GIF, JPEG, PNG or WebP
 - Turn HDR videos into SDR ones that look right on every screen
-- Hardware encoding on AMD and Intel graphics, with a queue that survives restarts
+- Hardware encoding on AMD and Intel graphics, and NVIDIA (not tried on a real card yet), with a queue that survives restarts
 - Share links for files and albums with password, expiry and downloads, all at once as a zip, with previews in Discord
 
 **Video studio and designs**
@@ -102,23 +103,17 @@ Pick Storedit for a fast library you also edit, convert and share from.
 | --- | --- |
 | Server | Go, one binary with the web app embedded |
 | Database | SQLite ([modernc.org/sqlite](https://modernc.org/sqlite), pure Go) |
-| Media | ffmpeg and ffprobe, with VAAPI and Quick Sync for AMD and Intel graphics |
+| Media | ffmpeg and ffprobe, with VAAPI and Quick Sync for AMD and Intel graphics, and NVENC for NVIDIA |
 | Web app | React, TypeScript and Vite, with [Ark UI](https://ark-ui.com) and [Phosphor](https://phosphoricons.com) icons |
 | Studio and designs | WebGL 2 and Web Audio in the browser; exports by ffmpeg on the server |
-| Container | Alpine Linux with ffmpeg and the graphics drivers you pick |
+| Container | Alpine Linux with ffmpeg and the graphics drivers you pick, or Debian for NVIDIA cards |
 
 ## Roadmap
-
-**Next**
-
-- **Keep HDR in edited videos:** cropping, speed, light and colour turn an HDR video into an ordinary one for now
-
-**Later**
 
 - Design templates, brand colours, fonts and logos, and one design resized to many formats
 - Phone app with automatic backup
 - Optional local AI for captions and background removal
-- RAW photos, HDR in HEIC, and NVIDIA encoding in the container
+- Developing RAW photos from the sensor's own data, and HDR in studio videos
 
 ## Documentation
 

@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -102,11 +103,15 @@ func (s Source) file() string {
 	if s.whole() {
 		name += "-c" // those made before they were shrunk well have another name, so they are made again
 	}
-	return filepath.Join(fmt.Sprintf("%02x", s.ID&0xff), name+[]string{"", "-p", "-f", "-s", "-t"}[s.Size]+s.Ext())
+	size := []string{"", "-p", "-f", "-s", "-t"}[s.Size]
+	if meta.IsHEIC(s.Path) && size != "" { // likewise those from before they kept their HDR
+		size = map[Size]string{Large: "-q", Full: "-g"}[s.Size]
+	}
+	return filepath.Join(fmt.Sprintf("%02x", s.ID&0xff), name+size+s.Ext())
 }
 
 // whole says whether a photo is read at full size and then shrunk, by its name. A JPEG
-// or HEIC is made smaller while it is read.
+// or HEIC is made smaller while it is read, and so is the JPEG in a RAW file.
 func (s Source) whole() bool {
 	switch strings.ToLower(filepath.Ext(s.Path)) {
 	case ".png", ".webp", ".gif":
@@ -275,35 +280,75 @@ func (m *Maker) Draw(s Source) ([]byte, error) {
 	return photo(s)
 }
 
+// drawn is an open photo.
+type drawn struct {
+	io.ReadSeeker // where its picture is: for RAW a part of the file
+	image.Config
+	format string    // as Go calls it, or heic
+	heif   meta.HEIF // of a HEIC
+	notes  *notes    // of a HEIC or RAW, to go in the JPEG that is made of it
+}
+
+func open(f *os.File) (d drawn, err error) {
+	d.ReadSeeker = f
+	fi, err := f.Stat()
+	if err != nil {
+		return d, err
+	}
+	switch {
+	case meta.IsHEIC(f.Name()):
+		d.format = "heic"
+		if d.heif, err = meta.ReadHEIF(f, fi.Size()); err != nil {
+			return d, err
+		}
+		d.Width, d.Height, _ = d.heif.Shown()
+		d.notes = &notes{exif: d.heif.Exif, profile: d.heif.Profile}
+	case meta.IsRAW(f.Name()):
+		x, err := meta.ReadRAW(f, fi.Size())
+		if err != nil {
+			return d, err
+		}
+		part := io.NewSectionReader(f, x.At, x.Size)
+		head := make([]byte, min(x.Size, 512<<10))
+		if _, err := io.ReadFull(part, head); err != nil {
+			return d, err
+		}
+		n := jpegNotes(head)
+		if x.Exif != nil {
+			n.exif = x.Exif
+		}
+		n.xmp, d.notes, d.ReadSeeker = nil, &n, part
+	}
+	if d.format == "" {
+		if _, err = d.Seek(0, io.SeekStart); err == nil {
+			d.Config, d.format, err = image.DecodeConfig(d)
+		}
+	}
+	if err == nil && int64(d.Width)*int64(d.Height) > 200_000_000 {
+		err = errors.New("picture is too large")
+	}
+	if err == nil {
+		_, err = d.Seek(0, io.SeekStart)
+	}
+	return d, err
+}
+
 func photo(s Source) ([]byte, error) {
 	f, err := os.Open(s.Path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	var c image.Config
-	var format string
-	var hf meta.HEIF
-	if meta.IsHEIC(s.Path) {
-		c, hf, err = heicConfig(f)
-		format = "heic"
-	} else {
-		c, format, err = image.DecodeConfig(f)
-	}
+	c, err := open(f)
 	if err != nil {
 		return nil, err
 	}
-	if int64(c.Width)*int64(c.Height) > 200_000_000 {
-		return nil, errors.New("picture is too large")
-	}
-	if _, err := f.Seek(0, 0); err != nil {
-		return nil, err
-	}
+	format := c.format
 	if format != "jpeg" && format != "heic" {
-		defer unpacked.take(needs(c))()
+		defer unpacked.take(needs(c.Config))()
 	}
-	if s.Recipe != nil || s.Size == Full {
-		return edited(s, f, c, format, hf)
+	if s.Recipe != nil || s.Size == Full || s.Size == Large && format == "heic" {
+		return edited(s, c)
 	}
 	w, h := c.Width, c.Height
 	side, limit := h, Height
@@ -319,11 +364,11 @@ func photo(s Source) ([]byte, error) {
 	var src image.Image
 	switch format {
 	case "jpeg":
-		src, err = jpegscale.Decode(f, w, h)
+		src, err = jpegscale.Decode(c, w, h)
 	case "heic":
-		src, err = decodeHEIC(s.Path, hf, w, h)
+		src, err = decodeHEIC(s.Path, c.heif, w, h)
 	default:
-		src, _, err = image.Decode(f)
+		src, _, err = image.Decode(c)
 	}
 	if err != nil {
 		return nil, err
@@ -340,7 +385,7 @@ func photo(s Source) ([]byte, error) {
 	return b.Bytes(), err
 }
 
-func edited(s Source, f *os.File, c image.Config, format string, hf meta.HEIF) ([]byte, error) {
+func edited(s Source, c drawn) ([]byte, error) {
 	if s.Recipe == nil {
 		s.Recipe = &edit.Recipe{}
 	}
@@ -359,13 +404,13 @@ func edited(s Source, f *os.File, c image.Config, format string, hf meta.HEIF) (
 	w, h = max(1, int(float64(w)*k)), max(1, int(float64(h)*k))
 	var src image.Image
 	var err error
-	switch format {
+	switch c.format {
 	case "jpeg":
-		src, err = jpegscale.Decode(f, int(float64(c.Width)*k), int(float64(c.Height)*k))
+		src, err = jpegscale.Decode(c, int(float64(c.Width)*k), int(float64(c.Height)*k))
 	case "heic":
-		src, err = decodeHEIC(s.Path, hf, max(1, int(float64(c.Width)*k)), max(1, int(float64(c.Height)*k)))
+		src, err = decodeHEIC(s.Path, c.heif, max(1, int(float64(c.Width)*k)), max(1, int(float64(c.Height)*k)))
 	default:
-		if src, _, err = image.Decode(f); err == nil && k < 1 {
+		if src, _, err = image.Decode(c); err == nil && k < 1 {
 			src = shrink(src, max(1, int(float64(c.Width)*k)), max(1, int(float64(c.Height)*k)), 2)
 		}
 	}
@@ -381,11 +426,24 @@ func edited(s Source, f *os.File, c image.Config, format string, hf meta.HEIF) (
 	switch {
 	case s.Ext() == ".png":
 		err = (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&b, out)
-	case s.Size == Full && format == "heic":
-		err = edit.WriteJPEGExif(&b, out, 93, hf.Exif)
+	case c.notes != nil && s.Size != Grid:
+		quality := 93
+		if s.Size == Large { // visitors of share links see these, and are not told where a photo was taken
+			quality, c.notes.exif = 78, nil
+		}
+		if err = jpeg.Encode(&b, out, &jpeg.Options{Quality: quality}); err != nil {
+			return nil, err
+		}
+		edit.Upright(c.notes.exif)
+		if c.format == "heic" {
+			if b, ok := bright(s, b.Bytes(), *c.notes, fw, fh, w, h); ok {
+				return b, nil
+			}
+		}
+		return noted(b.Bytes(), *c.notes), nil
 	case s.Size == Full:
-		if _, err = f.Seek(0, 0); err == nil {
-			err = edit.WriteJPEG(&b, out, 93, f)
+		if _, err = c.Seek(0, io.SeekStart); err == nil {
+			err = edit.WriteJPEG(&b, out, 93, c)
 		}
 	default:
 		err = jpeg.Encode(&b, out, &jpeg.Options{Quality: 78})

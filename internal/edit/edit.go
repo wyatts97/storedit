@@ -190,6 +190,71 @@ func (r Recipe) Cube() ([]byte, float64) {
 	return b, float64(l.colour)
 }
 
+// HDR videos also store what is brighter than white, on one of two scales: HLG, and
+// PQ, which says it in nits. Light and colour work on HLG's. White is at 0.75 there
+// and dark tones are about where other videos have them, so an edit does the same.
+const (
+	hdrSteps = 4096
+	hdrTop   = 1.35 // where 10000 nits, the most that PQ knows, would be in HLG
+)
+
+// nits and pq turn PQ into brightness and back.
+func nits(v float64) float64 {
+	p := math.Pow(v, 1/78.84375)
+	return 10000 * math.Pow(max(0, p-0.8359375)/(18.8515625-18.6875*p), 1/0.1593017578125)
+}
+
+func pq(n float64) float64 {
+	p := math.Pow(max(0, n)/10000, 0.1593017578125)
+	return math.Pow((0.8359375+18.8515625*p)/(1+18.6875*p), 78.84375)
+}
+
+// hlg and lit do that for HLG, on a screen of 1000 nits.
+func hlg(n float64) float64 {
+	e := math.Pow(n/1000, 1/1.2)
+	if e <= 1.0/12 {
+		return math.Sqrt(3 * e)
+	}
+	return 0.17883277*math.Log(12*e-0.28466892) + 0.55991073
+}
+
+func lit(v float64) float64 {
+	e := v * v / 3
+	if v > 0.5 {
+		e = (math.Exp((v-0.55991073)/0.17883277) + 0.28466892) / 12
+	}
+	return 1000 * math.Pow(e, 1.2)
+}
+
+// CubeHDR is Cube for HDR videos. isPQ says which scale they use. If back is not
+// nil, it has to be applied after the colours.
+func (r Recipe) CubeHDR(isPQ bool) (table, back []byte, colour float64) {
+	t := r.tone()
+	if t == (tone{}) {
+		return nil, nil, 1
+	}
+	write := func(f func(v, warm float64) float64) []byte {
+		b := fmt.Appendf(nil, "LUT_1D_SIZE %d\n", hdrSteps)
+		for i := range hdrSteps {
+			v := float64(i) / (hdrSteps - 1)
+			b = fmt.Appendf(b, "%.6f %.6f %.6f\n", f(v, 1), f(v, 0), f(v, -1))
+		}
+		return b
+	}
+	colour = 1 + t.Colour
+	if !isPQ {
+		return write(t.curve), nil, colour
+	}
+	bend := func(v, warm float64) float64 {
+		h := hlg(nits(v))
+		return t.curve(min(1, h), warm) * max(1, h)
+	}
+	if colour == 1 {
+		return write(func(v, warm float64) float64 { return pq(lit(bend(v, warm))) }), nil, 1
+	}
+	return write(func(v, warm float64) float64 { return bend(v, warm) / hdrTop }), write(func(v, _ float64) float64 { return pq(lit(v * hdrTop)) }), colour
+}
+
 func (l *Look) apply(p []byte) {
 	r, g, b := l.table[0][p[0]], l.table[1][p[1]], l.table[2][p[2]]
 	if l.colour != 1 {

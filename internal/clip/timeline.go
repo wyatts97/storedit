@@ -3,6 +3,7 @@ package clip
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -529,13 +530,32 @@ func paint(r edit.Recipe, name string) ([]string, error) {
 	}
 	l := []string{"lut1d=file='" + escape(name) + "':interp=linear"}
 	if colour != 1 {
-		l = append(l, saturate(colour))
+		l = append(l, saturate(colour, 0.2126, 0.7152))
 	}
 	return l, os.WriteFile(name, table, 0o600)
 }
 
-func saturate(k float64) string {
-	r, g, b := 0.2126*(1-k), 0.7152*(1-k), 0.0722*(1-k)
+// paintHDR is paint for HDR pictures. It may need a second file, name + ".2.cube".
+func (c Clip) paintHDR(r edit.Recipe, name string) ([]string, error) {
+	table, back, colour := r.CubeHDR(c.transfer == "smpte2084")
+	if table == nil {
+		return nil, nil
+	}
+	l := []string{"lut1d=file='" + escape(name) + "':interp=linear"}
+	if colour != 1 {
+		l = append(l, saturate(colour, 0.2627, 0.678))
+	}
+	err := os.WriteFile(name, table, 0o600)
+	if back != nil {
+		l = append(l, "lut1d=file='"+escape(name+".2.cube")+"':interp=linear")
+		err = errors.Join(err, os.WriteFile(name+".2.cube", back, 0o600))
+	}
+	return l, err
+}
+
+// saturate moves colours away from grey, or towards it. red and green are their parts of brightness.
+func saturate(k, red, green float64) string {
+	r, g, b := red*(1-k), green*(1-k), (1-red-green)*(1-k)
 	f := secs
 	return "colorchannelmixer=" + strings.Join([]string{"rr=" + f(r+k), "rg=" + f(g), "rb=" + f(b), "gr=" + f(r), "gg=" + f(g+k), "gb=" + f(b), "br=" + f(r), "bg=" + f(g), "bb=" + f(b+k)}, ":")
 }

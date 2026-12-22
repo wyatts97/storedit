@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -636,7 +637,7 @@ func scanItem(rows *sql.Rows) (i Item, err error) {
 
 func typeOf(ext string) string {
 	ext = strings.ToLower(ext)
-	if t := types[ext]; t != "" {
+	if t := cmp.Or(types[ext], meta.RAWType(ext)); t != "" {
 		return t
 	}
 	return mime.TypeByExtension(ext)
@@ -864,7 +865,7 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	if i.Kind != meta.Photo || i.Edit == 0 && !meta.IsHEIC(i.Name) && (i.Type == "image/gif" || i.Type == "image/webp" || max(i.W, i.H) <= thumb.Preview) {
+	if i.Kind != meta.Photo || i.Edit == 0 && !meta.Foreign(i.Name) && (i.Type == "image/gif" || i.Type == "image/webp" || max(i.W, i.H) <= thumb.Preview) {
 		s.file(w, r)
 		return
 	}
@@ -913,7 +914,7 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request) {
 // sendFile sends what is shown of a file, at its full size.
 func (s *Server) sendFile(w http.ResponseWriter, r *http.Request, i Item, download bool) {
 	p, name := s.current(i), i.Name
-	if !download && i.Edit == 0 && meta.IsHEIC(s.path(i)) { // browsers other than Safari cannot show it
+	if !download && i.Edit == 0 && meta.Foreign(s.path(i)) { // browsers cannot show it, or only Safari can
 		var err error
 		if p, err = s.Thumbs.Get(r.Context(), s.source(i).Full()); err != nil {
 			fail(w, err)

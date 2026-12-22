@@ -461,7 +461,7 @@ func (s *Server) performProject(ctx context.Context, j job, tmp func(string) str
 				return clip.Message("A file on the timeline is no longer in the library.")
 			}
 			c.Path = s.current(i)
-			if c.Kind == "photo" && (i.Edit > 0 || i.Orient > 1 || meta.IsHEIC(c.Path)) {
+			if c.Kind == "photo" && (i.Edit > 0 || i.Orient > 1 || meta.Foreign(c.Path)) {
 				if c.Path, err = s.Thumbs.Get(ctx, s.source(i).Full()); err != nil {
 					return err
 				}

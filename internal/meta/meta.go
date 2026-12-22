@@ -34,9 +34,14 @@ var kinds = map[string]Kind{
 }
 
 // KindOf decides from the file name alone, so a scan never opens other files.
-func KindOf(name string) Kind { return kinds[strings.ToLower(filepath.Ext(name))] }
+func KindOf(name string) Kind {
+	if IsRAW(name) {
+		return Photo
+	}
+	return kinds[strings.ToLower(filepath.Ext(name))]
+}
 
-// IsHEIC says whether a photo needs ffmpeg to be drawn, and a JPEG copy to be shown in browsers.
+// IsHEIC says whether a photo needs ffmpeg to be drawn.
 func IsHEIC(name string) bool {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".heic", ".heif", ".hif":
@@ -80,6 +85,10 @@ func Read(r io.ReadSeeker, size int64, name string) (Info, error) {
 		in.Width, in.Height, _ = h.Shown()
 		in.Orientation = 1
 		return in, nil
+	}
+	if IsRAW(name) {
+		x, err := ReadRAW(r, size)
+		return x.Info, err
 	}
 	if KindOf(name) == Sound { // how long it lasts is found when the studio asks
 		return Info{}, nil

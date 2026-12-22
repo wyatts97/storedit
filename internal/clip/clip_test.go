@@ -3,11 +3,15 @@ package clip
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"math"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -205,18 +209,90 @@ func TestJoin(t *testing.T) {
 	}
 }
 
+// Edited HDR videos stay HDR. BT.2408 says where the same greys are on both scales.
 func TestHDR(t *testing.T) {
 	tool := Find()
 	if !tool.Ready() {
 		t.Skip("ffmpeg is not installed")
 	}
-	src := make10(t, tool, "hdr.mp4", "-t", "1", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p10le",
-		"-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc")
-	out := filepath.Join(t.TempDir(), "out.mp4")
-	if err := tool.Edit(context.Background(), src, out, edit.Recipe{Speed: 2}, nil); err != nil {
-		t.Skipf("this ffmpeg cannot convert HDR: %v", err)
+	ctx := context.Background()
+	for transfer, grey := range map[string][3]float64{"arib-std-b67": {0.38, 0.75, 1}, "smpte2084": {0.38, 0.58, 0.7518}} { // 18%, white, 1000 nits
+		src := filepath.Join(t.TempDir(), "hdr.mp4")
+		luma := func(v float64) int { return int(math.Round(64 + 876*v)) }
+		if b, err := exec.Command(tool.FFmpeg, "-v", "error", "-f", "lavfi", "-i", "color=s=480x320:r=30:d=2,format=yuv420p10le,geq=lum='if(lt(X,160),"+fmt.Sprintf("%d,if(lt(X,320),%d,%d", luma(grey[0]), luma(grey[1]), luma(grey[2]))+"))':cb=512:cr=512",
+			"-f", "lavfi", "-i", "sine=d=2", "-vf", "setparams=color_primaries=bt2020:color_trc="+transfer+":colorspace=bt2020nc", "-c:v", "libx265", "-preset", "ultrafast", "-crf", "8", "-x265-params", "log-level=error", src).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, b)
+		}
+		for name, r := range map[string]edit.Recipe{
+			"faster": {Speed: 2}, "crop, turn": {Turn: 1, Crop: &[4]float64{0, 0, 0.5, 1}}, "exact": {Exact: true, Parts: [][2]float64{{0.5, 1.7}}},
+			"darker": {Exposure: -40, Contrast: -20}, "mono": {Filter: "mono", Strength: 100}, "strong": {Colour: 50, Highlights: -60},
+		} {
+			t.Run(transfer+" "+name, func(t *testing.T) {
+				t.Parallel()
+				out := filepath.Join(t.TempDir(), "out"+Ext(r, src))
+				if err := tool.Edit(ctx, src, out, r, nil); err != nil {
+					t.Fatal(err)
+				}
+				c, err := tool.Probe(ctx, out)
+				if err != nil || c.transfer != transfer || c.Codec != "hevc" || c.colours != "bt2020nc" || !strings.Contains(c.Pix, "10") || !c.Audio {
+					t.Fatalf("%+v, %v", c, err)
+				}
+				w, h := c.W, c.H
+				b, err := exec.Command(tool.FFmpeg, "-v", "error", "-i", out, "-frames:v", "1", "-pix_fmt", "yuv420p10le", "-f", "rawvideo", "-").Output()
+				if err != nil || len(b) < w*h*3 {
+					t.Fatalf("%v, %d bytes", err, len(b))
+				}
+				look := image.NewNRGBA(image.Rect(0, 0, 256, 1))
+				for i := range 256 {
+					copy(look.Pix[4*i:], []byte{byte(i), byte(i), byte(i), 255})
+				}
+				after := edit.Render(look, 1, 256, 1, r.Look(), 256, 1)
+				for i := range 3 {
+					x, y := 80+160*i, h/2
+					if r.Turn == 1 { // the picture's left is now at the top
+						x, y = w/2, 80+160*i
+					}
+					got := (float64(binary.LittleEndian.Uint16(b[2*(y*w+x):])) - 64) / 876
+					want := grey[i]
+					if !r.Look().Empty() { // what a photo makes of the same grey
+						want = float64(after.Pix[4*int(math.Round([]float64{0.38, 0.75, 1}[i]*255))+1]) / 255
+						if transfer == "smpte2084" {
+							want = pqOf(want)
+						}
+					}
+					if math.Abs(got-want) > 0.012 {
+						t.Errorf("grey %d became %.3f, not %.3f", i, got, want)
+					}
+				}
+				if l, _ := filepath.Glob(filepath.Join(filepath.Dir(out), "*.cube*")); len(l) > 0 {
+					t.Errorf("left behind: %v", l)
+				}
+			})
+		}
+		t.Run(transfer+" joined", func(t *testing.T) {
+			t.Parallel()
+			small, out := filepath.Join(t.TempDir(), "small.mp4"), filepath.Join(t.TempDir(), "out.mp4")
+			if err := tool.Edit(ctx, src, small, edit.Recipe{Crop: &[4]float64{0, 0, 0.5, 1}}, nil); err != nil {
+				t.Fatal(err)
+			}
+			a, one := tool.Probe(ctx, src)
+			b, two := tool.Probe(ctx, small)
+			if err := errors.Join(one, two, tool.Join(ctx, []Clip{a, b}, out, nil)); err != nil {
+				t.Fatal(err)
+			}
+			if c, err := tool.Probe(ctx, out); err != nil || c.transfer != transfer || math.Abs(c.Length-4) > 0.1 {
+				t.Fatalf("%+v, %v", c, err)
+			}
+		})
 	}
-	if c, err := tool.Probe(context.Background(), out); err != nil || c.HDR {
-		t.Fatalf("%+v, %v", c, err)
+}
+
+// pqOf is where PQ has what HLG has at v, on a screen of 1000 nits.
+func pqOf(v float64) float64 {
+	e := v * v / 3
+	if v > 0.5 {
+		e = (math.Exp((v-0.55991073)/0.17883277) + 0.28466892) / 12
 	}
+	p := math.Pow(math.Pow(e, 1.2)/10, 0.1593017578125)
+	return math.Pow((0.8359375+18.8515625*p)/(1+18.6875*p), 78.84375)
 }

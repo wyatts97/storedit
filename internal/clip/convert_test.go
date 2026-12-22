@@ -246,7 +246,7 @@ func TestWrongHeaders(t *testing.T) {
 	src := filepath.Join(dir, "driver.mp4")
 	os.WriteFile(src, b[0], 0o600)
 	const raw = "hevc_mp4toannexb" // as encoders write it
-	bad, twice, good := filepath.Join(dir, "bad.mp4"), filepath.Join(dir, "twice.mp4"), filepath.Join(dir, "good.mp4")
+	bad, twice := filepath.Join(dir, "bad.mp4"), filepath.Join(dir, "twice.mp4")
 	run("-i", src, "-c", "copy", "-tag:v", "hvc1", "-bsf:v", raw, bad)
 	if err := tool.shows(ctx, film, bad); !errors.Is(err, errDamaged) {
 		t.Errorf("the damage is not seen: %v", err)
@@ -259,13 +259,33 @@ func TestWrongHeaders(t *testing.T) {
 	if err := plays(twice); !errors.Is(err, errDamaged) {
 		t.Errorf("a second description is not seen: %v", err)
 	}
-	// Without headers beforehand, the file takes those in the video.
-	args := (&Engine{Kind: "vaapi"}).wrap("hevc", ".mp4")
-	run(slices.Concat(film, []string{"-pix_fmt", "yuv420p", "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none"}, args, []string{good})...)
-	if err := cmp.Or(tool.shows(ctx, film, good), plays(good)); err != nil {
+	// Taking the wrong one out changes nothing else: every picture and its moment stay.
+	frames := func(p string) string {
+		b, err := exec.Command(tool.FFmpeg, "-v", "error", "-i", p, "-f", "framemd5", "-").CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %s", err, b)
+		}
+		return string(b)
+	}
+	was, large := frames(twice), size(t, twice)
+	if err := mend(twice); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmp.Or(tool.shows(ctx, film, twice), plays(twice)); err != nil {
 		t.Error(err)
 	}
-	if b, _ := os.ReadFile(good); !bytes.Contains(b, []byte("hvc1")) || !slices.Contains(args, "-global_header") {
+	if frames(twice) != was || size(t, twice) != large {
+		t.Error("mending changed the video")
+	}
+	// One that is good already is left alone.
+	b1, _ := os.ReadFile(twice)
+	if err := mend(twice); err != nil {
+		t.Fatal(err)
+	}
+	if b2, _ := os.ReadFile(twice); !bytes.Equal(b1, b2) {
+		t.Error("a good file was changed")
+	}
+	if args := (&Engine{Kind: "vaapi"}).wrap("hevc", ".mp4"); !slices.Contains(args, "extract_extradata") {
 		t.Errorf("made with %q", args)
 	}
 }

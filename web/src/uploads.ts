@@ -8,9 +8,9 @@ const PIECE = 16 * 1024 * 1024;
 const AT_ONCE = 3;
 const TRIES = 8;
 
-export const ACCEPT = "image/jpeg,image/png,image/gif,image/webp,image/heic,image/heif,.heic,.heif,.hif,video/mp4,video/quicktime,video/webm,video/x-matroska,.m4v,.mkv";
+export const ACCEPT = "image/jpeg,image/png,image/gif,image/webp,image/heic,image/heif,.heic,.heif,.hif,.dng,.cr2,.cr3,.nef,.nrw,.arw,.raf,.orf,.rw2,.pef,.srw,video/mp4,video/quicktime,video/webm,video/x-matroska,.m4v,.mkv";
 export const SOUNDS = ".mp3,.m4a,.aac,.wav,.flac,.ogg,.opus"; // only the studio shows these
-const known = /\.(jpe?g|png|gif|webp|heic|heif|hif|mp4|mov|m4v|mkv|webm|mp3|m4a|aac|wav|flac|ogg|opus)$/i;
+const known = /\.(jpe?g|png|gif|webp|heic|heif|hif|dng|cr2|cr3|nef|nrw|arw|raf|orf|rw2|pef|srw|mp4|mov|m4v|mkv|webm|mp3|m4a|aac|wav|flac|ogg|opus)$/i;
 /** Whether Storedit takes a file with this name. */
 export const canSend = (name: string) => known.test(name);
 

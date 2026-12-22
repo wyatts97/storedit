@@ -18,6 +18,19 @@ COPY web/*.go web/
 COPY --from=web /src/web/dist web/dist
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /storedit ./cmd/storedit
 
+# For NVIDIA cards, with "target: nvidia". Their drivers come from the computer it runs on,
+# and only work on a system like Debian.
+FROM debian:trixie-slim AS nvidia
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates tzdata wget && rm -rf /var/lib/apt/lists/*
+COPY --from=app /storedit /usr/local/bin/storedit
+ENV STOREDIT_ADDR=0.0.0.0:8420 STOREDIT_MEDIA=/media STOREDIT_DATA=/data STOREDIT_USER=1000:1000
+ENV NVIDIA_VISIBLE_DEVICES=all NVIDIA_DRIVER_CAPABILITIES=compute,video,utility
+EXPOSE 8420
+VOLUME /data
+HEALTHCHECK --interval=1m --timeout=5s --start-period=30s --start-interval=2s CMD wget -qO /dev/null http://127.0.0.1:8420/api/session
+ENTRYPOINT ["storedit"]
+
+# For all others. This one is made when no target is asked for.
 FROM alpine:3.25
 ARG GPU="amd intel"
 RUN set -e; add=ffmpeg; \

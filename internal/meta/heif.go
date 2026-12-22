@@ -10,10 +10,11 @@ import (
 type HEIF struct {
 	Width, Height int // stored, before turning
 	Turn          int // quarter turns anticlockwise, 0 to 3
-	Mirror        int    // 0 none, 1 left to right, 2 top to bottom
-	Grid          int    // when the picture is made of tiles, as phones store it: 1 + its place among ffmpeg's tile grids; otherwise 0
+	Mirror        int // 0 none, 1 left to right, 2 top to bottom
+	Grid          int // when the picture is made of tiles, as phones store it: 1 + its place among ffmpeg's tile grids; otherwise 0
 	Exif          []byte
 	Profile       []byte // ICC, of its colours
+	Transfer      int    // how brightness is stored, in the numbers of video: 16 PQ, 18 HLG, 0 when it does not say
 }
 
 // Shown gives the size and the EXIF orientation (1 to 8) that the turn and mirror add up to.
@@ -30,7 +31,14 @@ func (h HEIF) Shown() (w, ht, orient int) {
 // ReadHEIF reads the meta box of a HEIC or HEIF file: its items, where they are, and
 // their properties. The pictures themselves are left alone.
 func ReadHEIF(r io.ReadSeeker, size int64) (HEIF, error) {
-	var out HEIF
+	f, err := openHEIF(r, size)
+	if err != nil {
+		return HEIF{}, err
+	}
+	return f.main()
+}
+
+func openHEIF(r io.ReadSeeker, size int64) (out *heif, err error) {
 	var h [16]byte
 	for pos := int64(0); pos+8 <= size; {
 		if _, err := r.Seek(pos, io.SeekStart); err != nil {
@@ -65,7 +73,7 @@ func ReadHEIF(r io.ReadSeeker, size int64) (HEIF, error) {
 			if _, err := io.ReadFull(r, b); err != nil {
 				return out, err
 			}
-			return parseHEIF(r, size, b)
+			return parseHEIF(r, size, b), nil
 		default:
 			if pos == 0 {
 				return out, errFormat
@@ -86,22 +94,37 @@ type item struct {
 	props  []int // 1-based places in ipco
 }
 
-func parseHEIF(r io.ReadSeeker, size int64, meta []byte) (HEIF, error) {
-	var out HEIF
-	if len(meta) < 4 {
-		return out, errFormat
-	}
-	items := map[uint32]*item{}
+type property struct {
+	kind string
+	body []byte
+}
+
+type reference struct {
+	kind string
+	from uint32
+	to   []uint32
+}
+
+// heif is what the meta box says.
+type heif struct {
+	r       io.ReadSeeker
+	size    int64
+	primary uint32
+	items   map[uint32]*item
+	props   []property
+	refs    []reference // in order
+	idat    []byte
+}
+
+func parseHEIF(r io.ReadSeeker, size int64, meta []byte) *heif {
+	f := &heif{r: r, size: size, items: map[uint32]*item{}}
 	get := func(id uint32) *item {
-		if items[id] == nil {
-			items[id] = &item{}
+		if f.items[id] == nil {
+			f.items[id] = &item{}
 		}
-		return items[id]
+		return f.items[id]
 	}
-	var primary uint32
-	var props [][2]any // kind and body, in order
-	var idat []byte
-	var joined []uint32 // items made from others, in the order iref gives them
+	meta = append(meta, make([]byte, max(0, 4-len(meta)))...)
 	boxes(meta[4:], func(k string, b []byte) {
 		switch k {
 		case "iref":
@@ -113,20 +136,26 @@ func parseHEIF(r io.ReadSeeker, size int64, meta []byte) (HEIF, error) {
 				n = 4
 			}
 			boxes(b[4:], func(k string, r []byte) {
-				if k != "dimg" || len(r) < n {
+				id := func(at int) uint32 {
+					if n == 2 {
+						return uint32(binary.BigEndian.Uint16(r[at:]))
+					}
+					return binary.BigEndian.Uint32(r[at:])
+				}
+				if len(r) < n+2 {
 					return
 				}
-				if n == 2 {
-					joined = append(joined, uint32(binary.BigEndian.Uint16(r)))
-				} else {
-					joined = append(joined, binary.BigEndian.Uint32(r))
+				ref := reference{kind: k, from: id(0)}
+				for at := n + 2; at+n <= len(r) && len(ref.to) < int(binary.BigEndian.Uint16(r[n:])); at += n {
+					ref.to = append(ref.to, id(at))
 				}
+				f.refs = append(f.refs, ref)
 			})
 		case "pitm":
 			if len(b) >= 6 && b[0] == 0 {
-				primary = uint32(binary.BigEndian.Uint16(b[4:]))
+				f.primary = uint32(binary.BigEndian.Uint16(b[4:]))
 			} else if len(b) >= 8 {
-				primary = binary.BigEndian.Uint32(b[4:])
+				f.primary = binary.BigEndian.Uint32(b[4:])
 			}
 		case "iinf":
 			if len(b) < 6 {
@@ -157,18 +186,66 @@ func parseHEIF(r io.ReadSeeker, size int64, meta []byte) (HEIF, error) {
 		case "iloc":
 			readIloc(b, get)
 		case "idat":
-			idat = b
+			f.idat = b
 		case "iprp":
 			boxes(b, func(k string, b []byte) {
 				switch k {
 				case "ipco":
-					boxes(b, func(k string, b []byte) { props = append(props, [2]any{k, b}) })
+					boxes(b, func(k string, b []byte) { f.props = append(f.props, property{k, b}) })
 				case "ipma":
 					readIpma(b, get)
 				}
 			})
 		}
 	})
+	return f
+}
+
+func (f *heif) properties(it *item) (l []property) {
+	for _, p := range it.props {
+		if p >= 1 && p <= len(f.props) {
+			l = append(l, f.props[p-1])
+		}
+	}
+	return l
+}
+
+// data reads the bytes of an item, or nil when there are none or more than most.
+func (f *heif) data(it *item, most uint64) ([]byte, error) {
+	var total uint64
+	for _, e := range it.parts {
+		if total += e.n; e.n > most || total > most {
+			return nil, nil
+		}
+	}
+	b := make([]byte, 0, total)
+	for _, e := range it.parts {
+		at := it.base + e.off
+		switch {
+		case it.method == 1 && at+e.n <= uint64(len(f.idat)):
+			b = append(b, f.idat[at:at+e.n]...)
+		case it.method == 0 && at+e.n <= uint64(f.size):
+			part := make([]byte, e.n)
+			if _, err := f.r.Seek(int64(at), io.SeekStart); err != nil {
+				return nil, err
+			}
+			if _, err := io.ReadFull(f.r, part); err != nil {
+				return nil, err
+			}
+			b = append(b, part...)
+		}
+	}
+	return b, nil
+}
+
+func (f *heif) main() (out HEIF, err error) {
+	items, primary := f.items, f.primary
+	var joined []uint32 // items made from others
+	for _, r := range f.refs {
+		if r.kind == "dimg" {
+			joined = append(joined, r.from)
+		}
+	}
 	main := items[primary]
 	if main == nil {
 		return out, errFormat
@@ -188,12 +265,9 @@ func parseHEIF(r io.ReadSeeker, size int64, meta []byte) (HEIF, error) {
 			out.Grid = 0 // tiles without a reference to them: ffmpeg cannot join them either
 		}
 	}
-	for _, p := range main.props {
-		if p < 1 || p > len(props) {
-			continue
-		}
-		b := props[p-1][1].([]byte)
-		switch props[p-1][0].(string) {
+	for _, p := range f.properties(main) {
+		b := p.body
+		switch p.kind {
 		case "ispe":
 			if len(b) >= 12 {
 				out.Width, out.Height = int(binary.BigEndian.Uint32(b[4:])), int(binary.BigEndian.Uint32(b[8:]))
@@ -201,6 +275,8 @@ func parseHEIF(r io.ReadSeeker, size int64, meta []byte) (HEIF, error) {
 		case "colr":
 			if len(b) > 4 && (string(b[:4]) == "prof" || string(b[:4]) == "rICC") {
 				out.Profile = b[4:]
+			} else if len(b) >= 10 && string(b[:4]) == "nclx" {
+				out.Transfer = int(binary.BigEndian.Uint16(b[6:]))
 			}
 		case "irot":
 			if len(b) >= 1 {
@@ -221,29 +297,9 @@ func parseHEIF(r io.ReadSeeker, size int64, meta []byte) (HEIF, error) {
 		if it.kind != "Exif" || len(it.parts) == 0 {
 			continue
 		}
-		var total uint64
-		for _, e := range it.parts {
-			total += e.n
-		}
-		if total < 10 || total > 1<<20 {
-			break
-		}
-		b := make([]byte, 0, total)
-		for _, e := range it.parts {
-			at := it.base + e.off
-			switch {
-			case it.method == 1 && at+e.n <= uint64(len(idat)):
-				b = append(b, idat[at:at+e.n]...)
-			case it.method == 0 && at+e.n <= uint64(size):
-				part := make([]byte, e.n)
-				if _, err := r.Seek(int64(at), io.SeekStart); err != nil {
-					return out, err
-				}
-				if _, err := io.ReadFull(r, part); err != nil {
-					return out, err
-				}
-				b = append(b, part...)
-			}
+		b, err := f.data(it, 1<<20)
+		if err != nil {
+			return out, err
 		}
 		// The item begins with where in it the TIFF header starts.
 		if len(b) >= 4 {

@@ -47,6 +47,7 @@ type Clip struct {
 	Start, Length float64
 	Rate          float64 // frames a second
 	HDR           bool
+	transfer      string // how HDR stores brightness: smpte2084 (PQ) or arib-std-b67 (HLG)
 	Codec, Pix    string // such as h264 and yuv420p
 	Sound         string // such as aac
 	Size          int64
@@ -151,7 +152,9 @@ func (t Tool) Probe(ctx context.Context, path string) (c Clip, err error) {
 				c.Length = d // sound often runs on a little longer
 			}
 			c.square = s.Sample_aspect_ratio == "" || s.Sample_aspect_ratio == "1:1" || s.Sample_aspect_ratio == "0:1"
-			c.HDR = s.Color_transfer == "smpte2084" || s.Color_transfer == "arib-std-b67"
+			if c.HDR = s.Color_transfer == "smpte2084" || s.Color_transfer == "arib-std-b67"; c.HDR {
+				c.transfer = s.Color_transfer
+			}
 			c.same += fmt.Sprint(" v ", s.Codec_name, s.Pix_fmt, s.Width, "x", s.Height, s.Time_base, s.Extradata_hash, c.Rotation)
 		case s.Codec_type == "audio" && !c.Audio:
 			c.Audio, c.Sound = true, s.Codec_name
@@ -250,7 +253,7 @@ func (t Tool) Edit(ctx context.Context, path, out string, r edit.Recipe, done fu
 		if err == nil || ctx.Err() != nil || strings.Contains(err.Error(), "No space left") {
 			return err
 		}
-		if c.HDR || strings.EqualFold(filepath.Ext(out), ".webm") { // encoding would take something away
+		if strings.EqualFold(filepath.Ext(out), ".webm") { // the encoder makes other kinds
 			log.Printf("%s cannot be cut without encoding it: %v", filepath.Base(path), err)
 			return Message("This video cannot be cut there without encoding it. Choose exact cuts.")
 		}
@@ -358,6 +361,13 @@ func finish(out string) []string {
 	return []string{"-y", "file:" + out}
 }
 
+// fresh leaves out what Dolby Vision and HDR10+ say about every picture. It is about
+// the picture before the edit, and players do without.
+const fresh = "sidedata=mode=delete:type=DOVI_RPU_BUFFER,sidedata=mode=delete:type=DOVI_METADATA,sidedata=mode=delete:type=DYNAMIC_HDR_PLUS"
+
+// keeps is how a video that stays HDR is encoded: H.264 is hardly ever played in ten bits.
+var keeps = Spec{Codec: "hevc", Level: Best, Deep: true}
+
 // Screens without HDR, and the H.264 made here, need its brightness brought into their range.
 const flatten = "zscale=t=linear:npl=203" + toSDR
 
@@ -365,6 +375,15 @@ const flatten = "zscale=t=linear:npl=203" + toSDR
 const brighter = "zscale=t=linear:npl=100" + toSDR
 
 const toSDR = ",format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
+
+// ToSDR gives filters for pictures whose brightness is stored as HDR video does, in the numbers of its standard.
+func ToSDR(transfer int) string {
+	name := map[int]string{16: "smpte2084", 18: "arib-std-b67"}[transfer]
+	if name == "" {
+		return ""
+	}
+	return "setparams=color_primaries=bt2020:color_trc=" + name + ":colorspace=bt2020nc," + flatten
+}
 
 // shape gives the filters that turn and crop, and the size that is left.
 func (c Clip) shape(r edit.Recipe) (v []string, cw, ch int) {
@@ -420,7 +439,7 @@ func (t Tool) encode(ctx context.Context, c Clip, out string, r edit.Recipe, par
 	}
 	var v []string
 	if c.HDR {
-		v = append(v, flatten)
+		s.spec, v = keeps, append(v, fresh)
 	}
 	turned, cw, ch := c.shape(r)
 	v = append(v, turned...)
@@ -431,14 +450,20 @@ func (t Tool) encode(ctx context.Context, c Clip, out string, r edit.Recipe, par
 		}
 	}
 	if table := out + ".cube"; !r.Look().Empty() { // last, when there are fewest pixels left
+		defer os.Remove(table)
 		look, err := paint(r, table)
+		from, to, deep, flat := c.matrix(), "bt709", "gbrp10le", "yuv420p" // in ten bits, or skies would show steps
+		if c.HDR {
+			defer os.Remove(table + ".2.cube")
+			look, err = c.paintHDR(r, table)
+			from, to, deep, flat = "bt2020", "bt2020", "gbrp12le", "yuv420p10le"
+		}
 		if err != nil {
 			return err
 		}
-		defer os.Remove(table)
-		if look != nil { // in ten bits, or skies would show steps
-			v = append(v, "scale=flags=bicubic+"+exact+":in_color_matrix="+c.matrix(), "format=gbrp10le")
-			v = append(append(v, look...), "scale=flags=bicubic+"+exact+":out_color_matrix=bt709:out_range=tv", "format=yuv420p")
+		if look != nil {
+			v = append(v, "scale=flags=bicubic+"+exact+":in_color_matrix="+from, "format="+deep)
+			v = append(append(v, look...), "scale=flags=bicubic+"+exact+":out_color_matrix="+to+":out_range=tv", "format="+flat)
 		}
 	}
 	graph.WriteString(";[v0]" + strings.Join(append(v, "null"), ","))
@@ -475,7 +500,7 @@ func JoinExt(l []Clip) string {
 }
 
 // Join puts clips one after the other. Clips of another shape than the first
-// are fitted inside it.
+// are fitted inside it. The result is HDR if all of them are, in the same way.
 func (t Tool) Join(ctx context.Context, l []Clip, out string, done func(float64)) error {
 	total := 0.0
 	for _, c := range l {
@@ -494,13 +519,19 @@ func (t Tool) Join(ctx context.Context, l []Clip, out string, done func(float64)
 	if rate <= 0 || rate > 120 {
 		rate = 30
 	}
+	hdr, pix := l[0].HDR && !slices.ContainsFunc(l, func(c Clip) bool { return c.transfer != l[0].transfer }), "yuv420p"
+	if hdr {
+		s.spec, pix = keeps, "yuv420p10le"
+	}
 	for i, c := range l {
 		s.in = append(s.in, []string{"-i", "file:" + c.Path})
 		fmt.Fprintf(&graph, "[%d:%d]", i, c.video)
-		if c.HDR {
+		if hdr {
+			graph.WriteString(fresh + ",")
+		} else if c.HDR {
 			graph.WriteString(flatten + ",")
 		}
-		fmt.Fprintf(&graph, "scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=%d:%d:-1:-1,setsar=1,fps=%s,format=yuv420p[v%d];", w, h, w, h, secs(rate), i)
+		fmt.Fprintf(&graph, "scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=%d:%d:-1:-1,setsar=1,fps=%s,format=%s[v%d];", w, h, w, h, secs(rate), pix, i)
 		if c.Audio {
 			fmt.Fprintf(&graph, "[%d:a:0]"+steady+",aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration=%s[a%d];", i, secs(c.Length), i)
 		} else {

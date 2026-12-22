@@ -15,18 +15,18 @@ import (
 	"storedit/internal/meta"
 )
 
-var ours = regexp.MustCompile(`^(\d+-[0-9a-f]+(?:-e\d+)?(?:-c)?)(?:-[pfst])?\.(?:jpg|png)$`)
+var ours = regexp.MustCompile(`^(\d+-[0-9a-f]+(?:-e\d+)?(?:-c)?)(-[pfstqg])?\.(?:jpg|png)$`)
 
 // Fill makes every missing grid picture in the background, so that nobody has
 // to wait for one, and deletes pictures of files that are no longer there.
 // It uses half the processor at most and pauses while people are waiting.
 func (m *Maker) Fill(ctx context.Context, all []Source) (made int) {
-	want := make(map[string]struct{}, len(all))
+	want := make(map[string]bool, len(all)) // and whether it is a HEIC
 	for _, s := range all {
-		want[s.file()] = struct{}{}
+		want[s.file()] = meta.IsHEIC(s.Path)
 		if s.Edit > 0 { // the original's pictures stay, for going back to it
 			s.Edit = 0
-			want[s.file()] = struct{}{}
+			want[s.file()] = meta.IsHEIC(s.Path)
 		}
 	}
 	have := map[string]struct{}{}
@@ -44,7 +44,7 @@ func (m *Maker) Fill(ctx context.Context, all []Source) (made int) {
 				}
 				continue
 			}
-			if _, ok := want[filepath.Join(d.Name(), part[1]+".jpg")]; ok {
+			if heic, ok := want[filepath.Join(d.Name(), part[1]+".jpg")]; ok && !(heic && (part[2] == "-p" || part[2] == "-f")) {
 				have[name] = struct{}{}
 			} else {
 				os.Remove(filepath.Join(m.Dir, name))

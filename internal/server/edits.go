@@ -38,7 +38,7 @@ func (s *Server) canEdit(i Item) bool {
 	if i.Kind == meta.Video {
 		return s.Clips.Ready()
 	}
-	return editable[strings.ToLower(filepath.Ext(i.Name))] && i.W > 0 && i.H > 0
+	return (editable[strings.ToLower(filepath.Ext(i.Name))] || meta.IsRAW(i.Name)) && i.W > 0 && i.H > 0
 }
 
 func (s *Server) editedPath(file, edit int64, ext string) string {

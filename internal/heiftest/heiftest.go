@@ -20,6 +20,10 @@ type Picture struct {
 	Taken  string // EXIF date, such as "2024:05:06 07:08:09"
 	Grid   bool   // two tiles side by side, each half as wide
 	Colour string // stands in for a colour profile
+	Gain   string // apple or iso: a second picture half as large that makes its right half brighter, 4 times at most
+
+	gain   string
+	second *tile
 }
 
 type tile struct{ hvcC, frame []byte }
@@ -33,11 +37,22 @@ func Make(ffmpeg, dir string, p Picture) ([]byte, error) {
 		half := itoa(p.W / 2)
 		crops = []string{",crop=" + half + ":" + itoa(p.H) + ":0:0", ",crop=" + half + ":" + itoa(p.H) + ":" + half + ":0"}
 	}
+	if p.Gain != "" {
+		half := itoa(p.W / 4)
+		crops = append(crops, "gain")
+		p.gain = "color=c=black:s=" + itoa(p.W/2) + "x" + itoa(p.H/2) + ",format=gray,drawbox=x=" + half + ":w=" + half + ":c=white:t=fill"
+	}
 	var tiles []tile
 	for _, crop := range crops {
-		mp4 := filepath.Join(dir, "frame.mp4")
-		cmd := exec.Command(ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", picture+crop,
-			"-frames:v", "1", "-c:v", "libx265", "-x265-params", "log-level=none", "-pix_fmt", "yuv420p", "-tag:v", "hvc1", mp4)
+		mp4, what := filepath.Join(dir, "frame.mp4"), []string{picture + crop, "yuv420p"}
+		if crop == "gain" {
+			what = []string{p.gain, "gray"}
+		}
+		cmd := exec.Command(ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", what[0], "-frames:v", "1", "-c:v", "libx265", "-x265-params", "log-level=none", "-pix_fmt", what[1])
+		if crop == "gain" {
+			cmd.Args = append(cmd.Args, "-vf", "scale=out_range=pc,format=gray", "-color_range", "pc")
+		}
+		cmd.Args = append(cmd.Args, "-tag:v", "hvc1", mp4)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return nil, errors.New(string(out))
 		}
@@ -58,6 +73,9 @@ func Make(ffmpeg, dir string, p Picture) ([]byte, error) {
 			return nil, errors.New("no HEVC picture in ffmpeg's file")
 		}
 		tiles = append(tiles, t)
+	}
+	if p.Gain != "" {
+		p.second, tiles = &tiles[len(tiles)-1], tiles[:len(tiles)-1]
 	}
 	return wrap(p, tiles), nil
 }
@@ -138,6 +156,23 @@ func wrap(p Picture, tiles []tile) []byte {
 		first = item{1, "grid", append([]byte{0, 0, 0, byte(len(tiles) - 1)}, append(u16(uint16(p.W)), u16(uint16(p.H))...)...), picture}
 	}
 	items = append([]item{first, {2, "Exif", exifItem, nil}}, items...)
+	var refs [][]byte
+	if g := p.second; g != nil {
+		props := []byte{prop(mk("hvcC", g.hvcC)), prop(ispe(p.W/2, p.H/2))}
+		if p.Gain == "apple" {
+			props = append(props, prop(full("auxC", []byte("urn:com:apple:photo:2020:aux:hdrgainmap\x00"))))
+			items = append(items, item{21, "mime", []byte(`<x HDRGainMap:HDRGainMapHeadroom="4.0"/>`), nil})
+			refs = append(refs, mk("auxl", u16(20), u16(1), u16(1)))
+		} else { // log2 of it goes from 0 to 2
+			b := []byte{0, 0, 0, 0, 0, 0}
+			for _, v := range []uint32{0, 1, 2, 1, 0, 1, 2, 1, 1, 1, 0, 1, 0, 1} {
+				b = append(b, u32(v)...)
+			}
+			items = append(items, item{21, "tmap", b, nil})
+			refs = append(refs, mk("dimg", u16(21), u16(2), u16(1), u16(20)))
+		}
+		items = append(items, item{20, "hvc1", g.frame, props})
+	}
 
 	var infe, ipma [][]byte
 	for _, it := range items {
@@ -149,11 +184,14 @@ func wrap(p Picture, tiles []tile) []byte {
 	iprp := mk("iprp", mk("ipco", bytes.Join(props, nil)), full("ipma", u32(uint32(len(ipma)/3)), bytes.Join(ipma, nil)))
 	var iref []byte
 	if p.Grid {
-		refs := [][]byte{u16(1), u16(uint16(len(tiles)))}
+		to := [][]byte{u16(1), u16(uint16(len(tiles)))}
 		for i := range tiles {
-			refs = append(refs, u16(uint16(3+i)))
+			to = append(to, u16(uint16(3+i)))
 		}
-		iref = full("iref", mk("dimg", refs...))
+		refs = append([][]byte{mk("dimg", to...)}, refs...)
+	}
+	if len(refs) > 0 {
+		iref = full("iref", refs...)
 	}
 	head := func(at int) []byte {
 		loc := [][]byte{{0x44, 0x00}, u16(uint16(len(items)))}

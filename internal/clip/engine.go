@@ -72,7 +72,7 @@ func (t Tool) Detect(ctx context.Context, want string) error {
 	for _, c := range cards {
 		l = append(l, Engine{Kind: "vaapi", Device: c})
 	}
-	if _, err := os.Stat("/dev/nvidia0"); err == nil || runtime.GOOS == "windows" {
+	if found, _ := filepath.Glob("/dev/nvidia[0-9]*"); len(found) > 0 || runtime.GOOS == "windows" {
 		l = append(l, Engine{Kind: "nvenc"})
 	}
 	if runtime.GOOS == "windows" {
@@ -115,7 +115,7 @@ func (t Tool) Detect(ctx context.Context, want string) error {
 			t.gpu.Store(&l[i])
 			return nil
 		}
-		if len(cards) > 0 || want == l[i].Kind { // there is a card, so say why it is not used
+		if runtime.GOOS != "windows" || want == l[i].Kind { // there is a card, so say why it is not used
 			log.Printf("%s cannot be used: %v", l[i].String()+" "+l[i].Device, why[i])
 		}
 	}
@@ -268,11 +268,10 @@ func (e *Engine) wrap(codec, ext string) []string {
 	a := []string{"-tag:v", "hvc1"} // or Apple devices do not play it
 	if e != nil && e.Kind == "vaapi" {
 		// AMD's driver writes other headers in the video than those it tells ffmpeg of, and
-		// hvc1 keeps only the latter, which makes garbage. When ffmpeg does not ask for them
-		// beforehand, the file gets those in the video. (The filter extract_extradata only adds
-		// them as a second description, which ffmpeg reads and browsers do not.)
+		// hvc1 keeps only the latter, which makes garbage. This adds those in the video as a
+		// second description, and mend then takes the wrong one out.
 		// https://gitlab.freedesktop.org/mesa/mesa/-/issues/17159
-		a = append(a, "-flags:v", "-global_header")
+		a = append(a, "-bsf:v", "extract_extradata")
 	}
 	return a
 }
@@ -409,6 +408,11 @@ func tell(args []string) {
 // sound out whether the card made what was asked: some drivers round sizes up
 // or stop early without saying so.
 func (t Tool) sound(ctx context.Context, s shot, out string) error {
+	if e := strings.ToLower(filepath.Ext(out)); s.spec.Codec == "hevc" && (e == ".mp4" || e == ".mov") {
+		if err := mend(out); err != nil {
+			return err
+		}
+	}
 	c, err := t.Probe(ctx, out)
 	if err != nil {
 		return err

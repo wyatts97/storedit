@@ -120,7 +120,7 @@ func TestImportFromImmich(t *testing.T) {
 	var mu sync.Mutex
 	a1, a2, a3 := asset("A1", "Beach.JPG", "2023-07-04T10:00:00.000Z", photo(30, 20)), asset("A2", "IMG_0002.jpg", "2023-07-05T10:00:00.000Z", photo(31, 20)), asset("A3", "old.jpg", "2022-01-02T10:00:00.000Z", photo(32, 20))
 	a4, v4 := asset("A4", "IMG_0004.jpg", "2023-08-01T10:00:00.000Z", photo(33, 20)), asset("V4", "IMG_0004.MOV", "2023-08-01T10:00:00.000Z", []byte("not really a video"))
-	a5, a6, a7 := asset("A5", "copy of mine.jpg", "2021-01-01T00:00:00.000Z", original), asset("A6", "RAW.dng", "2023-01-01T00:00:00.000Z", []byte("raw")), asset("A7", "broken.jpg", "2023-01-01T00:00:00.000Z", photo(34, 20))
+	a5, a6, a7 := asset("A5", "copy of mine.jpg", "2021-01-01T00:00:00.000Z", original), asset("A6", "LAYERS.psd", "2023-01-01T00:00:00.000Z", []byte("layers")), asset("A7", "broken.jpg", "2023-01-01T00:00:00.000Z", photo(34, 20))
 	a1.IsFavorite, a2.Visibility, a3.IsTrashed, v4.Visibility, v4.Type = true, "archive", true, "hidden", "VIDEO"
 	live := "V4"
 	a4.LivePhotoVideoID = &live
@@ -155,7 +155,7 @@ func TestImportFromImmich(t *testing.T) {
 			r.Listed, r.Copied, r.Already, r.Before, r.Albums, r.InAlbums, r.Tags, r.Tagged, r.Favourites, r.Trashed, r.Archived, r.LiveParts, r.Skipped, len(r.Failed))
 	}
 	r := run()
-	if got, want := summary(r), "listed 7 copied 4 already 1 before 0 albums 2/3 tags 3/3 favourites 1 trashed 1 archived 1 live 1 skipped [RAW.dng] failed 1"; got != want {
+	if got, want := summary(r), "listed 7 copied 4 already 1 before 0 albums 2/3 tags 3/3 favourites 1 trashed 1 archived 1 live 1 skipped [LAYERS.psd] failed 1"; got != want {
 		t.Fatalf("first import:\n got %s\nwant %s\n%v", got, want, r.Failed)
 	}
 	if r.Version != "2.4.1" || !strings.Contains(r.Failed[0], "broken.jpg") {
@@ -219,7 +219,7 @@ func TestImportFromImmich(t *testing.T) {
 	albums["al1"] = append(albums["al1"], "A8")
 	mu.Unlock()
 	r = run()
-	if got, want := summary(r), "listed 8 copied 1 already 0 before 5 albums 1/1 tags 0/0 favourites 0 trashed 0 archived 0 live 0 skipped [RAW.dng] failed 1"; got != want {
+	if got, want := summary(r), "listed 8 copied 1 already 0 before 5 albums 1/1 tags 0/0 favourites 0 trashed 0 archived 0 live 0 skipped [LAYERS.psd] failed 1"; got != want {
 		t.Errorf("second import:\n got %s\nwant %s", got, want) // broken.jpg is tried again, and fails again
 	}
 	if _, err := os.Stat(filepath.Join(s.Uploads, importFolder, "2024", "new.jpg")); err != nil {

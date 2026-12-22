@@ -515,6 +515,10 @@ func (t Tool) follows(ctx context.Context, c Clip, out string, parts []stretch, 
 	if err != nil {
 		return err
 	}
+	if c.HDR && !n.HDR { // as older versions made them
+		log.Printf("%s is not HDR, but the original is", filepath.Base(out))
+		return Slipped
+	}
 	speed := cmp.Or(r.Speed, 1)
 	from := 0.0
 	if copied {

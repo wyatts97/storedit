@@ -301,6 +301,7 @@ func better(a, b twin) int {
 	}
 	return cmp.Or(
 		yes(a.edit > 0, b.edit > 0),
+		yes(meta.IsRAW(a.name), meta.IsRAW(b.name)), // has more in it than its picture shows
 		cmp.Compare(b.w*b.h, a.w*a.h),
 		yes(meta.IsHEIC(a.name), meta.IsHEIC(b.name)), // smaller than a JPEG made from it, but the original
 		cmp.Compare(b.size, a.size),

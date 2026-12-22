@@ -7,6 +7,7 @@ services:
       context: .
       args:
         GPU: amd intel # drivers to include: amd, intel, both, or none
+      # target: nvidia # for an NVIDIA card, together with "gpus: all" below
     restart: unless-stopped
     ports:
       - "8420:8420"
@@ -18,7 +19,8 @@ services:
       - /path/to/your/media:/media:ro
       - ./data:/data # the index, accounts, uploads and edits: back this up
     devices:
-      - /dev/dri:/dev/dri # the graphics card; remove these two lines if there is none
+      - /dev/dri:/dev/dri # the graphics card; remove these two lines if there is none, or only an NVIDIA one
+    # gpus: all # NVIDIA cards; the computer needs their driver and the NVIDIA Container Toolkit
     environment:
       STOREDIT_MODE: sandboxed # or live; see your media folder above
       STOREDIT_URL: "" # your https address, such as https://media.example.com

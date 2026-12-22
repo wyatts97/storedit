@@ -120,7 +120,14 @@ and every saved version stays in the file's details, with the original.
 - **Videos:** cut the ends or the middle, light and colour, filters, crop, turn, change speed, remove the sound, or save a
   frame as a photo. Select several videos to join them.
 - **Light, colour and filters** are the same for photos and videos. You see them while a video plays, and holding "Before"
-  shows it without them. An HDR video becomes an ordinary one (SDR) when they are saved, as with every edit that encodes it.
+  shows it without them. While you edit an
+  HDR video, its brightness on your screen can differ a little from the saved one.
+- **HDR stays HDR**, in photos and videos. Edited HDR videos are saved as 10-bit HEVC, and joined ones are HDR when all of
+  them are of the same kind. Dolby Vision becomes plain HDR. Studio videos are ordinary ones (SDR). HDR HEIC photos, such as an
+  iPhone's, light up in browsers and on screens that can show it, and look normal everywhere else.
+- **RAW photos** (DNG, CR2, CR3, NEF, NRW, ARW, RAF, ORF, RW2, PEF and SRW) are shown and edited from the finished picture that
+  the camera put in the file, usually at full size. Some cameras only put a smaller one in. Storedit does not develop the
+  sensor's own data, so edits cannot bring back more than a JPEG would. The RAW file itself never changes, and downloads as it is.
 - **Cutting an MP4 or MOV takes seconds** and loses no quality, because the video is copied. Each kept part then starts at
   the nearest earlier point where that is possible. When parts are joined, only the sound is encoded again, as one piece
   without gaps, so that it stays with the picture. "Exact", light and colour, filters, cropping, mirroring and speed
@@ -178,7 +185,8 @@ select them, then choose More > Compress.
 - **Speed** is how long the processor takes over a video. Slower compresses better: a smaller file at the same CRF. Faster
   saves time, but the file is larger. A graphics card has a speed of its own, so there it only counts when the processor
   has to take over.
-- **Photos** become WebP or JPEG. HEIC works too. PNG pictures become WebP without any loss, unless you turn that off.
+- **Photos** become WebP or JPEG. HEIC works too, but loses its HDR. RAW photos are left alone. PNG pictures become
+  WebP without any loss, unless you turn that off.
 - **Size limit** lowers the quality of files that would otherwise stay large, such as grainy videos.
 - **Extra ffmpeg arguments** takes encoder options, such as `-x265-params aq-mode=3` or `-maxrate 20M`. Filters and file
   names are refused, because they could reach other files on the server.
@@ -244,7 +252,7 @@ photos, the first fills the background and the others go along the bottom.
 
 Keys: Delete removes, Ctrl+D duplicates, Ctrl+C, X and V copy, cut and paste, Ctrl+A picks all. The arrows move a pixel, or
 ten with Shift. `[` and `]` move a layer down or up, Enter types in a text layer and Escape lets go. Designs need a window
-at least 900 pixels wide. RAW files and healing are not there yet.
+at least 900 pixels wide. Healing is not there yet.
 
 ## Where new files go
 
@@ -349,7 +357,7 @@ What comes over:
 | The moving part of a live or motion photo | Copied and hidden; the photo is shown |
 
 A file the library has already, byte for byte, is not copied again: the album and tags go on the one you have. Kinds of
-file Storedit does not show yet, such as RAW photos, stay in Immich and are listed.
+file Storedit does not show stay in Immich and are listed.
 
 Import once for each person with photos in Immich, with their own key. Importing again copies only what is new since, with
 its albums and tags, and leaves alone what you changed in Storedit; a file you deleted in Storedit is not copied back.

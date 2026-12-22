@@ -46,7 +46,11 @@ drivers. The choices are in `compose.yaml`:
 
 - **Graphics card.** Storedit tries an AMD or Intel card when it starts, and uses the processor if it does not work.
   **Settings > Converting** shows which one it is. `GPU: amd` or `GPU: intel` leaves out the other driver, and `none` leaves out both.
-  Remove the `devices` lines if the computer has no `/dev/dri`. NVIDIA cards are not supported in this image.
+  Remove the `devices` lines if the computer has no `/dev/dri`.
+- **NVIDIA card.** Install the NVIDIA driver and the
+  [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) on
+  the computer. In `compose.yaml`, take the `#` off `target: nvidia` and `gpus: all`, and remove the `devices` lines. This image is
+  built on Debian. It has not been tried on a real card yet, so look at **Settings > Converting** after the first start.
 - **Who owns the files.** The container gives up root as soon as it starts, and runs as `STOREDIT_USER`. That user needs to
   be able to read your media folder, and to write to it in live mode.
 
@@ -75,7 +79,7 @@ Storedit prints a link in the terminal for creating your account. Open that.
 | `-uploads` | Where uploads and finished videos go when sandboxed, and Storedit's working files in both modes. Default: `uploads` inside the data folder. Keep it outside the media folder |
 | `-addr` | Address to listen on. Default: only this computer, port 8420 |
 | `-url` | The address people open, if it is behind a proxy |
-| `-gpu` | What encodes videos: `auto` (default), `off`, `vaapi` (AMD and Intel on Linux), `qsv` (Intel), `nvenc` (NVIDIA, not tested yet) or `amf` (AMD on Windows, not tested yet) |
+| `-gpu` | What encodes videos: `auto` (default), `off`, `vaapi` (AMD and Intel on Linux), `qsv` (Intel), `nvenc` (NVIDIA, not tested on a card yet) or `amf` (AMD on Windows, not tested yet) |
 | `-every` | How often to look for new files while Storedit is used. Default: `1h`. When nobody has used it for that long, it rests, and looks as soon as someone opens it. With a rule in **Settings > Converting** it never rests |
 | `-user` | User and group to run as when started by root, such as `1000:1000`. Not on Windows |
 | `-reset-password NAME` | Gives an account a new password, prints it and stops |
@@ -119,7 +123,7 @@ Everything goes back to how it was then, and everyone has to sign in again. File
 tags and edits they were given. The database it replaces goes into `copies` as well, so you can change your mind. To go
 back to an older version of Storedit, restore the copy named `before-update` first, then start that version.
 
-JPEG, PNG, GIF, WebP and HEIC photos and MP4, MOV, M4V, MKV and WebM videos are shown. HEIC photos need ffmpeg, as videos
+JPEG, PNG, GIF, WebP, HEIC and [RAW](guide.md#edit) photos and MP4, MOV, M4V, MKV and WebM videos are shown. HEIC photos need ffmpeg, as videos
 do; browsers are given a JPEG, and downloads are the original file.
 
 ## Coming from Immich

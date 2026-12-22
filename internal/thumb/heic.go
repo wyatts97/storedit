@@ -8,31 +8,17 @@ import (
 	"fmt"
 	"image"
 	"io"
-	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 
+	"storedit/internal/clip"
 	"storedit/internal/meta"
 )
 
 // heicFFmpeg draws HEIC photos: Go has no HEVC decoder of its own.
 var heicFFmpeg string
-
-// heicConfig reads the size of a HEIC photo as it is shown, from its header alone.
-func heicConfig(f *os.File) (image.Config, meta.HEIF, error) {
-	st, err := f.Stat()
-	if err != nil {
-		return image.Config{}, meta.HEIF{}, err
-	}
-	h, err := meta.ReadHEIF(f, st.Size())
-	if err != nil {
-		return image.Config{}, h, err
-	}
-	w, ht, _ := h.Shown()
-	return image.Config{Width: w, Height: ht}, h, nil
-}
 
 // decodeHEIC has ffmpeg draw a HEIC photo the way up it is shown, at w by h or within it.
 // ffmpeg joins the tiles that phones store a photo in, and turns it.
@@ -47,6 +33,9 @@ func decodeHEIC(path string, h meta.HEIF, w, ht int) (*image.RGBA, error) {
 	scale := "null"
 	if w < sw || ht < sh {
 		scale = fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic", w, ht)
+	}
+	if t := clip.ToSDR(h.Transfer); t != "" { // some cameras store photos as HDR video stores its pictures
+		scale += "," + t
 	}
 	switch {
 	case h.Grid != 0: // the tiles come joined as a group of streams, which takes a filter of its own
