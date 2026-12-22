@@ -189,7 +189,8 @@ func resizeWith(flat string, c Clip, side int, fps float64, spec Spec) shot {
 		s.plain = false
 	}
 	if c.Audio {
-		s.after = "[0:a:0]aformat=channel_layouts=stereo|mono[a]"
+		s.after = "[0:a:0]" + steady + ",aformat=channel_layouts=stereo|mono[a]"
+		s.sound = c.kbits(0, 192)
 	}
 	return s
 }
@@ -199,10 +200,10 @@ func (t Tool) repack(ctx context.Context, c Clip, out string, done func(float64)
 	if c.Codec == "hevc" {
 		args = append(args, "-tag:v", "hvc1")
 	}
-	if c.Sound == "aac" {
+	if t.listen(ctx, &c); c.Sound == "aac" && !c.gaps[0] {
 		args = append(args, "-c:a", "copy")
 	} else {
-		args = append(args, "-c:a", "aac", "-b:a", "192k", "-ac", "2")
+		args = append(args, "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-filter:a", steady)
 	}
 	return t.run(ctx, append(append(args, nameless...), finish(out)...), c.Length, done)
 }

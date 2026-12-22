@@ -548,7 +548,7 @@ func (t Tool) mix(ctx context.Context, p *Timeline, known map[string]Clip, out s
 			}
 			long := float64(c.to-c.At) / fps
 			in = append(in, "-vn", "-ss", secs(c.From), "-t", secs(long*c.Speed+0.1), "-i", "file:"+c.Path)
-			v := []string{"aresample=48000:async=1:first_pts=0", "aformat=sample_fmts=fltp:channel_layouts=stereo", "asetpts=PTS-STARTPTS"}
+			v := []string{"aresample=48000:async=1:first_pts=0:min_hard_comp=0.03", "aformat=sample_fmts=fltp:channel_layouts=stereo", "asetpts=PTS-STARTPTS"}
 			for left := c.Speed; math.Abs(left-1) > 1e-6; {
 				step := min(2, max(0.5, left))
 				v = append(v, "atempo="+secs(step))

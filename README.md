@@ -60,7 +60,7 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 **Editing**
 - Photos: light, colour, filters, crop, straighten, turn and mirror
 - Videos: trim, cut out the middle, crop, turn, speed, mute, join clips, save a frame
-- Lossless MP4 cuts in seconds; every version kept, the original always one click away
+- MP4 cuts in seconds without touching the picture; sound checked to be in step; every version kept, the original always one click away
 
 **Convert and share**
 - Compress videos and photos with your own settings, from three presets to CRF, bitrate, codec and ffmpeg options: see the saving before you start

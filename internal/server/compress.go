@@ -220,6 +220,9 @@ func (s *Server) compressOne(ctx context.Context, i Item, in compression, tmp fu
 	if err := s.untouched(ctx, i); err != nil {
 		return err
 	}
+	if err := s.inStep(ctx, i); err != nil {
+		return err
+	}
 	info, out := meta.Info{Orientation: 1}, ""
 	var doubt clip.Doubt
 	defer func() { os.Remove(out) }()

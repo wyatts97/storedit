@@ -9,10 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -53,6 +55,10 @@ type Clip struct {
 	Sounds        []string // the kind of every sound track
 	Texts         []string // the kind of every subtitle track
 	rates         []int    // bits a second of every sound track, 0 when the file does not say
+	channels      []int    // of every sound track
+	gaps          []bool   // the sound tracks that must not be copied, once listen has looked
+	late          float64  // seconds from the start of the file to the first picture
+	whole         float64  // seconds until the last of its streams ends
 	square        bool     // its pixels are, as nearly all are
 	video         int      // stream number
 	Audio         bool
@@ -75,12 +81,12 @@ func (t Tool) Probe(ctx context.Context, path string) (c Clip, err error) {
 			Tags                       map[string]string
 		}
 		Streams []struct {
-			Index                                                                                   int
-			Codec_type, Codec_name, Pix_fmt, Color_transfer, Color_space, Avg_frame_rate, Time_base string
-			Extradata_hash, Sample_rate, Duration, Sample_aspect_ratio, Bit_rate, Nb_frames         string
-			Width, Height, Channels                                                                 int
-			Disposition                                                                             struct{ Attached_pic int }
-			Side_data_list                                                                          []struct{ Rotation float64 }
+			Index                                                                                       int
+			Codec_type, Codec_name, Pix_fmt, Color_transfer, Color_space, Avg_frame_rate, Time_base     string
+			Extradata_hash, Sample_rate, Duration, Start_time, Sample_aspect_ratio, Bit_rate, Nb_frames string
+			Width, Height, Channels                                                                     int
+			Disposition                                                                                 struct{ Attached_pic int }
+			Side_data_list                                                                              []struct{ Rotation float64 }
 		}
 	}
 	if err := json.Unmarshal(b, &in); err != nil {
@@ -90,6 +96,10 @@ func (t Tool) Probe(ctx context.Context, path string) (c Clip, err error) {
 	c.Length, _ = strconv.ParseFloat(in.Format.Duration, 64)
 	c.Start, _ = strconv.ParseFloat(in.Format.Start_time, 64)
 	c.Size, _ = strconv.ParseInt(in.Format.Size, 10, 64)
+	if e := strings.ToLower(filepath.Ext(path)); (e == ".mkv" || e == ".webm") && c.Start > 0 && c.Length > c.Start {
+		c.Length -= c.Start // these say when they end
+	}
+	c.whole = c.Length
 	tag := func(names ...string) string {
 		for _, n := range names {
 			for k, v := range in.Format.Tags {
@@ -111,7 +121,7 @@ func (t Tool) Probe(ctx context.Context, path string) (c Clip, err error) {
 		switch s.Codec_type {
 		case "audio":
 			n, _ := strconv.Atoi(s.Bit_rate)
-			c.Sounds, c.rates = append(c.Sounds, s.Codec_name), append(c.rates, n)
+			c.Sounds, c.rates, c.channels = append(c.Sounds, s.Codec_name), append(c.rates, n), append(c.channels, s.Channels)
 		case "subtitle":
 			c.Texts = append(c.Texts, s.Codec_name)
 		}
@@ -119,6 +129,9 @@ func (t Tool) Probe(ctx context.Context, path string) (c Clip, err error) {
 		case s.Codec_type == "video" && c.video < 0 && s.Disposition.Attached_pic == 0:
 			c.video, c.W, c.H, c.Codec, c.Pix = s.Index, s.Width, s.Height, s.Codec_name, s.Pix_fmt
 			c.colours = s.Color_space
+			if v, err := strconv.ParseFloat(s.Start_time, 64); err == nil {
+				c.late = max(0, v-c.Start)
+			}
 			c.Bits, _ = strconv.Atoi(s.Bit_rate)
 			c.Frames, _ = strconv.Atoi(s.Nb_frames)
 			for _, d := range s.Side_data_list {
@@ -158,8 +171,17 @@ func (t Tool) Probe(ctx context.Context, path string) (c Clip, err error) {
 func (t Tool) Keyframe(ctx context.Context, path string, at float64) (float64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	b, err := t.output(ctx, t.FFprobe, "-v", "error", "-select_streams", "v:0", "-read_intervals", secs(at)+"%+#1",
-		"-show_entries", "packet=pts_time", "-of", "csv=p=0", "file:"+path)
+	c, err := t.Probe(ctx, path)
+	if err != nil {
+		return 0, err
+	}
+	return t.keyframe(ctx, c, at)
+}
+
+func (t Tool) keyframe(ctx context.Context, c Clip, at float64) (float64, error) {
+	// Just after, so that asking for a keyframe gives that one and not the one before.
+	b, err := t.output(ctx, t.FFprobe, "-v", "error", "-select_streams", strconv.Itoa(c.video), "-read_intervals", secs(c.Start+at+0.001)+"%+#1",
+		"-show_entries", "packet=pts_time", "-of", "csv=p=0", "file:"+c.Path)
 	if err != nil {
 		return 0, err
 	}
@@ -168,7 +190,7 @@ func (t Tool) Keyframe(ctx context.Context, path string, at float64) (float64, e
 	if err != nil {
 		return 0, errors.New("no cutting point found")
 	}
-	return max(0, v), nil
+	return max(0, v-c.Start), nil
 }
 
 // Copies says whether an edit can be made without encoding the video again.
@@ -176,14 +198,13 @@ func Copies(r edit.Recipe, path string) bool {
 	if r.Exact || r.Crop != nil || r.Flip || r.Speed != 0 {
 		return false
 	}
-	if r.Turn != 0 { // these files can say "show me turned"
-		switch strings.ToLower(filepath.Ext(path)) {
-		case ".mp4", ".m4v", ".mov":
-		default:
-			return false
-		}
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".mp4", ".m4v", ".mov":
+		return true
+	case ".mkv", ".webm":
+		return r.Turn == 0 // these files cannot say "show me turned"
 	}
-	return true
+	return r.Turn == 0 && (len(r.Parts) == 0 || len(r.Parts) == 1 && r.Parts[0][0] == 0)
 }
 
 // Ext is the kind of file an edit makes.
@@ -201,7 +222,7 @@ func (t Tool) Edit(ctx context.Context, path, out string, r edit.Recipe, done fu
 	if err != nil {
 		return err
 	}
-	parts, total := r.Parts, 0.0
+	parts := slices.Clone(r.Parts)
 	if len(parts) == 0 {
 		parts = [][2]float64{{0, c.Length}}
 	}
@@ -210,36 +231,67 @@ func (t Tool) Edit(ctx context.Context, path, out string, r edit.Recipe, done fu
 		if parts[i][1]-parts[i][0] < 0.001 {
 			return errors.New("one of the parts is past the end of the video")
 		}
-		total += parts[i][1] - parts[i][0]
 	}
-	if !Copies(r, path) {
-		return t.encode(ctx, c, out, r, parts, total, done)
+	heard := func(parts []stretch, copied bool) error {
+		if r.Mute {
+			return nil
+		}
+		return t.inStep(ctx, c, out, parts, r.Speed, copied)
+	}
+	if Copies(r, path) {
+		l, err := t.cuts(ctx, c, parts)
+		if err == nil {
+			err = t.copied(ctx, c, out, r, l, done)
+		}
+		if err == nil {
+			err = heard(l, true)
+		}
+		if err == nil || ctx.Err() != nil || strings.Contains(err.Error(), "No space left") {
+			return err
+		}
+		if c.HDR || strings.EqualFold(filepath.Ext(out), ".webm") { // encoding would take something away
+			log.Printf("%s cannot be cut without encoding it: %v", filepath.Base(path), err)
+			return Message("This video cannot be cut there without encoding it. Choose exact cuts.")
+		}
+		log.Printf("%s cannot be cut without encoding it (%v), so it is encoded", filepath.Base(path), err)
+	}
+	if err := t.encode(ctx, c, out, r, parts, total(stretches(parts)), done); err != nil {
+		return err
+	}
+	return heard(stretches(parts), false)
+}
+
+// copied makes an edit that leaves the pictures as they are.
+func (t Tool) copied(ctx context.Context, c Clip, out string, r edit.Recipe, parts []stretch, done func(float64)) error {
+	total := total(parts)
+	if spliced(c.Path, parts) {
+		turned, l := c.Rotation-90*r.Turn, make([]Clip, len(parts))
+		for i := range l {
+			l[i] = c
+		}
+		if err := t.splice(ctx, l, parts, out, &turned, r.Mute, done); err != nil {
+			return err
+		}
+		n, err := t.Probe(ctx, out)
+		if err == nil && math.Abs(n.Length-total) > 0.3 {
+			err = fmt.Errorf("it lasts %.2f s in place of %.2f", n.Length, total)
+		}
+		if err == nil {
+			err = t.tidy(ctx, n, parts)
+		}
+		return err
 	}
 	var args []string
 	stream := strconv.Itoa(c.video)
 	if r.Turn != 0 {
 		args = append(args, "-display_rotation:v:0", strconv.Itoa(half(c.Rotation-90*r.Turn)))
 	}
-	if len(parts) == 1 {
-		if a := parts[0][0]; a > 0 {
-			args = append(args, "-ss", secs(a+0.001)) // just after, or rounding could land on the keyframe before
-		}
-		args = append(args, "-i", "file:"+path)
-		if len(r.Parts) > 0 {
-			args = append(args, "-t", secs(total))
-		}
-	} else {
-		list := []entry{}
-		for _, p := range parts {
-			list = append(list, entry{path, c.Start + p[0], c.Start + p[1]})
-		}
-		f, err := writeList(out, list)
-		if err != nil {
-			return err
-		}
-		defer os.Remove(f)
-		stream = "v:0"
-		args = append(args, "-f", "concat", "-safe", "0", "-i", "file:"+f)
+	if a := parts[0].from; a > 0 {
+		args = append(args, "-ss", secs(a+0.001)) // just after, or rounding could land on the keyframe before
+	}
+	args = append(args, "-i", "file:"+c.Path)
+	if len(r.Parts) > 0 {
+		args = append(args, "-t", secs(total))
 	}
 	args = append(args, "-map", "0:"+stream, "-c", "copy", "-avoid_negative_ts", "make_zero")
 	if r.Mute {
@@ -252,7 +304,8 @@ func (t Tool) Edit(ctx context.Context, path, out string, r edit.Recipe, done fu
 
 type entry struct {
 	path    string
-	in, out float64 // out 0: to the end
+	in, out float64 // out 0: all of it
+	long    float64 // until the next one starts, 0: as long as it is
 }
 
 func writeList(out string, l []entry) (string, error) {
@@ -266,6 +319,9 @@ func writeList(out string, l []entry) (string, error) {
 		fmt.Fprintf(&b, "file 'file:%s'\n", strings.ReplaceAll(filepath.ToSlash(p), "'", `'\''`))
 		if e.out > 0 {
 			fmt.Fprintf(&b, "inpoint %s\noutpoint %s\n", secs(e.in), secs(e.out))
+		}
+		if e.long > 0 {
+			fmt.Fprintf(&b, "duration %s\n", secs(e.long))
 		}
 	}
 	name := out + ".txt"
@@ -309,7 +365,8 @@ func (t Tool) encode(ctx context.Context, c Clip, out string, r edit.Recipe, par
 		s.in = append(s.in, in)
 		fmt.Fprintf(&pads, "[%d:%d]", i, c.video)
 		if sound {
-			fmt.Fprintf(&pads, "[%d:a:0]", i)
+			fmt.Fprintf(&graph, "[%d:a:0]%s[s%d];", i, piece(p[1]-p[0]), i)
+			fmt.Fprintf(&pads, "[s%d]", i)
 		}
 	}
 	a := 0
@@ -359,6 +416,7 @@ func (t Tool) encode(ctx context.Context, c Clip, out string, r edit.Recipe, par
 			l = append(l, "atempo="+secs(step))
 			left /= step
 		}
+		s.sound = c.kbits(0, 192)
 		s.after = "[a0]" + strings.Join(append(l, "anull"), ",") + "[a]"
 	}
 	s.graph, s.w, s.h, s.total = graph.String(), cw, ch, total/speed
@@ -391,21 +449,11 @@ func (t Tool) Join(ctx context.Context, l []Clip, out string, done func(float64)
 		total += c.Length
 	}
 	if Alike(l) {
-		list := []entry{}
-		for _, c := range l {
-			list = append(list, entry{path: c.Path})
+		parts := make([]stretch, len(l))
+		for i, c := range l {
+			parts[i].to = max(c.whole, c.Length)
 		}
-		f, err := writeList(out, list)
-		if err != nil {
-			return err
-		}
-		defer os.Remove(f)
-		args := []string{"-f", "concat", "-safe", "0"}
-		if l[0].Rotation != 0 {
-			args = append(args, "-display_rotation:v:0", strconv.Itoa(half(l[0].Rotation)))
-		}
-		args = append(args, "-i", "file:"+f, "-map", "0:v:0", "-map", "0:a?", "-c", "copy")
-		return t.run(ctx, append(args, finish(out)...), total, done)
+		return t.splice(ctx, l, parts, out, &l[0].Rotation, false, done)
 	}
 	s := shot{spec: Spec{Codec: "h264", Level: Best}, total: total}
 	var graph, pads strings.Builder
@@ -421,7 +469,7 @@ func (t Tool) Join(ctx context.Context, l []Clip, out string, done func(float64)
 		}
 		fmt.Fprintf(&graph, "scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=%d:%d:-1:-1,setsar=1,fps=%s,format=yuv420p[v%d];", w, h, w, h, secs(rate), i)
 		if c.Audio {
-			fmt.Fprintf(&graph, "[%d:a:0]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration=%s[a%d];", i, secs(c.Length), i)
+			fmt.Fprintf(&graph, "[%d:a:0]"+steady+",aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration=%s[a%d];", i, secs(c.Length), i)
 		} else {
 			fmt.Fprintf(&graph, "anullsrc=r=48000:cl=stereo,atrim=duration=%s[a%d];", secs(c.Length), i)
 		}

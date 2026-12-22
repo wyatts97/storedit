@@ -190,6 +190,30 @@ func (s *Server) show(ctx context.Context, l []choice) error {
 	return nil
 }
 
+// inStep makes sure that the sound of an edited video belongs to its picture,
+// before the original goes. If not, the edit is made again.
+func (s *Server) inStep(ctx context.Context, i Item) error {
+	if i.Kind != meta.Video || i.Edit == 0 {
+		return nil
+	}
+	r, err := edit.Read([]byte(i.body))
+	if err != nil {
+		return err
+	}
+	if err = s.Clips.InStep(ctx, s.path(i), s.current(i), r); !errors.Is(err, clip.Slipped) {
+		return err
+	}
+	ctx = context.WithoutCancel(ctx)
+	var id int64 // a new version, as browsers may have kept the file of this one
+	if err := s.Store.W.QueryRowContext(ctx, `INSERT INTO edits (file, body, by, made) SELECT file, body, by, unixepoch() FROM edits WHERE id = ? RETURNING id`, i.Edit).Scan(&id); err != nil {
+		return err
+	}
+	if _, err := s.queue(ctx, "edit", i.ID, id, "{}", i.Name); err != nil {
+		return err
+	}
+	return clip.Message("The sound of this edit was out of step with its picture, so Storedit is making the edit again. Try again when that is done.")
+}
+
 // finalize makes the edited video the only file. It takes the place of the
 // original, which goes to the trash without its edits.
 func (s *Server) finalize(w http.ResponseWriter, r *http.Request) {
@@ -232,6 +256,9 @@ func (s *Server) finalizeOne(ctx context.Context, i Item) (int64, error) {
 	made := s.current(i)
 	c, err := s.Clips.Probe(ctx, made) // it has to be there, and whole enough to read
 	if err != nil {
+		return 0, err
+	}
+	if err := s.inStep(ctx, i); err != nil {
 		return 0, err
 	}
 	key, err := sample(s.path(i), i.Size)

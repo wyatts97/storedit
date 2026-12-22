@@ -82,8 +82,11 @@ and every saved version stays in the file's details, with the original.
 - **Videos:** cut the ends or the middle, crop, turn, change speed, remove the sound, or save a frame as a photo. Select
   several videos to join them.
 - **Cutting an MP4 or MOV takes seconds** and loses no quality, because the video is copied. Each kept part then starts at
-  the nearest earlier point where that is possible. "Exact", cropping, mirroring and speed encode the video again, which
+  the nearest earlier point where that is possible. When parts are joined, only the sound is encoded again, as one piece
+  without gaps, so that it stays with the picture. "Exact", cropping, mirroring and speed encode the video again, which
   is slower. Both go before big jobs such as compressing ([how](#what-is-being-made)), and go on after a restart.
+- **Sound is checked against the original** after every edit, and again before you finalize or compress it. If it is out
+  of step, the original stays. An edit from an older version is made again first, and the message tells you when.
 - **Edited videos take space.** Each version is a file of its own. Versions no longer shown are removed after a day, and
   made again if you go back to them.
 - **Finalize**, under Edits in a video's details, makes the edit you see the only file. It keeps the albums, tags,
@@ -136,7 +139,7 @@ select them, then choose More > Compress.
 - **Extra ffmpeg arguments** takes encoder options, such as `-x265-params aq-mode=3` or `-maxrate 20M`. Filters and file
   names are refused, because they could reach other files on the server.
 - **What is being made** shows in the corner. The arrow folds it into a small line, which is how it starts on a phone.
-- **A result that may be damaged or cut short** never replaces the original. It is kept in **Converted**, so you can check it.
+- **A result that may be damaged, cut short or out of step with its sound** never replaces the original. It is kept in **Converted**, so you can check it.
   The list at the bottom says why, and the server log has the ffmpeg command.
 - **Replace leaves the original alone** when the result is not smaller.
 - **Some things can get lost**: Dolby Vision becomes plain HDR, and subtitles only stay in some containers. Estimate says so.

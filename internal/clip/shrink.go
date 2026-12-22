@@ -121,6 +121,7 @@ func (t Tool) Shrink(ctx context.Context, path, out string, w Settings, done fun
 	if err != nil {
 		return err
 	}
+	t.listen(ctx, &c)
 	k := c.tracks(w, out)
 	rest := append([]string{}, k.args...)
 	if w.Strip {
@@ -218,6 +219,13 @@ func (t Tool) stands(ctx context.Context, c Clip, w Settings, s shot, sound int,
 	if why != "" {
 		return Doubt{why, fmt.Sprintf("Made %+v from %+v", n, c)}
 	}
+	if sound > 0 {
+		if err := t.inStep(ctx, c, out, []stretch{{to: c.Length}}, 1, false); errors.Is(err, Slipped) {
+			return Doubt{"The sound may be out of step with the picture.", ""}
+		} else if err != nil {
+			return err
+		}
+	}
 	if !w.same(c) {
 		return nil
 	}
@@ -272,6 +280,7 @@ func (t Tool) Try(ctx context.Context, path, dir string, w Settings) (x Trial, e
 	if err != nil {
 		return x, err
 	}
+	t.listen(ctx, &c)
 	k := c.tracks(w, out)
 	x.Lost = c.lost(w, k)
 	sound := float64(k.bits) * c.Length / 8

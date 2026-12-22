@@ -149,7 +149,7 @@ func TestSDR(t *testing.T) {
 			t.Errorf("got %+v, %v", c, err)
 		}
 		for _, x := range []string{"zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p",
-			"-c:v libx264 -preset slow -crf 19", "-c:a aac -b:a 192k", "-movflags +faststart"} {
+			"-c:v libx264 -preset slow -crf 19", "-c:a aac -b:a 128k", "-movflags +faststart"} {
 			if !strings.Contains(said.String(), x) {
 				t.Errorf("not asked for %s: %s", x, said.String())
 			}

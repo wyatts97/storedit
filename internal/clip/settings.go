@@ -182,7 +182,7 @@ func (c Clip) tracks(w Settings, out string) (t tracks) {
 			t.bits -= c.rates[n]
 			continue
 		}
-		if k == "" || k == "none" || k == "unknown" || k == "apac" { // ffmpeg cannot read these
+		if silent(k) {
 			t.bits -= c.rates[n]
 			if l := "Spatial audio is left out."; !slices.Contains(t.lost, l) {
 				t.lost = append(t.lost, l)
@@ -193,7 +193,7 @@ func (c Clip) tracks(w Settings, out string) (t tracks) {
 		t.args = append(t.args, "-map", "0:a:"+strconv.Itoa(n))
 		t.sound++
 		if to == "copy" {
-			if hold.copy == nil || slices.Contains(hold.copy, k) {
+			if (hold.copy == nil || slices.Contains(hold.copy, k)) && (n >= len(c.gaps) || !c.gaps[n]) {
 				t.args = append(t.args, "-c"+at, "copy")
 				continue
 			}
@@ -205,14 +205,19 @@ func (c Clip) tracks(w Settings, out string) (t tracks) {
 			if rate == 0 {
 				rate = 192
 			}
+			if one := w.Channels == 1 || w.Channels == 0 && c.channels[n] == 1; to == "aac" && one {
+				rate = min(rate, 128) // see kbits
+			}
 			t.args = append(t.args, "-b"+at, strconv.Itoa(rate)+"k")
 			if c.rates[n] > 0 {
 				t.bits += rate*1000 - c.rates[n]
 			}
 		}
+		filter := steady
 		if to == "opus" { // it is particular about how the speakers are named
-			t.args = append(t.args, "-filter"+at, "aformat=channel_layouts=7.1|5.1|stereo|mono")
+			filter += ",aformat=channel_layouts=7.1|5.1|stereo|mono"
 		}
+		t.args = append(t.args, "-filter"+at, filter)
 		if w.Channels > 0 {
 			t.args = append(t.args, "-ac"+at, strconv.Itoa(w.Channels))
 		}

@@ -142,7 +142,7 @@ export function VideoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindP
               <h3>Where it cuts</h3>
               <Switch label="Where it cuts" value={r.exact ? "exact" : "fast"} items={[["fast", "Nearest"], ["exact", "Exact"]]}
                 onChange={(v) => { set({ ...r, exact: v === "exact" }); if (v === "fast") for (const k of parts.keys()) setTimeout(() => void settle(k)); }} />
-              <p className="hint">{r.exact ? "Exact frame. Saving takes longer." : "Starts snap to the nearest keyframe. Saving is instant and lossless."}</p>
+              <p className="hint">{r.exact ? "Exact frame. Saving takes longer." : "Starts snap to the nearest keyframe. Quick, and the picture stays as it is."}</p>
             </>}
           </div>
         )}
@@ -162,7 +162,7 @@ export function VideoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindP
         )}
         {cropping && <CropPanel video r={r} w={w} h={h} lock={lock} onLock={setLock} onChange={(x) => set(x, "crop")} />}
       </div>
-      {edits.changed && <p className="hint outcome"><strong>{tenths(lasts(r, length))} long.</strong> {fast ? "Saves instantly, lossless." : "Saving takes a while."}</p>}
+      {edits.changed && <p className="hint outcome"><strong>{tenths(lasts(r, length))} long.</strong> {fast ? "Saves quickly, with the picture as it is." : "Saving takes a while."}</p>}
     </>
   );
   return (

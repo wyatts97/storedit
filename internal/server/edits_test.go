@@ -372,3 +372,47 @@ func TestFinalize(t *testing.T) {
 		t.Errorf("restored: %v", o)
 	}
 }
+
+// An edit whose sound has slipped is made again, and never takes the place of the original.
+func TestFinalizeInStep(t *testing.T) {
+	tool := clip.Find()
+	if !tool.Ready() {
+		t.Skip("ffmpeg is not installed")
+	}
+	h, s, _ := start(t)
+	api := h.URL + "/api/"
+	s.Clips, s.Thumbs.FFmpeg, s.Live = tool, tool.FFmpeg, true
+	run := func(args ...string) {
+		t.Helper()
+		if b, err := exec.Command(tool.FFmpeg, append([]string{"-v", "error", "-y"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, b)
+		}
+	}
+	src := filepath.Join(s.Root, "clip.mp4")
+	run("-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=12", "-f", "lavfi", "-i", "aevalsrc='(0.05+pow(sin(t*1.7)*sin(t*2.9+1),2))*(random(0)-0.5)':s=44100:c=stereo:d=12",
+		"-c:v", "libx264", "-preset", "ultrafast", "-g", "30", "-pix_fmt", "yuv420p", "-c:a", "aac", src)
+	if err := s.Rescan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	work(t, s)
+	must(t, "POST", api+"items/2/edits", `{"parts":[[0,4],[6,11]]}`)
+	idle(t, api)
+	l, _ := filepath.Glob(filepath.Join(s.Uploads, ".edited", "*.mp4"))
+	if len(l) != 1 {
+		t.Fatalf("made %v", l)
+	}
+	late := filepath.Join(t.TempDir(), "late.mp4") // as older versions could make it
+	run("-i", l[0], "-c:v", "copy", "-af", "adelay=250:all=1", late)
+	b, _ := os.ReadFile(late)
+	if err := os.WriteFile(l[0], b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if c, b, _ := do(t, "POST", api+"items/2/final", "{}"); c != 422 || !strings.Contains(b, "out of step") {
+		t.Fatalf("finalizing it: %d %s", c, b)
+	}
+	idle(t, api)
+	if i := must(t, "GET", api+"items/2", ""); i["edit"] != 2.0 {
+		t.Errorf("it was not made again: %v", i)
+	}
+	must(t, "POST", api+"items/2/final", "{}")
+}
