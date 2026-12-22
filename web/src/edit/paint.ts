@@ -23,14 +23,15 @@ void main() {
   result = vec4(v.rgb * v.a, v.a);
 }`;
 
-/** Draws an edited photo with the graphics card, fast enough to follow a slider. */
+/** Draws an edited photo, or a moment of a video, with the graphics card, fast enough to follow a slider. */
 export class Paint {
   private gl: WebGL2RenderingContext;
   private set: (name: string) => WebGLUniformLocation | null;
   private of = "";
-  constructor(private canvas: HTMLCanvasElement, private photo: HTMLImageElement) {
+  /** w and h are the size of the picture, upright. */
+  constructor(private canvas: HTMLCanvasElement, first: TexImageSource, private w: number, private h: number) {
     const gl = canvas.getContext("webgl2", { antialias: false });
-    if (!gl) throw new Error("This browser has WebGL switched off, which editing photos needs.");
+    if (!gl) throw new Error("This browser has WebGL switched off, which light and colour need.");
     this.gl = gl;
     const program = gl.createProgram();
     for (const [kind, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
@@ -50,9 +51,7 @@ export class Paint {
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, photo);
-    gl.generateMipmap(gl.TEXTURE_2D); // smooth when shown smaller
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    this.load(first);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.activeTexture(gl.TEXTURE1);
@@ -62,15 +61,25 @@ export class Paint {
     gl.uniform1i(this.set("table"), 1);
   }
 
+  /** Takes another picture of the same size, such as the next one of a video that plays. */
+  load(picture: TexImageSource, still = true) {
+    const { gl } = this;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, picture);
+    if (still) gl.generateMipmap(gl.TEXTURE_2D); // smooth when shown smaller
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, still ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+  }
+
   /** view is the part of the turned picture to show; width and height are in real pixels. */
   draw(r: Recipe, view: Box | undefined, width: number, height: number, plain: boolean) {
-    const { gl, canvas, photo } = this;
+    const { gl, canvas } = this;
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; gl.viewport(0, 0, width, height); }
-    const m = back(r, photo.naturalWidth, photo.naturalHeight, view);
+    const m = back(r, this.w, this.h, view);
     gl.uniformMatrix3fv(this.set("from"), true, [...m, 0, 0, 1]);
     gl.uniform1i(this.set("plain"), Number(plain));
     const l = look(r), now = l.table.join();
     if (now !== this.of) {
+      gl.activeTexture(gl.TEXTURE1);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 256, 1, 0, gl.RGBA, gl.FLOAT, l.table);
       this.of = now;
     }

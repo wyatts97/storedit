@@ -114,12 +114,15 @@ and every saved version stays in the file's details, with the original.
 
 - **Photos:** light and colour, filters, crop, straighten, turn and mirror. "Copy edits" puts the same light and colour on
   as many other photos as you select.
-- **Videos:** cut the ends or the middle, crop, turn, change speed, remove the sound, or save a frame as a photo. Select
-  several videos to join them.
+- **Videos:** cut the ends or the middle, light and colour, filters, crop, turn, change speed, remove the sound, or save a
+  frame as a photo. Select several videos to join them.
+- **Light, colour and filters** are the same for photos and videos. You see them while a video plays, and holding "Before"
+  shows it without them. An HDR video becomes an ordinary one (SDR) when they are saved, as with every edit that encodes it.
 - **Cutting an MP4 or MOV takes seconds** and loses no quality, because the video is copied. Each kept part then starts at
   the nearest earlier point where that is possible. When parts are joined, only the sound is encoded again, as one piece
-  without gaps, so that it stays with the picture. "Exact", cropping, mirroring and speed encode the video again, which
-  is slower. Both go before big jobs such as compressing ([how](#what-is-being-made)), and go on after a restart.
+  without gaps, so that it stays with the picture. "Exact", light and colour, filters, cropping, mirroring and speed
+  encode the video again, which is slower. Both go before big jobs such as compressing ([how](#what-is-being-made)), and go
+  on after a restart.
 - **Sound is checked against the original** after every edit, and again before you finalize or compress it. If it is out
   of step, the original stays. An edit from an older version is made again first, and the message tells you when.
 - **Edited videos take space.** Each version is a file of its own. Versions no longer shown are removed after a day, and

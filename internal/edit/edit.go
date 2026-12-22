@@ -14,7 +14,7 @@ import (
 
 // Recipe is what is kept of an edit. Everything left out means "unchanged".
 type Recipe struct {
-	// Light and colour, each -100 to 100. Photos only.
+	// Light and colour, each -100 to 100.
 	Exposure   float64 `json:"exposure,omitempty"`
 	Contrast   float64 `json:"contrast,omitempty"`
 	Highlights float64 `json:"highlights,omitempty"`

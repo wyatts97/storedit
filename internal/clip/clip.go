@@ -195,7 +195,7 @@ func (t Tool) keyframe(ctx context.Context, c Clip, at float64) (float64, error)
 
 // Copies says whether an edit can be made without encoding the video again.
 func Copies(r edit.Recipe, path string) bool {
-	if r.Exact || r.Crop != nil || r.Flip || r.Speed != 0 {
+	if r.Exact || r.Crop != nil || r.Flip || r.Speed != 0 || !r.Look().Empty() {
 		return false
 	}
 	switch strings.ToLower(filepath.Ext(path)) {
@@ -406,6 +406,17 @@ func (t Tool) encode(ctx context.Context, c Clip, out string, r edit.Recipe, par
 		v = append(v, "setpts=PTS/"+secs(speed))
 		if speed > 1 && c.Rate > 0 { // do not keep four times the frames
 			v = append(v, "fps="+secs(c.Rate))
+		}
+	}
+	if table := out + ".cube"; !r.Look().Empty() { // last, when there are fewest pixels left
+		look, err := paint(r, table)
+		if err != nil {
+			return err
+		}
+		defer os.Remove(table)
+		if look != nil { // in ten bits, or skies would show steps
+			v = append(v, "scale=flags=bicubic+"+exact+":in_color_matrix="+c.matrix(), "format=gbrp10le")
+			v = append(append(v, look...), "scale=flags=bicubic+"+exact+":out_color_matrix=bt709:out_range=tv", "format=yuv420p")
 		}
 	}
 	graph.WriteString(";[v0]" + strings.Join(append(v, "null"), ","))

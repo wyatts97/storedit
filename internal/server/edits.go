@@ -64,7 +64,8 @@ func (s *Server) recipeFor(i Item, b []byte) (edit.Recipe, error) {
 		return r, problem("This kind of file cannot be edited.")
 	}
 	if i.Kind == meta.Video {
-		return edit.Recipe{Flip: r.Flip, Turn: r.Turn, Crop: r.Crop, Parts: r.Parts, Mute: r.Mute, Speed: r.Speed, Exact: r.Exact && len(r.Parts) > 0}, nil
+		r.Tilt, r.Exact = 0, r.Exact && len(r.Parts) > 0
+		return r, nil
 	}
 	r.Parts, r.Mute, r.Speed, r.Exact = nil, false, 0, false
 	return r, nil

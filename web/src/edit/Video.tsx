@@ -5,13 +5,15 @@ import { api, clock } from "../api.ts";
 import { follow, useJobs } from "../jobs.ts";
 import { watch, type Trouble } from "../player/watch.ts";
 import { Switch } from "../Switch.tsx";
-import { Button, say } from "../ui.tsx";
+import { Button, fail, say } from "../ui.tsx";
 import { Cropper, CropPanel } from "./Crop.tsx";
 import { within, type KindProps } from "./Editor.tsx";
+import { Before, LightPanel, sampled } from "./Light.tsx";
+import { Paint } from "./paint.ts";
 import { Frame, useEdits, useKeys, useRoom } from "./parts.tsx";
-import { copies, joined, kept, lasts, place, split, tidy, turned, type Box, type Part, type Recipe } from "./recipe.ts";
+import { copies, joined, kept, lasts, LOOK, place, split, tidy, turned, type Box, type Part, type Recipe } from "./recipe.ts";
 
-const tabs: [string, string][] = [["cut", "Cut"], ["speed", "Speed"], ["crop", "Crop"]];
+const tabs: [string, string][] = [["cut", "Cut"], ["speed", "Speed"], ["adjust", "Adjust"], ["filters", "Filters"], ["crop", "Crop"]];
 const speeds: [string, string][] = [["0.25", "¼×"], ["0.5", "½×"], ["1", "1×"], ["1.5", "1.5×"], ["2", "2×"], ["4", "4×"]];
 const whole: Box = [0, 0, 1, 1];
 const LEAST = 0.1; // seconds in a part
@@ -26,6 +28,7 @@ export function VideoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindP
   const [chosen, setChosen] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [at, setAt] = useState(0);
+  const [plain, setPlain] = useState(false);
   const video = useRef<HTMLVideoElement>(null), stage = useRef<HTMLDivElement>(null);
   const room = useRoom(stage);
   const parts = kept(r, length), part = parts[Math.min(chosen, parts.length - 1)];
@@ -127,6 +130,10 @@ export function VideoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindP
   const [w, h] = size, cropping = tab === "crop";
   const [tw, th] = turned(r, w, h), view = cropping ? whole : (r.crop ?? whole);
   const [cw, ch] = within((view[2] * tw) / (view[3] * th), room, cropping ? 26 : 0);
+  const lighting = tab === "adjust" || tab === "filters", coloured = LOOK.some((k) => r[k]);
+  const seen = useMoments(video, `/api/thumb/${item.id}?original`, lighting || coloured);
+  const sample = useSample(seen, lighting, r, w, h);
+  const canvas = usePainted(video, seen, coloured && !plain, r, view, size, [cw, ch]);
   const fast = copies(r), cuts = !!tidy({ parts: whole1(parts, length) }).parts;
   const done = () => { const l = joined(parts); return tidy({ ...r, parts: whole1(l, length) }); };
   const side = (
@@ -164,6 +171,7 @@ export function VideoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindP
             </Checkbox.Root>
           </div>
         )}
+        {lighting && <LightPanel tab={tab} sample={sample} edits={edits} />}
         {cropping && <CropPanel video r={r} w={w} h={h} lock={lock} onLock={setLock} onChange={(x) => set(x, "crop")} />}
       </div>
       {edits.changed && <p className="hint outcome"><strong>{tenths(lasts(r, length))} long.</strong> {fast ? "Saves quickly, with the picture as it is." : "Saving takes a while."}</p>}
@@ -186,8 +194,10 @@ export function VideoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindP
                 }}
                 onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onClick={cropping ? undefined : play} />
             </div>
+            {canvas}
             {cropping && <Cropper r={r} w={w} h={h} lock={lock} onChange={(x) => set(x, "crop")} />}
           </div>
+          {coloured && !cropping && <Before look="small float before" onHold={setPlain} />}
           {show.waiting && !show.trouble && <span className="spin" role="status" aria-label="Loading" />}
           {show.trouble && <div className="trouble" role={show.again ? "alert" : "status"}><p>{show.trouble}</p>{show.again && <Button look="soft" onClick={show.again}>Try again</Button>}</div>}
         </div>
@@ -225,6 +235,63 @@ function useShown(video: React.RefObject<HTMLVideoElement | null>, id: number) {
       : `This browser cannot show this video. Making a lighter copy to edit with${job && job.progress >= 0 ? `, ${Math.round(100 * job.progress)}%` : ""}. What you save is still made from the original.`,
     again: failed ? () => setFailed("") : trouble?.again ? () => setGo(go + 1) : undefined,
   };
+}
+
+/** What a video shows now. Until it has a picture, which on an iPhone can take until it plays, that is its thumbnail. */
+interface Moments { now: () => HTMLVideoElement | HTMLImageElement | null; /** Goes up when it stands still on another moment. */ n: number }
+
+function useMoments(video: React.RefObject<HTMLVideoElement | null>, thumb: string, on: boolean): Moments {
+  const [n, setN] = useState(0), still = useRef<HTMLImageElement>(null);
+  const now = useCallback(() => { const v = video.current; return v && v.readyState >= 2 && v.videoWidth ? v : still.current; }, [video]);
+  useEffect(() => {
+    if (!on) return;
+    const v = video.current!, c = new AbortController(), m = new Image();
+    let wait = 0;
+    const tell = () => { clearTimeout(wait); wait = window.setTimeout(() => setN((n) => n + 1), 60); }; // not for every step of a drag
+    for (const e of ["seeked", "pause", "loadeddata"]) v.addEventListener(e, tell, { signal: c.signal });
+    m.src = thumb;
+    m.decode().then(() => { still.current = m; tell(); }, () => {});
+    const nudge = () => { if (v.readyState === 1 && v.paused) v.currentTime = Math.max(v.currentTime, 0.001); }; // has iPhones fetch a picture
+    v.addEventListener("loadedmetadata", nudge, { signal: c.signal });
+    nudge();
+    tell();
+    return () => { c.abort(); clearTimeout(wait); };
+  }, [video, thumb, on]);
+  return { now, n };
+}
+
+function useSample({ now, n }: Moments, on: boolean, r: Recipe, w: number, h: number) {
+  const [sample, setSample] = useState<ImageData | null>(null), { crop, turn, flip } = r;
+  useEffect(() => { const m = on && now(); if (m) setSample(sampled(m, { crop, turn, flip }, w, h)); }, [now, n, on, crop, turn, flip, w, h]);
+  return sample;
+}
+
+/** Draws the video over itself in its new light and colour. The browser goes on playing the one below. */
+function usePainted(video: React.RefObject<HTMLVideoElement | null>, { now, n }: Moments, on: boolean, r: Recipe, view: Box, [w, h]: [number, number], [cw, ch]: [number, number]) {
+  const canvas = useRef<HTMLCanvasElement>(null), paint = useRef<Paint>(null), draw = useRef(() => {});
+  const [used, setUsed] = useState(false); // from then on it stays, as starting takes a moment
+  if (on && !used) setUsed(true);
+  useLayoutEffect(() => {
+    draw.current = () => paint.current?.draw(r, view, Math.max(1, Math.round(cw * devicePixelRatio)), Math.max(1, Math.round(ch * devicePixelRatio)), false);
+    if (on) draw.current();
+  });
+  useEffect(() => () => { paint.current?.close(); paint.current = null; }, [w, h]);
+  useEffect(() => { // a moment to stand still on
+    const m = on && now();
+    if (!m) return;
+    try { if (paint.current) paint.current.load(m); else paint.current = new Paint(canvas.current!, m, w, h); } catch (e) { fail(e); }
+    draw.current();
+  }, [now, n, on, w, h]);
+  useEffect(() => { // and those that go by
+    if (!on) return;
+    const v = video.current!, own = !!v.requestVideoFrameCallback as boolean;
+    let asked = 0;
+    const ask = () => { asked = own ? v.requestVideoFrameCallback(next) : requestAnimationFrame(next); };
+    const next = () => { if ((own || !v.paused) && now() === v && paint.current) { paint.current.load(v, false); draw.current(); } ask(); };
+    ask();
+    return () => { if (own) v.cancelVideoFrameCallback(asked); else cancelAnimationFrame(asked); };
+  }, [video, now, on]);
+  return used && <canvas key={`${w} ${h}`} ref={canvas} hidden={!on} aria-hidden style={{ pointerEvents: "none" }} />;
 }
 
 /** Nothing is said about parts when everything is kept. */

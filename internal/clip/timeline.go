@@ -389,17 +389,11 @@ func (t *Timeline) shot(a, b int, known map[string]Clip, dir string) (s shot, er
 		}
 		v = append(v, fmt.Sprintf("scale=%d:%d:flags=bicubic+%s%s", wide, high, exact, c.colour(known)), "format="+pix, "setsar=1")
 		if c.Look != nil && c.Kind != "text" {
-			name := filepath.Join(dir, "look-"+strconv.Itoa(n)+"-"+strconv.Itoa(a)+".cube")
-			table, colour := c.Look.Cube()
-			if table != nil {
-				if err := os.WriteFile(name, table, 0o600); err != nil {
-					return s, err
-				}
-				v = append(v, "lut1d=file='"+escape(name)+"':interp=linear")
-				if colour != 1 {
-					v = append(v, saturate(colour))
-				}
+			look, err := paint(*c.Look, filepath.Join(dir, "look-"+strconv.Itoa(n)+"-"+strconv.Itoa(a)+".cube"))
+			if err != nil {
+				return s, err
 			}
+			v = append(v, look...)
 		}
 		x, y := or(c.X, 0.5)*float64(t.W), or(c.Y, 0.5)*float64(t.H)
 		tw, th := float64(wide), float64(high)
@@ -518,6 +512,20 @@ func (c Clip) matrix() string {
 		return "bt601"
 	}
 	return "bt709"
+}
+
+// paint gives the filters for light and colour, which work on red, green and blue.
+// They read a table from the file called name.
+func paint(r edit.Recipe, name string) ([]string, error) {
+	table, colour := r.Cube()
+	if table == nil {
+		return nil, nil
+	}
+	l := []string{"lut1d=file='" + escape(name) + "':interp=linear"}
+	if colour != 1 {
+		l = append(l, saturate(colour))
+	}
+	return l, os.WriteFile(name, table, 0o600)
 }
 
 func saturate(k float64) string {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { apply, auto, back, equal, fit, look, mirror, shaped, split, tidy, turnRight, type Box, type Recipe } from "./recipe.ts";
+import { apply, auto, back, copies, equal, fit, look, mirror, shaped, split, tidy, turnRight, type Box, type Recipe } from "./recipe.ts";
 
 interface Sample { recipe: Recipe; looks: number[][]; points: number[][] }
 const samples: Sample[] = JSON.parse(readFileSync(new URL("../../../internal/edit/testdata/looks.json", import.meta.url), "utf8"));
@@ -33,6 +33,11 @@ test("turning four times or mirroring twice changes nothing", () => {
   // After a turn to the right, the top left corner used to be at the bottom left.
   const c = from(back(turnRight(r), 400, 300), [0, 0]), d = from(back(r, 400, 300), [0, 1]);
   c.forEach((v, i) => assert.ok(Math.abs(v - d[i]) < 1e-9));
+});
+
+test("a video is copied unless its picture changes", () => {
+  for (const r of [{}, { turn: 1, mute: true }, { parts: [[1, 2]], exposure: 0, filter: "mono", strength: 0 }] as Recipe[]) assert.ok(copies(r), JSON.stringify(r));
+  for (const r of [{ warmth: 5 }, { filter: "mono", strength: 40 }, { speed: 2 }, { flip: true }] as Recipe[]) assert.ok(!copies(r), JSON.stringify(r));
 });
 
 test("a tilted picture always covers its crop", () => {

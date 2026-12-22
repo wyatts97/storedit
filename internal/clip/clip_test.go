@@ -114,6 +114,57 @@ func TestEdits(t *testing.T) {
 	}
 }
 
+// What is saved has the colours that a photo gets from the same edit.
+func TestColours(t *testing.T) {
+	tool := Find()
+	if !tool.Ready() {
+		t.Skip("ffmpeg is not installed")
+	}
+	ctx, dir := context.Background(), t.TempDir()
+	for _, matrix := range []string{"bt709", "smpte170m", "unknown"} {
+		src := filepath.Join(dir, matrix+".mp4")
+		to := map[string]string{"bt709": "bt709", "smpte170m": "bt601", "unknown": "bt601"}[matrix] // small, so browsers take it for bt601
+		if b, err := exec.Command(tool.FFmpeg, "-v", "error", "-f", "lavfi", "-i", "color=0xC87850:s=320x180:r=30:d=1,format=gbrp,drawbox=w=160:color=0x285078:t=fill",
+			"-vf", "scale=out_color_matrix="+to+":out_range=tv,format=yuv420p", "-colorspace", matrix, "-c:v", "libx264", "-crf", "10", src).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, b)
+		}
+		for name, r := range map[string]edit.Recipe{
+			"light": {Exposure: 30, Contrast: 20, Warmth: 40}, "mono": {Filter: "mono", Strength: 100}, "film": {Filter: "film", Strength: 80, Colour: 30, Crop: &[4]float64{0, 0, 1, 0.5}},
+		} {
+			t.Run(matrix+" "+name, func(t *testing.T) {
+				out := filepath.Join(dir, matrix+name+Ext(r, src))
+				if Copies(r, src) {
+					t.Fatal("it would only be copied")
+				}
+				if err := tool.Edit(ctx, src, out, r, nil); err != nil {
+					t.Fatal(err)
+				}
+				b, err := exec.Command(tool.FFmpeg, "-v", "error", "-i", out, "-frames:v", "1", "-vf", "scale=in_color_matrix=bt709,format=rgba", "-f", "rawvideo", "-").Output()
+				if err != nil || len(b) < 320*90*4 {
+					t.Fatalf("%v, %d bytes", err, len(b))
+				}
+				photo := image.NewNRGBA(image.Rect(0, 0, 2, 1))
+				copy(photo.Pix, []byte{0x28, 0x50, 0x78, 255, 0xC8, 0x78, 0x50, 255})
+				want := edit.Render(photo, 1, 2, 1, r.Look(), 2, 1).Pix
+				for i, x := range []int{80, 240} {
+					got := b[4*(320*40+x):][:3]
+					for c := range 3 {
+						if math.Abs(float64(got[c])-float64(want[4*i+c])) > 4 {
+							t.Fatalf("it has %v where a photo has %v", got, want[4*i:][:3])
+						}
+					}
+				}
+				if c, _ := tool.Probe(ctx, out); c.colours != "bt709" {
+					t.Errorf("it says its colours are stored as %q", c.colours)
+				}
+				if l, _ := filepath.Glob(filepath.Join(dir, "*.cube")); len(l) > 0 {
+					t.Errorf("left behind: %v", l)
+				}
+			})
+		}
+	}
+}
+
 func TestJoin(t *testing.T) {
 	tool := Find()
 	if !tool.Ready() {

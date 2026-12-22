@@ -195,7 +195,7 @@ export function shaped(shape: number, w: number, h: number, tilt: number): Box {
 export const kept = (r: Recipe, length: number): Part[] => (r.parts?.length ? r.parts : [[0, length]]);
 export const lasts = (r: Recipe, length: number) => kept(r, length).reduce((n, [a, b]) => n + b - a, 0) / (r.speed || 1);
 /** Whether the server can copy the video instead of encoding it again. */
-export const copies = (r: Recipe) => !r.exact && !tidy(r).crop && !r.flip && (r.speed || 1) === 1;
+export const copies = (r: Recipe) => !r.exact && !tidy(r).crop && !r.flip && (r.speed || 1) === 1 && !Object.keys(lookOf(r)).length;
 
 /** Parts that touch become one: a split alone changes nothing. */
 export const joined = (l: Part[]) => l.reduce<Part[]>((out, [a, b]) => {

@@ -1,13 +1,13 @@
-import { EyeIcon, SparkleIcon } from "../icons.tsx";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api, type Item, type Library } from "../api.ts";
 import { follow } from "../jobs.ts";
 import { Switch } from "../Switch.tsx";
-import { Button, fail, say } from "../ui.tsx";
+import { fail, say } from "../ui.tsx";
 import { Cropper, CropPanel } from "./Crop.tsx";
+import { Before, LightPanel, sampled } from "./Light.tsx";
 import { Paint } from "./paint.ts";
-import { Frame, Slide, useEdits, useRoom } from "./parts.tsx";
-import { apply, auto, filterNames, histogram, look, LOOK, place, sliders, tidy, turned, type Box, type Recipe } from "./recipe.ts";
+import { Frame, useEdits, useRoom } from "./parts.tsx";
+import { LOOK, tidy, turned, type Box, type Recipe } from "./recipe.ts";
 import { VideoEditor } from "./Video.tsx";
 
 export interface EditorProps {
@@ -85,7 +85,7 @@ function PhotoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindProps & 
   }, [item.id, item.edit, v]);
   useLayoutEffect(() => { // before the first drawing below
     if (!photo) return;
-    try { paint.current = new Paint(canvas.current!, photo); } catch (e) { fail(e); onClose(); }
+    try { paint.current = new Paint(canvas.current!, photo, photo.naturalWidth, photo.naturalHeight); } catch (e) { fail(e); onClose(); }
     return () => { paint.current?.close(); paint.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [photo]);
@@ -99,43 +99,15 @@ function PhotoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindProps & 
     return () => cancelAnimationFrame(t);
   });
 
-  // A small copy without the edits' colours, for the bars, the filters and Auto.
   const { crop, turn, tilt, flip } = r;
-  const sample = useMemo(() => {
-    if (!photo) return null;
-    const s: Recipe = { crop, turn, tilt, flip }, [tw, th] = turned(s, w, h), [x, y] = within(((crop ?? whole)[2] * tw) / ((crop ?? whole)[3] * th), [176, 132]).map(Math.ceil);
-    const c = new OffscreenCanvas(x, y).getContext("2d", { willReadFrequently: true })!;
-    c.setTransform(...place(s, w, h, crop ?? whole, x, y));
-    c.drawImage(photo, 0, 0, w, h);
-    return c.getImageData(0, 0, x, y);
-  }, [photo, crop, turn, tilt, flip, w, h]);
+  const sample = useMemo(() => photo && sampled(photo, { crop, turn, tilt, flip }, w, h), [photo, crop, turn, tilt, flip, w, h]);
 
-  const reset = () => set({ ...r, ...Object.fromEntries(LOOK.map((k) => [k, undefined])) });
   const coloured = LOOK.some((k) => r[k]);
   const side = (
     <>
       <Switch label="Tools" value={tab} onChange={setTab} items={tabs} />
       <div className="panel">
-        {tab === "adjust" && (
-          <div className="stack">
-            <Bars sample={sample} r={r} />
-            <div className="slides">
-              {sliders.map(([k, label]) => <Slide key={k} label={label} value={r[k] ?? 0} onChange={(x) => set({ ...r, [k]: x }, k)} />)}
-            </div>
-            <div className="two">
-              <Button look="soft" disabled={!sample} onClick={() => set({ ...r, ...auto(sample!.data) })}><SparkleIcon />Auto</Button>
-              <Button look="soft" disabled={!coloured} onClick={reset}>Reset</Button>
-            </div>
-          </div>
-        )}
-        {tab === "filters" && (
-          <div className="stack">
-            <div className="filters" role="group" aria-label="Filter">
-              {sample && filterNames.map(([f, name]) => <Swatch key={f} name={name} on={(r.filter ?? "") === f} sample={sample} r={r} filter={f} onPick={() => set({ ...r, filter: f, strength: f ? r.strength || 100 : 0 })} />)}
-            </div>
-            {r.filter && <Slide label="Strength" min={1} max={100} from="start" value={r.strength ?? 100} onChange={(x) => set({ ...r, strength: x }, "strength")} />}
-          </div>
-        )}
+        {!cropping && <LightPanel tab={tab} sample={sample} edits={edits} />}
         {cropping && <CropPanel r={r} w={w} h={h} lock={lock} onLock={setLock} onChange={(x) => set(x, "crop")} />}
       </div>
     </>
@@ -154,33 +126,8 @@ function PhotoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindProps & 
       tools={<>
         <div />
         <div>
-          <Button aria-label="Hold to see it without colour changes" disabled={!coloured} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setPlain(true); }} onPointerUp={() => setPlain(false)} onPointerCancel={() => setPlain(false)}
-            onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") setPlain(true); }} onKeyUp={() => setPlain(false)} onBlur={() => setPlain(false)} onContextMenu={(e) => e.preventDefault()}><EyeIcon />Before</Button>
+          <Before disabled={!coloured} onHold={setPlain} />
         </div>
       </>} />
   );
-}
-
-/** How much of the picture is dark, middling and bright. */
-function Bars({ sample, r }: { sample: ImageData | null; r: Recipe }) {
-  const line = useMemo(() => {
-    if (!sample) return "";
-    const p = new Uint8ClampedArray(sample.data);
-    apply(look(r), p);
-    return Array.from(histogram(p), (v, i) => `M${i * 4 + 2} 60v${(-1 - 55 * v).toFixed(1)}`).join("");
-  }, [sample, r]);
-  return <svg className="bars" viewBox="0 0 256 60" preserveAspectRatio="none" role="img" aria-label="How dark and bright tones are spread"><path d={line} /></svg>;
-}
-
-function Swatch({ name, on, sample, r, filter, onPick }: { name: string; on: boolean; sample: ImageData; r: Recipe; filter: string; onPick: () => void }) {
-  const c = useRef<HTMLCanvasElement>(null);
-  const { exposure, contrast, highlights, shadows, warmth, colour } = r;
-  useLayoutEffect(() => {
-    const m = new ImageData(new Uint8ClampedArray(sample.data), sample.width, sample.height);
-    apply(look({ exposure, contrast, highlights, shadows, warmth, colour, filter, strength: 100 }), m.data);
-    c.current!.width = m.width;
-    c.current!.height = m.height;
-    c.current!.getContext("2d")!.putImageData(m, 0, 0);
-  }, [sample, filter, exposure, contrast, highlights, shadows, warmth, colour]);
-  return <button aria-pressed={on} onClick={onPick}><canvas ref={c} aria-hidden />{name}</button>;
 }

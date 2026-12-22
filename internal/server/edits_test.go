@@ -209,9 +209,27 @@ func TestVideoEdits(t *testing.T) {
 		t.Fatalf("after the second edit: %v", i)
 	}
 
+	// Light and colour are for videos too; straightening is not.
+	must(t, "POST", api+"items/2/edits", `{"filter":"mono","strength":100,"exposure":20,"tilt":5}`)
+	settled()
+	if got := fmt.Sprint(must(t, "GET", api+"items/2", "")["recipe"]); got != "map[exposure:20 filter:mono strength:100]" {
+		t.Fatalf("the look of a video is kept as %s", got)
+	}
+	_, pic, _ := do(t, "GET", api+"thumb/2", "")
+	grey, err := jpeg.Decode(strings.NewReader(pic))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for x := range grey.Bounds().Dx() {
+		r, g, b, _ := grey.At(x, grey.Bounds().Dy()/2).RGBA()
+		if max(r, g, b)-min(r, g, b) > 12<<8 {
+			t.Fatalf("the video in black and white has the colour %d %d %d", r>>8, g>>8, b>>8)
+		}
+	}
+
 	// Even when its file is lost, an old edit can come back.
 	made, _ := filepath.Glob(filepath.Join(s.Uploads, ".edited", "*"))
-	if len(made) != 2 {
+	if len(made) != 3 {
 		t.Fatalf("made videos: %v", made)
 	}
 	for _, p := range made {
