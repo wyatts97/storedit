@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"image/jpeg"
 	"math"
 	"os"
 	"os/exec"
@@ -73,9 +72,6 @@ func TestShrink(t *testing.T) {
 			tr, err := tool.Try(ctx, src, dir, x.want)
 			if err != nil {
 				t.Fatal(err)
-			}
-			if m, err := jpeg.Decode(bytes.NewReader(tr.Picture)); x.want.Codec != "copy" && (err != nil || m.Bounds().Dx() < 2*250) {
-				t.Errorf("the picture of before and after is wrong: %v", err)
 			}
 			if len(tr.Lost) != x.lost {
 				t.Errorf("it says this is lost: %q", tr.Lost)

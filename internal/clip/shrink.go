@@ -16,7 +16,7 @@ import (
 )
 
 // Compressing a video as someone asked. How good it looks is theirs to judge:
-// a trial encodes a few moments and shows them beside the original. All that is
+// a trial encodes a few moments and measures them against the original. All that is
 // insisted on is that the finished file is whole.
 
 // broken is how little a picture that came out wrong resembles the original (see resembles).
@@ -28,7 +28,6 @@ type Trial struct {
 	Size    int64
 	Seconds float64  // that making it would take
 	Like    float64  // likeness, 0 when it was not measured
-	Picture []byte   // JPEG: a piece of the original, and beside it the same piece afterwards
 	Lost    []string // what the new file would not have
 }
 
@@ -285,9 +284,7 @@ func (t Tool) Try(ctx context.Context, path, dir string, w Settings) (x Trial, e
 		return x, err
 	}
 	x.Size, x.Like, x.Seconds = max(1, c.Size-int64(c.picture()-l.after)+int64(sound)), l.like, l.seconds
-	n := len(l.at) / 2
-	x.Picture, err = t.beside(ctx, c, l.at[n], l.size, moment(dir, n), w)
-	return x, err
+	return x, nil
 }
 
 // look is what a few moments say about the whole video.
@@ -295,11 +292,7 @@ type look struct {
 	after   float64 // bytes of the picture
 	seconds float64
 	like    float64 // 0 when it was not measured
-	at      []float64
-	size    float64 // of each moment, in seconds
 }
-
-func moment(dir string, n int) string { return filepath.Join(dir, fmt.Sprintf("%d.mkv", n)) }
 
 // settle encodes a few moments, and turns to a bitrate when they come out
 // larger than they may: grain and rain take far more than they are worth.
@@ -326,32 +319,32 @@ func (t Tool) look(ctx context.Context, c Clip, w Settings, s shot, dir string, 
 	if w.Keys > 0 {
 		group = w.Keys
 	}
-	l.at, l.size = c.moments(long)
+	at, size := c.moments(long)
 	// A moment starts with a complete picture, which is large. The whole video has one only every so often.
 	whole := 1.0
 	if c.Rate > 0 {
-		whole = min(1, math.Ceil(c.Length*c.Rate/float64(group))*l.size/c.Length)
+		whole = min(1, math.Ceil(c.Length*c.Rate/float64(group))*size/c.Length)
 	}
 	measure = measure && w.same(c)
 	if measure {
 		l.like = 1
 	}
 	was, is, took := 0.0, 0.0, 0.0 // bytes of the picture in those moments, before and after
-	for n, a := range l.at {
-		b, err := t.weigh(ctx, c, a, l.size, 1)
+	for n, a := range at {
+		b, err := t.weigh(ctx, c, a, size, 1)
 		if err != nil {
 			return l, err
 		}
 		was += b
-		one, part := s, moment(dir, n)
-		one.in, one.total = [][]string{{"-ss", secs(a), "-t", secs(l.size), "-i", "file:" + c.Path}}, l.size
+		one, part := s, filepath.Join(dir, fmt.Sprintf("%d.mkv", n))
+		one.in, one.total = [][]string{{"-ss", secs(a), "-t", secs(size), "-i", "file:" + c.Path}}, size
 		start := time.Now()
 		if err := t.render(ctx, one, part, nil); err != nil {
 			return l, err
 		}
 		took += time.Since(start).Seconds()
 		if measure {
-			like, err := t.likeness(ctx, c, a, l.size, part)
+			like, err := t.likeness(ctx, c, a, size, part)
 			if err != nil {
 				return l, err
 			}
@@ -359,7 +352,7 @@ func (t Tool) look(ctx context.Context, c Clip, w Settings, s shot, dir string, 
 		}
 		p, err := t.Probe(ctx, part)
 		if err == nil {
-			b, err = t.weigh(ctx, p, 0, l.size+1, whole)
+			b, err = t.weigh(ctx, p, 0, size+1, whole)
 		}
 		if err != nil {
 			return l, err
@@ -373,9 +366,9 @@ func (t Tool) look(ctx context.Context, c Clip, w Settings, s shot, dir string, 
 	if s.spec.Rate > 0 { // a moment is too short to settle on a rate
 		l.after = min(l.after*2, float64(s.spec.Rate)*c.Length/8)
 	}
-	moments := float64(len(l.at))
+	moments := float64(len(at))
 	took = max(took/4, took-0.4*moments) // starting ffmpeg takes a moment that a whole video needs only once
-	l.seconds = took / (l.size * moments) * c.Length
+	l.seconds = took / (size * moments) * c.Length
 	return l, nil
 }
 
@@ -481,19 +474,4 @@ func likes(b []byte) (float64, bool) {
 	}
 	slices.Sort(l)
 	return l[len(l)/10], true // nearly all of it must be right, but a cut may fall between two pictures
-}
-
-// beside cuts the same piece out of a moment before and after, pixel for pixel.
-func (t Tool) beside(ctx context.Context, c Clip, at, size float64, other string, s Settings) ([]byte, error) {
-	w, h := min(c.W, 1200)/2*2, min(c.H, 900)/2*2
-	f := fmt.Sprintf("setpts=PTS-STARTPTS,trim=start=%s,setpts=PTS-STARTPTS,scale=%d:%d,setsar=1,crop=%d:%d", secs(size/2), c.W/2*2, c.H/2*2, w, h)
-	g := f
-	if c.HDR {
-		f += "," + flatten
-	}
-	if s.hdr(c) {
-		g += "," + flatten
-	}
-	return t.output(ctx, t.FFmpeg, "-v", "error", "-nostdin", "-ss", secs(at), "-t", secs(size), "-i", "file:"+c.Path, "-i", "file:"+other,
-		"-filter_complex", fmt.Sprintf("[0:%d]%s,format=yuv420p[a];[1:v:0]%s,format=yuv420p[b];[a][b]hstack", c.video, f, g), "-frames:v", "1", "-q:v", "2", "-f", "mjpeg", "pipe:1")
 }

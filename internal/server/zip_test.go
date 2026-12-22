@@ -74,6 +74,9 @@ func TestZip(t *testing.T) {
 	if len(files) != 3 || b["files"].(float64) != 3 || b["left"].(float64) != 2 || b["length"] == "" {
 		t.Fatalf("%v in it, %v", z.File, b)
 	}
+	if b["size"].(float64) != float64(3*len(pic)+len("more")) || b["about"] != false {
+		t.Fatalf("%v bytes of files, about: %v", b["size"], b["about"])
+	}
 	if !bytes.Equal(files["trip (2).jpg"], pic) || !strings.HasSuffix(string(files["Trip.JPG"]), "more") || !bytes.Equal(files["..\\up/\"é\".jpg"], nil) || !bytes.Equal(files[".._up__é_.jpg"], pic) {
 		t.Fatalf("names: %v", z.File)
 	}
@@ -89,7 +92,7 @@ func TestZip(t *testing.T) {
 	os.RemoveAll(s.Thumbs.Dir)
 	for _, length := range []bool{false, true} {
 		files, z, b = get(fmt.Sprint(one, ",", two), "")
-		if len(files) != 2 || files["trip edited.jpg"] == nil || bytes.Equal(files["trip edited.jpg"], pic) || (b["length"] != "") != length {
+		if len(files) != 2 || files["trip edited.jpg"] == nil || bytes.Equal(files["trip edited.jpg"], pic) || (b["length"] != "") != length || b["about"] != !length || b["size"].(float64) < float64(len(pic)) {
 			t.Fatalf("edited: %v, %v", z.File, b["length"])
 		}
 		if !strings.Contains(b["name"].(string), "Storedit "+time.Now().Format("2006")) {

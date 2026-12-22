@@ -21,7 +21,8 @@
 - **Double-click a name** in the details to change it, or press `F2`. Files in your media folder keep their name on disk: the
   new name is kept in Storedit, and downloads use it.
 - **Download several files** as one zip: select them, open the menu and press **Download**. An album, a tag, a folder, your
-  favourites or a search has **Download** beside its name, for everything that is shown. Edited files come as you see them.
+  favourites or a search has **Download all** beside its name, for everything that is shown. It tells you how large the zip
+  is before it starts. Edited files come as you see them.
 - **Change a date** with the pencil beside "Taken" in the details, or for many files with **Change date** in the menu.
   "Put on one day" keeps the time of each file, "Move together" is for a camera whose clock was wrong, and "Read them from
   the names" finds dates such as the one in `IMG-20240512-WA0003.jpg`. "Back to the original" undoes it at any time. The
@@ -116,8 +117,9 @@ The list at the bottom shows what is being made. You can pause it, cancel one or
 **Compress** makes files smaller with the settings you choose. Only an admin can. Sort by Size to find the big ones,
 select them, then choose More > Compress.
 
-1. Pick **High**, **Balanced** or **Small**, or set everything yourself. Each setting has a **?** that explains it.
-2. **Estimate** shows what each file would save, and **Compare** shows a picture before and after. Both are optional.
+1. Pick **High**, **Balanced** or **Small**, or set everything yourself in the menu: Quality, Video, Picture, Audio, Other
+   and Photos. On a phone, CRF and bitrate are under **Fine-tune**. Each setting has a **?** that explains it.
+2. **Estimate** shows what each file would save, and whether the difference would be visible. It is optional.
 3. Choose what happens to the originals, then press Compress. You can close the page while it works.
 
 | Originals | What happens |

@@ -1,9 +1,9 @@
 import { Dialog } from "@ark-ui/react/dialog";
 import { createListCollection, Listbox } from "@ark-ui/react/listbox";
 import { Portal } from "@ark-ui/react/portal";
-import { ArrowDownIcon, ArrowUpIcon, FolderStarIcon, PlusIcon, TagIcon, XIcon } from "./icons.tsx";
-import { useMemo, useState, type CSSProperties, type FormEvent } from "react";
-import { api, clock, dayShort, files, thumb, type Group, type Kind, type Library, type Status, type Twins, type User } from "./api.ts";
+import { ArrowDownIcon, ArrowUpIcon, DownloadSimpleIcon, FolderStarIcon, PlusIcon, TagIcon, XIcon } from "./icons.tsx";
+import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
+import { api, bytes, clock, dayShort, files, thumb, type Group, type Kind, type Library, type Status, type Twins, type User } from "./api.ts";
 import type { Ask } from "./App.tsx";
 import Compress from "./Compress.tsx";
 import Dates from "./Dates.tsx";
@@ -23,6 +23,7 @@ interface Props {
   groups: Record<Kind, Group[]>;
   status: Status | null;
   lib: Library;
+  phone: boolean;
   onClose: () => void;
   onChanged: () => void;
   onScanned: (s: Status) => void;
@@ -51,18 +52,44 @@ export default function Dialogs({ onClose, ...rest }: Props) {
   const [open, setOpen] = useState(true);
   const p = { ...rest, onClose: () => setOpen(false) }; // taken away once it has faded out
   return (
-    <Dialog.Root open={open} onEscapeKeyDown={menuFirst.onEscapeKeyDown} onOpenChange={(d) => { if (d.open || !menuFirst.stays()) setOpen(d.open); }} onExitComplete={onClose} initialFocusEl={ask.do === "settings" ? () => document.querySelector<HTMLElement>(".prefs [aria-current]") : undefined} lazyMount unmountOnExit>
+    <Dialog.Root open={open} onEscapeKeyDown={menuFirst.onEscapeKeyDown} onOpenChange={(d) => { if (d.open || !menuFirst.stays()) setOpen(d.open); }} onExitComplete={onClose} initialFocusEl={ask.do === "settings" || ask.do === "compress" ? () => document.querySelector<HTMLElement>(".prefs [aria-current]") : undefined} lazyMount unmountOnExit>
       <Portal>
         <Dialog.Backdrop />
-        <Dialog.Positioner className={ask.do === "settings" ? "full" : undefined}>
+        <Dialog.Positioner className={ask.do === "settings" || ask.do === "compress" ? "full" : undefined}>
           <Dialog.Content className="float pop" style={ask.do === "settings" || ask.do === "twins" ? { "--wide": ask.do === "twins" ? "960px" : "880px" } as CSSProperties : undefined}>
             {ask.do === "pick" ? <Pick {...p} ask={ask} /> : ask.do === "settings" ? <Settings {...p} /> : ask.do === "backup" ? <Backup onClose={p.onClose} /> : ask.do === "twins" ? <Duplicates id={ask.id} lib={p.all} twins={p.twins} onTrashed={p.onTrashed} onChanged={p.onLook} onClose={p.onClose} /> : ask.do === "join" ? <Join {...p} ask={ask} />
-              : ask.do === "convert" ? <Convert {...p} ids={ask.ids} /> : ask.do === "compress" ? <Compress ids={ask.ids} lib={p.lib} encoder={p.status?.encoder} cards={p.status?.cards} onStarted={p.onCompressed} onClose={p.onClose} /> : ask.do === "date" ? <Dates ids={ask.ids} lib={p.lib} onDated={p.onDated} onClose={p.onClose} /> : ask.do === "share" ? <ShareWindow {...ask} onClose={p.onClose} /> : <Sure {...p} ask={ask} />}
+              : ask.do === "convert" ? <Convert {...p} ids={ask.ids} /> : ask.do === "compress" ? <Compress ids={ask.ids} lib={p.lib} encoder={p.status?.encoder} cards={p.status?.cards} phone={p.phone} onStarted={p.onCompressed} onClose={p.onClose} /> : ask.do === "zip" ? <Zip {...p} ask={ask} /> : ask.do === "date" ? <Dates ids={ask.ids} lib={p.lib} onDated={p.onDated} onClose={p.onClose} /> : ask.do === "share" ? <ShareWindow {...ask} onClose={p.onClose} /> : <Sure {...p} ask={ask} />}
             <Dialog.CloseTrigger className="btn icon shut" aria-label="Close"><XIcon /></Dialog.CloseTrigger>
           </Dialog.Content>
         </Dialog.Positioner>
       </Portal>
     </Dialog.Root>
+  );
+}
+
+/** Says how large the zip will be before it is downloaded. */
+function Zip({ ask, onClose }: Props & { ask: Extract<Ask, { do: "zip" }> }) {
+  const [z, setZ] = useState<Awaited<ReturnType<typeof api.zip>>>();
+  const { run, error } = useAction();
+  useEffect(() => { void run(async () => setZ(await api.zip(ask.ids, ask.name))); }, [ask]);
+  const n = z?.files ?? ask.ids.length;
+  return (
+    <>
+      <Dialog.Title>Download {n === 1 ? "1 file" : `all ${files(n)}`}?</Dialog.Title>
+      <Dialog.Description>As one zip file. Edited files come as you see them.</Dialog.Description>
+      <div className="body stack">
+        <div className="parcel" role="status">
+          <DownloadSimpleIcon />
+          <span><strong>{ask.name}.zip</strong><small>{z ? `${z.about ? "About " : ""}${bytes(z.size)}` : error ? "" : "Working out the size…"}</small></span>
+        </div>
+        {!!z?.left && <p>{files(z.left)} could not be found and {z.left === 1 ? "is" : "are"} left out.</p>}
+        {error}
+      </div>
+      <div className="foot">
+        <Dialog.CloseTrigger className="btn">Cancel</Dialog.CloseTrigger>
+        {z ? <Button asChild look="solid"><a href={z.url} download onClick={onClose}><DownloadSimpleIcon />Download</a></Button> : <Button look="solid" disabled>Download</Button>}
+      </div>
+    </>
   );
 }
 

@@ -25,7 +25,8 @@ import (
 // Several files in one zip, put together while it is sent: nothing is written to
 // the disk. They are stored as they are, as pictures and videos do not get smaller.
 //
-//	POST /api/zip {ids, name}  ->  {url, files, left}; left could not be found
+//	POST /api/zip {ids, name}  ->  {url, files, left, size, about}; left could not be found,
+//	                               and about says that size is a guess
 //	GET  /api/zip/{token}      ->  the zip, for an hour
 //
 // It takes two steps because a browser only saves a file well from an address,
@@ -49,7 +50,7 @@ type packed struct {
 	Item
 	as   string // its name in the zip
 	path string // empty: an edited photo that has yet to be drawn
-	size int64
+	size int64  // of the original while path is empty
 }
 
 func (s *Server) startZip(w http.ResponseWriter, r *http.Request) {
@@ -86,7 +87,12 @@ func (s *Server) startZip(w http.ResponseWriter, r *http.Request) {
 	}
 	s.zips.m[token] = bundle{who(r).ID, name + ".zip", in.IDs, now}
 	s.zips.mu.Unlock()
-	reply(w, map[string]any{"url": "/api/zip/" + token, "files": len(l), "left": left})
+	size, about := int64(0), false
+	for _, p := range l {
+		size += p.size
+		about = about || p.path == ""
+	}
+	reply(w, map[string]any{"url": "/api/zip/" + token, "files": len(l), "left": left, "size": size, "about": about})
 }
 
 // packing finds what is shown of each file, as a download of one gives, in the order asked for.
@@ -119,9 +125,11 @@ func (s *Server) packing(ctx context.Context, ids []int64) (out []packed, left i
 				continue
 			}
 			p.size = fi.Size()
-		} else if _, err := os.Stat(s.path(i)); err != nil {
+		} else if fi, err := os.Stat(s.path(i)); err != nil {
 			left++
 			continue
+		} else {
+			p.size = fi.Size()
 		}
 		p.as = unique(fileName(name), used)
 		out = append(out, p)

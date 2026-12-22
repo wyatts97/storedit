@@ -1,6 +1,6 @@
 import { useAbout } from "./About.tsx";
 import { brief } from "./facts.ts";
-import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, DotsThreeIcon, FolderIcon, FolderStarIcon, FunnelSimpleIcon, HeartStraightIcon, ImagesIcon, InfoIcon, LinkIcon, ListIcon, MagnifyingGlassIcon, PaletteIcon, PlusIcon, SlidersHorizontalIcon, TagIcon, TrashIcon, UploadSimpleIcon, XIcon } from "./icons.tsx";
+import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, DotsThreeIcon, DownloadSimpleIcon, FolderIcon, FolderStarIcon, FunnelSimpleIcon, HeartStraightIcon, ImagesIcon, InfoIcon, LinkIcon, ListIcon, MagnifyingGlassIcon, PaletteIcon, PlusIcon, SlidersHorizontalIcon, TagIcon, TrashIcon, UploadSimpleIcon, XIcon } from "./icons.tsx";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api, bytes, files, thumb, type Choice, type Automatic, type Details, type Group, type Kind, type Library, type Project, type Share, type Status, type Twins, type User } from "./api.ts";
 import type { Act, MenuFor } from "./FileMenu.tsx";
@@ -46,6 +46,7 @@ export type Ask =
   | { do: "final"; id: number; name: string }
   | { do: "date"; ids: number[] }
   | { do: "share"; ids?: number[]; album?: number; name?: string; link?: Share }
+  | { do: "zip"; ids: number[]; name: string }
   | { do: "settings" }
   | { do: "backup" }
   | { do: "twins"; id?: number };
@@ -330,9 +331,9 @@ export function App({ user }: { user: User }) {
     loadGroups();
   };
 
-  const zip = async (ids: number[], name?: string) => {
+  const zip = async (ids: number[]) => {
     try {
-      const { url, left } = await api.zip(ids, name), a = document.createElement("a");
+      const { url, left } = await api.zip(ids), a = document.createElement("a");
       a.href = url;
       a.download = ""; // the server names it
       document.body.append(a);
@@ -456,7 +457,7 @@ export function App({ user }: { user: User }) {
     <div className={bare ? "title bare" : "title"}>
       {!bare && <><h1>{name}</h1><p>{files(order.length)}{total > 0 && `, ${bytes(total)}`}</p></>}
       {!bare && <div className="does">
-        {view.at !== "trash" && order.length > 0 && <Button look="small" onClick={() => void zip(Array.from(order, (i) => shown!.id[i]), searching ? query.trim() : name)}>Download</Button>}
+        {view.at !== "trash" && order.length > 0 && <Button look="small soft" onClick={() => setAsk({ do: "zip", ids: Array.from(order, (i) => shown!.id[i]), name: searching ? query.trim() : name! })}><DownloadSimpleIcon />Download all</Button>}
         {"id" in view && !searching && <>
           {view.at === "albums" && <Button look="small" onClick={() => setAsk({ do: "share", album: view.id, name: view.name })}>Share</Button>}
           <Button look="small" onClick={() => setAsk({ do: "rename", kind: view.at, id: view.id, name: view.name })}>Rename</Button>
@@ -496,7 +497,7 @@ export function App({ user }: { user: User }) {
   const dialogs = ask && (
     <Suspense>
       <Dialogs ask={ask} user={user} lib={shown!} groups={groups} status={status} onClose={() => setAsk(null)} onBackup={() => setAsk({ do: "backup" })}
-        all={lib ?? shown!} twins={twins} onReview={() => setAsk({ do: "twins" })} onLook={loadTwins} onAutomatic={loadAutomatic} onTrashed={doubles} onCompressed={clear} onFinal={finalized} onDated={() => { loadGroups(); return loadLibrary(); }}
+        phone={phone} all={lib ?? shown!} twins={twins} onReview={() => setAsk({ do: "twins" })} onLook={loadTwins} onAutomatic={loadAutomatic} onTrashed={doubles} onCompressed={clear} onFinal={finalized} onDated={() => { loadGroups(); return loadLibrary(); }}
         onChanged={loadGroups} onScanned={(s) => { setStatus(s); refresh(); }}
         onRenamed={(name) => { setView((v) => ("id" in v ? { ...v, name } : v)); loadGroups(); }}
         onRemoved={() => { go({ at: "all" }); loadGroups(); }}

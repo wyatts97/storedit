@@ -115,9 +115,8 @@ func (s *Server) tryCompress(w http.ResponseWriter, r *http.Request) {
 		Size    int64    `json:"size"`
 		After   int64    `json:"after,omitempty"`
 		Seconds float64  `json:"seconds,omitempty"`
-		Like    float64  `json:"like,omitempty"`    // 1 is the same
-		Lost    []string `json:"lost,omitempty"`    // what it would not have any more
-		Picture []byte   `json:"picture,omitempty"` // JPEG, the left half before and the right half after
+		Like    float64  `json:"like,omitempty"` // 1 is the same
+		Lost    []string `json:"lost,omitempty"` // what it would not have any more
 		Why     string   `json:"why,omitempty"`
 	}
 	out.Name, out.Size = i.Name, s.sizeOf(i)
@@ -133,8 +132,8 @@ func (s *Server) tryCompress(w http.ResponseWriter, r *http.Request) {
 	if err == nil && i.Kind == meta.Photo {
 		var p thumb.Pressed
 		start := time.Now()
-		if p, err = s.Thumbs.Press(r.Context(), s.source(i), *in.Photo, true); err == nil {
-			out.After, out.Seconds, out.Lost, out.Picture = int64(len(p.Bytes)), time.Since(start).Seconds(), p.Lost, p.Picture
+		if p, err = s.Thumbs.Press(r.Context(), s.source(i), *in.Photo); err == nil {
+			out.After, out.Seconds, out.Lost = int64(len(p.Bytes)), time.Since(start).Seconds(), p.Lost
 		}
 	} else if err == nil {
 		partial := filepath.Join(s.Uploads, ".partial")
@@ -150,7 +149,7 @@ func (s *Server) tryCompress(w http.ResponseWriter, r *http.Request) {
 			defer os.RemoveAll(dir)
 			var x clip.Trial
 			if x, err = s.Clips.Try(r.Context(), s.current(i), dir, *in.Video); err == nil {
-				out.After, out.Seconds, out.Like, out.Lost, out.Picture = x.Size, x.Seconds, x.Like, x.Lost, x.Picture
+				out.After, out.Seconds, out.Like, out.Lost = x.Size, x.Seconds, x.Like, x.Lost
 			}
 		}
 	}
@@ -225,7 +224,7 @@ func (s *Server) compressOne(ctx context.Context, i Item, in compression, tmp fu
 	var doubt clip.Doubt
 	defer func() { os.Remove(out) }()
 	if i.Kind == meta.Photo {
-		p, err := s.Thumbs.Press(ctx, s.source(i), *in.Photo, false)
+		p, err := s.Thumbs.Press(ctx, s.source(i), *in.Photo)
 		if err != nil {
 			return err
 		}

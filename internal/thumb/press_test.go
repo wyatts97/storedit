@@ -79,7 +79,7 @@ func TestPress(t *testing.T) {
 	} {
 		path := filepath.Join(dir, x.name)
 		os.WriteFile(path, x.in, 0o600)
-		out, err := m.Press(context.Background(), Source{Path: path, Kind: meta.Photo}, x.want, true)
+		out, err := m.Press(context.Background(), Source{Path: path, Kind: meta.Photo}, x.want)
 		if err != nil {
 			t.Errorf("%s to %s: %v", x.name, x.want.Format, err)
 			continue
@@ -91,9 +91,6 @@ func TestPress(t *testing.T) {
 		}
 		if len(out.Lost) != x.lost {
 			t.Errorf("%s says %q is lost", x.name, out.Lost)
-		}
-		if _, err := jpeg.Decode(bytes.NewReader(out.Picture)); err != nil && !x.want.Exact {
-			t.Errorf("%s has no picture of before and after: %v", x.name, err)
 		}
 		os.WriteFile(path+out.Ext, out.Bytes, 0o600)
 		got, _, err := said(out.Bytes, path+out.Ext)
@@ -115,18 +112,18 @@ func TestPress(t *testing.T) {
 	var tight bytes.Buffer
 	jpeg.Encode(&tight, hard, &jpeg.Options{Quality: 90})
 	os.WriteFile(path, tight.Bytes(), 0o600)
-	if out, err := m.Press(context.Background(), Source{Path: path}, Press{Format: "webp", Quality: 95, Most: 70}, false); err != nil || len(out.Bytes) > tight.Len()*7/10 {
+	if out, err := m.Press(context.Background(), Source{Path: path}, Press{Format: "webp", Quality: 95, Most: 70}); err != nil || len(out.Bytes) > tight.Len()*7/10 {
 		t.Errorf("with a limit it is %d of %d bytes, %v", len(out.Bytes), tight.Len(), err)
 	}
 	path = filepath.Join(dir, "a.jpg")
 	os.WriteFile(path, noted(j.Bytes(), n), 0o600)
-	out, err := m.Press(context.Background(), Source{Path: path}, Press{Format: "webp", Quality: 80, Strip: true}, false)
+	out, err := m.Press(context.Background(), Source{Path: path}, Press{Format: "webp", Quality: 80, Strip: true})
 	if got, _, _ := said(out.Bytes, "a.webp"); err != nil || got.exif != nil || got.xmp != nil || got.profile == nil {
 		t.Errorf("stripping left %d bytes of EXIF and a profile of %d, %v", len(got.exif), len(got.profile), err)
 	}
 	path = filepath.Join(dir, "a.gif")
 	os.WriteFile(path, moving.Bytes(), 0o600)
-	if _, err := m.Press(context.Background(), Source{Path: path}, Press{Format: "webp", Quality: 80}, false); !errors.As(err, new(clip.Already)) {
+	if _, err := m.Press(context.Background(), Source{Path: path}, Press{Format: "webp", Quality: 80}); !errors.As(err, new(clip.Already)) {
 		t.Errorf("a GIF gave %v", err)
 	}
 }

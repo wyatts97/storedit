@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/binary"
 	"image"
-	"image/jpeg"
 	"io"
 	"os"
 	"slices"
@@ -44,16 +43,15 @@ func (w Press) Check() error {
 
 // Pressed is a compressed photo.
 type Pressed struct {
-	Bytes   []byte
-	Ext     string
-	W, H    int
-	Lost    []string // what it does not have any more
-	Picture []byte   // JPEG: a piece of the original, and beside it the same piece afterwards
+	Bytes []byte
+	Ext   string
+	W, H  int
+	Lost  []string // what it does not have any more
 }
 
 // Press makes a photo smaller. Its colour profile stays with it, as the
 // colours of a phone's photo look pale without.
-func (m *Maker) Press(ctx context.Context, s Source, want Press, show bool) (p Pressed, err error) {
+func (m *Maker) Press(ctx context.Context, s Source, want Press) (p Pressed, err error) {
 	if err := want.Check(); err != nil {
 		return p, err
 	}
@@ -116,11 +114,6 @@ func (m *Maker) Press(ctx context.Context, s Source, want Press, show bool) (p P
 			break
 		}
 	}
-	if show {
-		if p.Picture, err = beside(src, b); err != nil {
-			return p, err
-		}
-	}
 	if want.Format == "jpeg" {
 		p.Bytes, p.Ext = noted(b, n), ".jpg"
 		return p, nil
@@ -128,25 +121,6 @@ func (m *Maker) Press(ctx context.Context, s Source, want Press, show bool) (p P
 	p.Ext = ".webp"
 	p.Bytes, err = withNotes(b, p.W, p.H, n)
 	return p, err
-}
-
-// beside shows the middle of a photo before and after.
-func beside(was *image.RGBA, b []byte) ([]byte, error) {
-	is, _, err := image.Decode(bytes.NewReader(b))
-	if err != nil {
-		return nil, err
-	}
-	w, h := was.Rect.Dx(), was.Rect.Dy()
-	cw, ch := min(w, 1200), min(h, 900)
-	x, y := (w-cw)/2, (h-ch)/2
-	out := image.NewRGBA(image.Rect(0, 0, 2*cw, ch))
-	draw.Draw(out, image.Rect(0, 0, cw, ch), was, was.Rect.Min.Add(image.Pt(x, y)), draw.Src)
-	r := is.Bounds()
-	at := func(px, py int) image.Point { return image.Pt(r.Min.X+px*r.Dx()/w, r.Min.Y+py*r.Dy()/h) }
-	draw.ApproxBiLinear.Scale(out, image.Rect(cw, 0, 2*cw, ch), is, image.Rectangle{Min: at(x, y), Max: at(x+cw, y+ch)}, draw.Src, nil)
-	var o bytes.Buffer
-	err = jpeg.Encode(&o, out, &jpeg.Options{Quality: 92})
-	return o.Bytes(), err
 }
 
 // said reads what a photo says beside its pixels, and what of it cannot be kept.

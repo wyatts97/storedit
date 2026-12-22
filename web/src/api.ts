@@ -53,7 +53,7 @@ export interface Job { id: number; kind: "edit" | "copy" | "join" | "convert" | 
 /** Waiting counts every job that has not failed. Only the first few are listed. Made goes up with each one that ends. */
 export interface Queue { jobs: Job[]; waiting: number; paused: boolean; made: number }
 /** How a file would come out. Like is 1 when it is the same. Lost says what it would not have any more. Why says what stands in the way. Picture is a JPEG with a piece of it before on the left and after on the right. */
-export interface Trial { name: string; size: number; after?: number; seconds?: number; like?: number; lost?: string[]; picture?: string; why?: string }
+export interface Trial { name: string; size: number; after?: number; seconds?: number; like?: number; lost?: string[]; why?: string }
 export interface Related { id: number; name: string; size: number }
 export interface Item {
   id: number; dir: string; name: string; size: number; kind: 1 | 2;
@@ -200,8 +200,8 @@ export const api = {
   /** how: at a time, on a day, by seconds, from the name, or the file's own. */
   dates: (ids: number[], how: "at" | "day" | "by" | "name" | "own", value: number) => post<{ changed: number; missed: number; before: Dated[] }>("/api/dates", { ids, how, value }),
   datesBack: async (before: Dated[]) => { for (let k = 0; k < before.length; k += 20_000) await run("PUT", "/api/dates", { before: before.slice(k, k + 20_000) }); },
-  /** Gets a zip ready to be downloaded from url. left is how many files could not be found. */
-  zip: (ids: number[], name = "") => post<{ url: string; files: number; left: number }>("/api/zip", { ids, name }),
+  /** Gets a zip ready to be downloaded from url. left is how many files could not be found. about says that size is a guess. */
+  zip: (ids: number[], name = "") => post<{ url: string; files: number; left: number; size: number; about: boolean }>("/api/zip", { ids, name }),
   trash: (ids: number[]) => run("POST", "/api/trash", { ids }),
   restore: (ids: number[]) => run("POST", "/api/trash/restore", { ids }),
   duplicates: () => get<Twins>("/api/duplicates"),

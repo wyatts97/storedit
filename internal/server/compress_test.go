@@ -61,12 +61,12 @@ func TestCompress(t *testing.T) {
 			t.Errorf("file %d gave %v", n, got)
 		}
 	}
-	if got := must(t, "POST", fmt.Sprintf("%scompress/%d", api, jpg), strings.Replace(wish, "{", `{"keep":true,`, 1)); got["why"] != nil || got["after"] == nil || got["picture"] == nil {
+	if got := must(t, "POST", fmt.Sprintf("%scompress/%d", api, jpg), strings.Replace(wish, "{", `{"keep":true,`, 1)); got["why"] != nil || got["after"] == nil {
 		t.Errorf("a JPEG that stays gave %v", got)
 	}
 	was := must(t, "GET", fmt.Sprintf("%sitems/%d", api, video), "")
 	x := must(t, "POST", fmt.Sprintf("%scompress/%d", api, video), wish)
-	if x["why"] != nil || x["after"].(float64) > 0.8*x["size"].(float64) || x["picture"] == nil || x["like"] == nil {
+	if x["why"] != nil || x["after"].(float64) > 0.8*x["size"].(float64) || x["like"] == nil {
 		t.Fatalf("the video gave %v", x["why"])
 	}
 	if y := must(t, "POST", fmt.Sprintf("%scompress/%d", api, screen), wish); y["why"] != nil || y["after"].(float64) > 0.5*y["size"].(float64) {
