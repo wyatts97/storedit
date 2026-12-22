@@ -14,7 +14,10 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-type Store struct{ W, R *sql.DB }
+type Store struct {
+	W, R *sql.DB
+	Path string
+}
 
 // Where a file lives.
 const (
@@ -186,7 +189,7 @@ UPDATE files SET made = 4 WHERE source > 0 AND dir = 'Edited';`
 const version = 9
 
 // migrate brings an older database up to date, or fills a new one.
-func migrate(ctx context.Context, db *sql.DB) error {
+func migrate(ctx context.Context, db *sql.DB, path string) error {
 	var have, old int
 	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&have); err != nil {
 		return err
@@ -197,14 +200,19 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if have == version {
 		return nil
 	}
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'files'`).Scan(&old); err != nil {
+		return err
+	}
+	if old > 0 { // there is no way back from an update
+		if err := MakeCopy(ctx, path, "update"); err != nil {
+			return fmt.Errorf("the database has to be updated, but could not be copied first, so nothing was changed: %w", err)
+		}
+	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'files'`).Scan(&old); err != nil {
-		return err
-	}
 	later := []string{editing, sharing, studio, hiding, backup, alike, compressed, automatic} // versions 2 to 9
 	steps := append([]string{files, projects, rest}, later...)
 	if have > 0 {
@@ -234,7 +242,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	w.SetMaxOpenConns(1) // SQLite has one writer; queue here rather than retry there
-	if err := migrate(context.Background(), w); err != nil {
+	if err := migrate(context.Background(), w, path); err != nil {
 		w.Close()
 		return nil, err
 	}
@@ -245,7 +253,7 @@ func Open(path string) (*Store, error) {
 	}
 	r.SetMaxOpenConns(runtime.NumCPU())
 	r.SetMaxIdleConns(runtime.NumCPU())
-	return &Store{W: w, R: r}, nil
+	return &Store{W: w, R: r, Path: path}, nil
 }
 
 func (s *Store) Close() { s.R.Close(); s.W.Close() }

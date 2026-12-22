@@ -110,6 +110,9 @@ const run = async (method: string, url: string, body?: unknown): Promise<void> =
 /** Albums and tags work the same way. */
 export type Kind = "albums" | "tags";
 
+/** Copies of the database, newest first. error: why the last try failed. */
+export interface Copies { copies: { name: string; made: number; size: number; why: "" | "update" | "restore" }[]; error?: string }
+
 export const api = {
   session: () => get<Session>("/api/session"),
   signIn: (name: string, password: string) => post<Session>("/api/session", { name, password }),
@@ -136,6 +139,8 @@ export const api = {
   status: () => get<Status>("/api/status"),
   storage: () => get<Disk[]>("/api/storage"),
   scan: () => post<Status>("/api/scan"),
+  copies: () => get<Copies>("/api/copies"),
+  makeCopy: () => post<Copies>("/api/copies"),
   projects: () => get<Project[]>("/api/projects"),
   project: <T = Timeline>(id: string) => get<{ name: string; rev: number; kind: Project["kind"]; body: T }>(`/api/projects/${id}?with=name`),
   saveProject: async (id: string, name: string, rev: number, body: string, kind: Project["kind"] = "video"): Promise<{ rev: number }> => (await call("PUT", `/api/projects/${id}?name=${encodeURIComponent(name)}&rev=${rev}&kind=${kind}`, body)).json(),

@@ -71,7 +71,7 @@ func TestAccounts(t *testing.T) {
 	if c, _, _ := do(t, "GET", api+"library", "", "Cookie", sam); c != 200 {
 		t.Fatalf("Sam cannot see the library: %d", c)
 	}
-	for _, route := range []string{"GET people", "POST people", "DELETE people/1", "PUT people/1/password", "POST trash/delete"} {
+	for _, route := range []string{"GET people", "POST people", "DELETE people/1", "PUT people/1/password", "POST trash/delete", "GET copies", "POST copies", "GET copies/x"} {
 		m, p, _ := strings.Cut(route, " ")
 		if c, _, _ := do(t, m, api+p, `{"password":"a new password"}`, "Cookie", sam); c != 403 {
 			t.Errorf("Sam is no admin, but %s gave %d", route, c)

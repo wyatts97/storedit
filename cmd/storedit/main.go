@@ -34,6 +34,7 @@ func main() {
 	gpu := flag.String("gpu", "auto", "graphics card for encoding: auto, off, vaapi (AMD and Intel on Linux), nvenc (NVIDIA), qsv (Intel) or amf (AMD)")
 	every := flag.Duration("every", time.Hour, "how often to look for new files; 0 for only at the start")
 	reset := flag.String("reset-password", "", "name of an account to give a new password, then exit")
+	restore := flag.String("restore", "", "name of a database copy to go back to, then exit; list shows them")
 	user := flag.String("user", "", "user and group to run as when started by root, such as 1000:1000 (not on Windows)")
 	scanOnly := flag.Bool("scan", false, "scan once, print the time and exit")
 	// Each can be set in the environment too, as STOREDIT_MEDIA and so on.
@@ -51,6 +52,12 @@ func main() {
 	}
 	if *mode != "sandboxed" && *mode != "live" {
 		log.Fatalf("the mode must be sandboxed or live, not %q", *mode)
+	}
+	if *restore != "" {
+		if err := goBack(filepath.Join(*data, "storedit.db"), *restore); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	if err := run(*media, *data, *uploads, *addr, *urls, *gpu, *reset, *mode, *every, *scanOnly); err != nil {
 		log.Fatal(err)
@@ -142,6 +149,7 @@ func run(media, data, uploads, addr, urls, gpu, reset, mode string, every time.D
 				log.Printf("scan: %v", err)
 			}
 			s.Prepare(ctx)
+			s.CopyDaily(ctx)
 			if every <= 0 {
 				return
 			}
@@ -193,6 +201,28 @@ func run(media, data, uploads, addr, urls, gpu, reset, mode string, every time.D
 	}
 	if err := h.ListenAndServe(); err != http.ErrServerClosed {
 		return err
+	}
+	return nil
+}
+
+// goBack puts a copy of the database in its place, or lists the copies.
+func goBack(db, name string) error {
+	if name != "list" {
+		if err := store.Restore(context.Background(), db, name); err != nil {
+			return err
+		}
+		fmt.Println("The copy is back in place. What it replaced is in the copies folder too.\nStart Storedit again. Everyone has to sign in again.")
+		return nil
+	}
+	l, err := store.Copies(db)
+	if err != nil {
+		return err
+	}
+	if len(l) == 0 {
+		fmt.Println("There are no copies yet.")
+	}
+	for _, c := range l {
+		fmt.Printf("%s  %s  %.1f MB\n", c.Name, time.Unix(c.Made, 0).Format("Mon 2 Jan 2006 15:04"), float64(c.Size)/1e6)
 	}
 	return nil
 }

@@ -65,6 +65,7 @@ type Server struct {
 	trying    sync.Mutex // one trial of compression at a time
 	finishing sync.Mutex // one edit is finalized at a time
 	learning  learning
+	copying   copying
 }
 
 // Library is column-shaped: one array per field. For 50,000 files that is
@@ -332,6 +333,9 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"DELETE /api/import/immich":     a(s.stopImport),
 		"PUT /api/layout":               a(s.setLayout),
 		"PUT /api/save-to":              a(s.setSaveTo),
+		"GET /api/copies":               a(s.listCopies),
+		"POST /api/copies":              a(s.makeCopy),
+		"GET /api/copies/{name}":        a(s.sendCopy),
 		"GET /api/people":               a(s.listPeople),
 		"POST /api/people":              a(s.addPerson),
 		"DELETE /api/people/{id}":       a(s.removePerson),

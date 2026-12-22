@@ -79,14 +79,44 @@ Storedit prints a link in the terminal for creating your account. Open that.
 | `-every` | How often to look for new files. Default: `1h` |
 | `-user` | User and group to run as when started by root, such as `1000:1000`. Not on Windows |
 | `-reset-password NAME` | Gives an account a new password, prints it and stops |
+| `-restore NAME` | Goes back to a copy of the database and stops. `-restore list` shows them. See [Go back to a copy](#go-back-to-a-copy) |
 
 In Docker: `docker compose exec storedit storedit -reset-password NAME`.
 
 ## Back up
 
-Back up the data folder and the uploads folder. The `thumbs` folder can be left out; it is made again. Edits are in
-the database in the data folder. The edited videos in `.edited`, inside the uploads folder, are best kept in the backup:
-Storedit only makes one again when you choose that version.
+Back up the media folder, the data folder and the uploads folder. The `thumbs` folder can be left out; it is made again.
+The edited videos in `.edited`, inside the uploads folder, are best kept in the backup: Storedit only makes one again when
+you choose that version.
+
+Edits, albums, tags, share links and accounts are in the database, `storedit.db` in the data folder. A backup of that file
+made while Storedit runs may not work, so Storedit makes its own copies in the `copies` folder beside it:
+
+- Once a day if something changed, after it looks for new files. The last 7 days with a copy are kept, one for each. With
+  `-every 0` it only does this when it starts.
+- Before a new version of Storedit updates the database. If that copy cannot be made, nothing is updated.
+
+They are on the same disk as the database, so keep some elsewhere too: back up the `copies` folder, or download one in
+**Settings > Files and folders**. **Copy now** there makes a new one, in place of today's. Keep them private, as they hold
+the accounts and share links. Photos and videos are not in them.
+
+### Go back to a copy
+
+Stop Storedit first. With Docker:
+
+```
+docker compose stop
+docker compose run --rm storedit -restore list
+docker compose run --rm storedit -restore storedit-2026-12-21-031500.db
+docker compose up -d
+```
+
+Without Docker, stop it and run `storedit -data /path/to/data -restore NAME`. The name can also be the path of a copy you
+downloaded.
+
+Everything goes back to how it was then, and everyone has to sign in again. Files added since stay, but without the albums,
+tags and edits they were given. The database it replaces goes into `copies` as well, so you can change your mind. To go
+back to an older version of Storedit, restore the copy named `before-update` first, then start that version.
 
 JPEG, PNG, GIF, WebP and HEIC photos and MP4, MOV, M4V, MKV and WebM videos are shown. HEIC photos need ffmpeg, as videos
 do; browsers are given a JPEG, and downloads are the original file.

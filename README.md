@@ -50,6 +50,7 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 - Finds duplicates by itself, identical or only looking the same, and compares them side by side
 - JPEG, PNG, GIF, WebP and HEIC photos; MP4, MOV, M4V, MKV and WebM videos
 - Resumable uploads that show every file with its picture and progress, filed by date in plain folders: year and month, year, day, or one folder
+- Daily copies of the database with your albums, tags and edits, and one before each update to it
 - Back up a phone's camera roll: only what is missing is sent, and an interrupted backup carries on where it stopped
 - Several accounts, installable on a phone's home screen, with sharing to Storedit from Android's gallery
 

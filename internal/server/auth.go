@@ -89,6 +89,7 @@ func (s *Server) signedIn(r *http.Request) (user, bool) {
 		if _, err := s.Store.W.ExecContext(r.Context(), `UPDATE sessions SET used = ? WHERE hash = ?`, now.Unix(), h[:]); err != nil {
 			log.Printf("session: %v", err)
 		}
+		s.copying.visits.Add(1)
 	}
 	s.auth.mu.Lock()
 	if s.auth.seen == nil || len(s.auth.seen) > 10000 {

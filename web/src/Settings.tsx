@@ -3,7 +3,7 @@ import { Dialog } from "@ark-ui/react/dialog";
 import { Progress } from "@ark-ui/react/progress";
 import { Switch as Toggle } from "@ark-ui/react/switch";
 import { useEffect, useRef, useState, type FC, type ReactNode, type SVGProps } from "react";
-import { api, bytes, dayShort, files, type Automatic, type Importing, type Layout, type SaveTo, type Status, type Twins, type User } from "./api.ts";
+import { api, bytes, dayShort, files, type Automatic, type Copies, type Importing, type Layout, type SaveTo, type Status, type Twins, type User } from "./api.ts";
 import { Choice } from "./Choice.tsx";
 import { Rules } from "./Convert.tsx";
 import { DuplicateSettings } from "./Duplicates.tsx";
@@ -149,7 +149,34 @@ function Files({ status, setStatus, admin, onScanned }: { status: Status | null;
             <Switch label="Save new files in" value={status.saveTo} disabled={status.mode !== "live"} items={[["data", "Data folder"], ["media", "Media folder"]]} onChange={(v) => keep("saveTo", v as SaveTo, api.saveTo(v as SaveTo))} />
           </Row>
         </Card>
+        <DatabaseCopies />
       </>}
+    </>
+  );
+}
+
+const moment = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+function DatabaseCopies() {
+  const [is, setIs] = useState<Copies | null>(null), [all, setAll] = useState(false);
+  const { busy, run, error } = useAction();
+  useEffect(() => { void run(() => api.copies().then(setIs)); }, []);
+  const l = is?.copies ?? [];
+  return (
+    <>
+      <h3>Database copies</h3>
+      <Card>
+        <Row name="Once a day" hint="Your albums, tags, edits and accounts, without the photos and videos.">
+          <Button look="soft small" busy={busy} onClick={() => void run(async () => { setIs(await api.makeCopy()); say("Database copied"); })}>Copy now</Button>
+        </Row>
+        {error || (is?.error && <p className="error" role="alert">{is.error}</p>)}
+        {(all ? l : l.slice(0, 3)).map((c) => (
+          <Row key={c.name} name={moment.format(c.made * 1000)} hint={[bytes(c.size), c.why && `before ${c.why === "update" ? "an update" : "a restore"}`].filter(Boolean).join(", ")}>
+            <Button asChild look="icon" aria-label={`Download the copy of ${moment.format(c.made * 1000)}`} title="Download"><a href={`/api/copies/${c.name}`} download><DownloadSimpleIcon /></a></Button>
+          </Row>
+        ))}
+        {l.length > 3 && !all && <Row name={`${l.length - 3} older`}><Button look="soft small" onClick={() => setAll(true)}>Show</Button></Row>}
+      </Card>
     </>
   );
 }
