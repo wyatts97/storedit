@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObjec
 import { Button, say } from "../ui.tsx";
 import { watch, type Trouble } from "./watch.ts";
 
-const ACROSS = 10; // pictures across a sheet, and down it, as the server makes them
+const BOX = 192; // longest side of each picture in a sheet, as the server makes them
 
 export interface PlayerProps {
   src: string;
@@ -49,12 +49,15 @@ export default function Player({ src, poster, sheet, download, style, autoPlay =
 
 /** Gets the pictures for the seekbar once someone is really watching, as the server may have to make them. */
 function Pictures({ video, src }: { video: RefObject<HTMLVideoElement | null>; src: string }) {
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const [size, setSize] = useState<{ w: number; h: number; across: number } | null>(null);
   const [length, setLength] = useState(0);
   useEffect(() => {
     const v = video.current!, img = new Image();
     let soon = 0;
-    img.onload = () => setSize({ w: img.naturalWidth / ACROSS, h: img.naturalHeight / ACROSS });
+    img.onload = () => { // a long video has more pictures, with as many across as down
+      const w = img.naturalWidth, h = img.naturalHeight, across = Math.round(Math.max(w, h) / BOX);
+      setSize({ w: w / across, h: h / across, across });
+    };
     const start = () => { soon = window.setTimeout(() => { img.src = src; }, 800); };
     v.addEventListener("playing", start, { once: true });
     return () => { v.removeEventListener("playing", start); clearTimeout(soon); img.onload = null; img.src = ""; };
@@ -68,11 +71,11 @@ function Pictures({ video, src }: { video: RefObject<HTMLVideoElement | null>; s
   return size && length > 0 && <Track key={length} src={src} length={length} {...size} />;
 }
 
-function Track({ src, length, w, h }: { src: string; length: number; w: number; h: number }) {
-  const cues = useMemo(() => Array.from({ length: ACROSS * ACROSS }, (_, i) => ({
-    startTime: i * length / ACROSS ** 2, endTime: (i + 1) * length / ACROSS ** 2,
-    value: { url: src, width: w, height: h, coords: { x: i % ACROSS * w, y: Math.floor(i / ACROSS) * h } },
-  })), [src, length, w, h]);
+function Track({ src, length, w, h, across }: { src: string; length: number; w: number; h: number; across: number }) {
+  const cues = useMemo(() => Array.from({ length: across * across }, (_, i) => ({
+    startTime: i * length / across ** 2, endTime: (i + 1) * length / across ** 2,
+    value: { url: src, width: w, height: h, coords: { x: i % across * w, y: Math.floor(i / across) * h } },
+  })), [src, length, w, h, across]);
   useCreateTextTrack({ kind: "metadata", label: "thumbnails", cues });
   return null;
 }

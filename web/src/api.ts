@@ -257,7 +257,7 @@ export const thumb = (lib: Library, i: number) => thumbOf(lib.id[i], lib.v[i]);
 export const preview = (lib: Library, i: number) => `/api/preview/${lib.id[i]}?v=${lib.v[i]}&made=3`;
 export const original = (lib: Library, i: number) => `/api/file/${lib.id[i]}?v=${lib.v[i]}`;
 /** Frames of a video in rows, for its seekbar. */
-export const sheet = (lib: Library, i: number) => `/api/items/${lib.id[i]}/sheet?v=${lib.v[i]}`;
+export const sheet = (lib: Library, i: number) => `/api/items/${lib.id[i]}/sheet?v=${lib.v[i]}${made}`;
 
 // The day a camera showed has no time zone, so it is stored and shown as UTC.
 const day = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });

@@ -39,6 +39,9 @@ func Find() Tool {
 
 func (t Tool) Ready() bool { return t.FFmpeg != "" && t.FFprobe != "" }
 
+// Stream is which one in the file has the picture. A cover is another.
+func (c Clip) Stream() int { return c.video }
+
 // Clip is what a video file says about itself.
 type Clip struct {
 	Path          string

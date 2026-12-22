@@ -98,7 +98,7 @@ them. A browser may also have kept pictures it showed before you locked a file.
 
 ## Watch videos
 
-Open a video and it plays. Move the mouse along the seekbar, or drag it on a phone, to see small pictures of each moment.
+Open a video and it plays. Move the mouse along the seekbar, or drag it on a phone, to see small pictures of each moment. Longer videos get more of them, from 100 up to 400.
 They are made on the server the first time a video is watched, which can take a few seconds, and are kept.
 
 - **Files your browser does not play by itself** are repacked in the browser while they play, without converting them on the

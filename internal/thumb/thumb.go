@@ -11,10 +11,12 @@ import (
 	"image/png"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +25,7 @@ import (
 
 	"golang.org/x/image/draw"
 
+	"storedit/internal/clip"
 	"storedit/internal/edit"
 	"storedit/internal/jpegscale"
 	"storedit/internal/meta"
@@ -90,10 +93,17 @@ const (
 )
 
 const (
-	Frames    = 16  // pictures in a Strip
-	SheetSide = 10  // pictures across a Sheet, and down it; the player counts on this
-	sheetBox  = 192 // longest side of each of them
+	Frames     = 16  // pictures in a Strip
+	sheetLeast = 10  // pictures across a Sheet, and down it
+	sheetMost  = 20  // more would hardly be told apart on a seekbar
+	sheetBox   = 192 // longest side of each of them; the player counts on this
 )
+
+// sheetSide is how many pictures go across a Sheet, and down it: enough for one every
+// two seconds, within bounds.
+func sheetSide(long time.Duration) int {
+	return min(sheetMost, max(sheetLeast, int(math.Ceil(math.Sqrt(long.Seconds()/2)))))
+}
 
 func (s Source) file() string {
 	name := fmt.Sprintf("%d-%x", s.ID, s.MTime)
@@ -106,6 +116,9 @@ func (s Source) file() string {
 	size := []string{"", "-p", "-f", "-s", "-t"}[s.Size]
 	if meta.IsHEIC(s.Path) && size != "" { // likewise those from before they kept their HDR
 		size = map[Size]string{Large: "-q", Full: "-g"}[s.Size]
+	}
+	if s.Size == Sheet && sheetSide(s.Duration) > sheetLeast { // and those from before long videos got more pictures
+		size = "-u"
 	}
 	return filepath.Join(fmt.Sprintf("%02x", s.ID&0xff), name+size+s.Ext())
 }
@@ -239,7 +252,13 @@ func (m *Maker) make(ctx context.Context, s Source, out string) error {
 		os.Remove(tmp.Name())
 		return err
 	}
-	return os.Rename(tmp.Name(), out)
+	if err := os.Rename(tmp.Name(), out); err != nil {
+		return err
+	}
+	if old, ok := strings.CutSuffix(out, "-u.jpg"); ok {
+		os.Remove(old + "-t.jpg")
+	}
+	return nil
 }
 
 func (m *Maker) frame(ctx context.Context, path string, at time.Duration, height string) ([]byte, error) {
@@ -474,7 +493,8 @@ var readWhole int64 = 1 << 30
 // frames puts pictures from the whole length of a video in rows, each showing the
 // middle of its share.
 func (m *Maker) frames(ctx context.Context, s Source) ([]byte, error) {
-	const n = SheetSide * SheetSide
+	side := sheetSide(s.Duration)
+	n := side * side
 	// Pixels that are not square are made so.
 	size := fmt.Sprintf("scale=w='if(gt(dar,1),%[1]d,max(2,2*round(%[1]d*dar/2)))':h='if(gt(dar,1),max(2,2*round(%[1]d/dar/2)),%[1]d)':flags=bilinear,setsar=1", sheetBox)
 	// As with strips, one read of the file is quickest unless it is a big one. A short
@@ -489,16 +509,60 @@ func (m *Maker) frames(ctx context.Context, s Source) ([]byte, error) {
 	}
 	if s.Duration > 0 && f.Size() <= readWhole {
 		b, err := m.run(ctx, "-skip_frame", skip, "-threads", "2", "-i", "file:"+s.Path, "-frames:v", "1", "-an",
-			"-vf", fmt.Sprintf("fps=%d/%.3f:start_time=0,%s,tpad=stop=%[1]d:stop_mode=clone,tile=%[4]dx%[4]d", n, s.Duration.Seconds(), size, SheetSide), "-q:v", "5", "-f", "mjpeg", "pipe:1")
+			"-vf", fmt.Sprintf("fps=%d/%.3f:start_time=0,%s,tpad=stop=%[1]d:stop_mode=clone,tile=%[4]dx%[4]d", n, s.Duration.Seconds(), size, side), "-q:v", "5", "-f", "mjpeg", "pipe:1")
 		if err == nil {
 			return b, nil
 		}
 	}
-	return m.lay(ctx, n, SheetSide, 72, func(ctx context.Context, i int) ([]byte, error) {
-		at := s.Duration * time.Duration(2*i+1) / (2 * n)
-		return m.run(ctx, "-skip_frame", "nokey", "-threads", "1", "-noaccurate_seek", "-ss", fmt.Sprintf("%.3f", at.Seconds()), "-i", "file:"+s.Path, "-frames:v", "1", "-an",
+	at := func(i int) time.Duration { return s.Duration * time.Duration(2*i+1) / time.Duration(2*n) }
+	rows := make([][][]byte, side)
+	if c, err := (clip.Tool{FFmpeg: m.FFmpeg, FFprobe: clip.Find().FFprobe}).Probe(ctx, s.Path); err == nil {
+		var wg sync.WaitGroup
+		slots := make(chan struct{}, max(1, runtime.NumCPU()/2))
+		for y := range rows {
+			wg.Go(func() {
+				slots <- struct{}{}
+				defer func() { <-slots }()
+				rows[y] = m.visit(ctx, s.Path, c.Stream(), side, size, func(x int) float64 { return c.Start + at(y*side+x).Seconds() })
+			})
+		}
+		wg.Wait()
+	}
+	return m.lay(ctx, n, side, 72, func(ctx context.Context, i int) ([]byte, error) {
+		if l := rows[i/side]; l != nil {
+			return l[i%side], nil
+		}
+		return m.run(ctx, "-skip_frame", "nokey", "-threads", "1", "-noaccurate_seek", "-ss", fmt.Sprintf("%.3f", at(i).Seconds()), "-i", "file:"+s.Path, "-frames:v", "1", "-an",
 			"-fps_mode", "passthrough", "-vf", size, "-q:v", "4", "-f", "mjpeg", "pipe:1")
 	})
+}
+
+// visit gives the complete pictures at or before n moments, or nil if any is missing. One
+// ffmpeg goes to all of them, as starting it for each takes several times longer.
+func (m *Maker) visit(ctx context.Context, path string, stream, n int, look string, at func(int) float64) [][]byte {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return nil
+	}
+	var list strings.Builder
+	list.WriteString("ffconcat version 1.0\n")
+	for i := range n { // the long duration keeps them in order, as each picture is from before its moment
+		fmt.Fprintf(&list, "file 'file:%s'\ninpoint %.3f\noutpoint %.3f\nduration 1000\n", strings.ReplaceAll(filepath.ToSlash(path), "'", `'\''`), at(i), at(i)+0.001)
+	}
+	b, err := m.feed(ctx, []byte(list.String()), "-skip_frame", "nokey", "-threads", "1", "-protocol_whitelist", "file,pipe", "-f", "concat", "-safe", "0", "-i", "pipe:0", "-map", "0:"+strconv.Itoa(stream),
+		"-fps_mode", "passthrough", "-vf", look, "-q:v", "4", "-c:v", "mjpeg", "-f", "image2pipe", "pipe:1")
+	if err != nil {
+		return nil
+	}
+	start := []byte{0xff, 0xd8, 0xff} // of a JPEG, and nowhere else in one
+	l := bytes.Split(b, start)[1:]
+	if len(l) != n {
+		return nil
+	}
+	for i := range l {
+		l[i] = slices.Concat(start, l[i])
+	}
+	return l
 }
 
 // lay makes n pictures of the same size and puts them in rows.

@@ -15,7 +15,7 @@ import (
 	"storedit/internal/meta"
 )
 
-var ours = regexp.MustCompile(`^(\d+-[0-9a-f]+(?:-e\d+)?(?:-c)?)(-[pfstqg])?\.(?:jpg|png)$`)
+var ours = regexp.MustCompile(`^(\d+-[0-9a-f]+(?:-e\d+)?(?:-c)?)(-[pfstuqg])?\.(?:jpg|png)$`)
 
 // Fill makes every missing grid picture in the background, so that nobody has
 // to wait for one, and deletes pictures of files that are no longer there.
