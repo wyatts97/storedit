@@ -46,6 +46,13 @@ export function presets(codec: string): Pair[] {
   if (codec === "vp9") return numbers(0, 8, "smallest", "fastest");
   return ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"].map((p) => [p, p[0].toUpperCase() + p.slice(1)]);
 }
+/** The few speeds of graphics cards, as presets that the processor knows too, for when it has to take over. */
+export const paces = (codec: string): Pair[] => (codec === "av1" ? [["10", "Fast"], ["8", "Balanced"], ["5", "Slow"]] : [["veryfast", "Fast"], ["fast", "Balanced"], ["slow", "Slow"]]);
+/** Which of those a preset is, as the server works it out. */
+export function pace(codec: string, preset: string): Pair {
+  const l = paces(codec), n = Number(preset), i = presets(codec).findIndex(([p]) => p === preset);
+  return l[codec === "av1" ? (n > 8 ? 0 : n > 6 ? 1 : 2) : i > 5 ? 2 : i > 3 ? 1 : 0];
+}
 /** The first when someone chose the processor for its smaller files, the second for when it takes over from the graphics card. */
 const usual = (v: VideoSettings) => (({ hevc: ["medium", "fast"], h264: ["medium", "veryfast"], av1: ["7", "8"], vp9: ["3", "4"] } as Record<string, string[]>)[v.codec]?.[v.processor ? 0 : 1] ?? "");
 export const tunes = (codec: string): Pair[] => [["", "None"], ...(codec === "h264" ? [["film", "Film"], ["animation", "Animation"], ["grain", "Grain"], ["stillimage", "Still image"]] : codec === "hevc" ? [["animation", "Animation"], ["grain", "Grain"]] : []) as Pair[]];

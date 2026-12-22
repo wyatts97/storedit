@@ -28,6 +28,7 @@ import (
 type Engine struct {
 	Kind   string          // as ffmpeg calls it: vaapi, nvenc, qsv, amf
 	Device string          // Linux: which card
+	Maker  string          // Linux: whose it is, as a number: AMD or Intel
 	Codecs map[string]bool // h264, hevc, av1
 }
 
@@ -38,6 +39,41 @@ func (e *Engine) String() string {
 		return ""
 	}
 	return engines[e.Kind]
+}
+
+const amd, intel = "0x1002", "0x8086"
+
+// maker says whose card it is, or nothing when that is not known.
+func maker(card string) string {
+	b, _ := os.ReadFile("/sys/class/drm/" + filepath.Base(card) + "/device/vendor")
+	return strings.TrimSpace(string(b))
+}
+
+// Paced says whether the card can be told to go faster or slower. With VAAPI, the
+// numbers for that mean something else for each maker.
+func (e *Engine) Paced() bool {
+	return e != nil && (e.Kind != "vaapi" || e.Maker == amd || e.Maker == intel)
+}
+
+// pace turns a preset of the processor's encoder into one of three speeds, as cards have
+// few: 0 is fast, 1 balanced and 2 slow. The page works it out in the same way.
+func pace(preset string) int {
+	if n, err := strconv.Atoi(preset); err == nil { // AV1
+		switch {
+		case n > 8:
+			return 0
+		case n > 6:
+			return 1
+		}
+		return 2
+	}
+	switch i := slices.Index(presets, preset); {
+	case i > slices.Index(presets, "medium"):
+		return 2
+	case i >= slices.Index(presets, "fast"):
+		return 1
+	}
+	return 0
 }
 
 // Makes lists the codecs that the card can make.
@@ -70,7 +106,7 @@ func (t Tool) Detect(ctx context.Context, want string) error {
 	var l []Engine
 	cards, _ := filepath.Glob("/dev/dri/renderD*")
 	for _, c := range cards {
-		l = append(l, Engine{Kind: "vaapi", Device: c})
+		l = append(l, Engine{Kind: "vaapi", Device: c, Maker: maker(c)})
 	}
 	if found, _ := filepath.Glob("/dev/nvidia[0-9]*"); len(found) > 0 || runtime.GOOS == "windows" {
 		l = append(l, Engine{Kind: "nvenc"})
@@ -205,15 +241,15 @@ const (
 
 // Spec says how to encode a video.
 type Spec struct {
-	Codec string // h264, hevc, av1
-	Level Level
-	Cap   int  // most bits a second for the picture, 0 for no limit
-	Rate  int  // exactly this many bits a second instead of Level
-	Keys  int  // a complete picture at least every so many frames
-	Num   int  // a quality number in place of Level
-	Deep  bool // ten bits a colour, as HDR needs
-	// For the processor alone, in the words of its encoders.
-	Preset, Tune string
+	Codec  string // h264, hevc, av1
+	Level  Level
+	Cap    int    // most bits a second for the picture, 0 for no limit
+	Rate   int    // exactly this many bits a second instead of Level
+	Keys   int    // a complete picture at least every so many frames
+	Num    int    // a quality number in place of Level
+	Deep   bool   // ten bits a colour, as HDR needs
+	Preset string // how fast, in the words of the processor's encoder
+	Tune   string // for the processor alone
 }
 
 // Quality numbers, where lower is better. They mean about the same for every encoder here.
@@ -226,8 +262,21 @@ func (e *Engine) args(s Spec) []string {
 	}
 	a := []string{"-c:v", s.Codec + "_" + e.Kind}
 	num := strconv.Itoa
+	speed := func(usual string, l ...string) string {
+		if s.Preset == "" {
+			return usual
+		}
+		return l[pace(s.Preset)]
+	}
 	switch e.Kind {
 	case "vaapi":
+		if s.Preset != "" && e.Maker == amd {
+			// The lowest bit says that the others count, and the next two are the speed. 1 by itself
+			// would turn on more than that. https://gitlab.freedesktop.org/mesa/mesa, vlVaQualityBits
+			a = append(a, "-compression_level", speed("", "0", "3", "5"))
+		} else if s.Preset != "" && e.Maker == intel {
+			a = append(a, "-compression_level", speed("", "7", "4", "1"))
+		}
 		if s.Codec == "av1" {
 			n *= 4 // counts to 255
 		}
@@ -237,17 +286,17 @@ func (e *Engine) args(s Spec) []string {
 			a = append(a, "-rc_mode", "CQP", "-global_quality", num(n))
 		}
 	case "nvenc":
-		a = append(a, "-preset", "p5", "-tune", "hq", "-rc", "vbr")
+		a = append(a, "-preset", speed("p5", "p2", "p5", "p7"), "-tune", "hq", "-rc", "vbr")
 		if rate == 0 {
 			a = append(a, "-cq", num(n), "-b:v", "0")
 		}
 	case "qsv":
-		a = append(a, "-preset", "medium")
+		a = append(a, "-preset", speed("medium", "veryfast", "medium", "veryslow"))
 		if rate == 0 {
 			a = append(a, "-global_quality", num(n))
 		}
 	case "amf":
-		a = append(a, "-usage", "transcoding", "-quality", "quality")
+		a = append(a, "-usage", "transcoding", "-quality", speed("quality", "speed", "balanced", "quality"))
 		if rate > 0 {
 			a = append(a, "-rc", "vbr_peak")
 		} else if a = append(a, "-rc", "cqp", "-qp_i", num(n), "-qp_p", num(n)); s.Codec == "av1" {

@@ -182,9 +182,9 @@ select them, then choose More > Compress.
 | Keep both | The new file goes to **Converted**, with "compressed" in its name. |
 
 - **Videos**: container, codec, CRF or bitrate, resolution, frame rate, bit depth, HDR, denoise, sound and more.
-- **Speed** is how long the processor takes over a video. Slower compresses better: a smaller file at the same CRF. Faster
-  saves time, but the file is larger. A graphics card has a speed of its own, so there it only counts when the processor
-  has to take over.
+- **Speed** is how long the encoder takes over a video. Slower compresses better: a smaller file at the same CRF. Faster
+  saves time, but the file is larger. Graphics cards have three speeds, which differ less than the processor's. If yours
+  cannot be told, the setting is greyed out.
 - **Photos** become WebP or JPEG. HEIC works too, but loses its HDR. RAW photos are left alone. PNG pictures become
   WebP without any loss, unless you turn that off.
 - **Size limit** lowers the quality of files that would otherwise stay large, such as grainy videos.

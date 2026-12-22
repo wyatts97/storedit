@@ -10,7 +10,7 @@ import { useAction } from "./forms.tsx";
 import { Named } from "./Help.tsx";
 import { follow } from "./jobs.ts";
 import { Card } from "./Rows.tsx";
-import { change, codecs, containers, grade, keepSettings, lastSettings, looks, presets, rates, regrade, sounds, tunes, worst, type Grade, type PhotoSettings, type Settings, type VideoSettings } from "./squeeze.ts";
+import { change, codecs, containers, grade, keepSettings, lastSettings, looks, pace, paces, presets, rates, regrade, sounds, tunes, worst, type Grade, type PhotoSettings, type Settings, type VideoSettings } from "./squeeze.ts";
 import { Switch } from "./Switch.tsx";
 import { Button, say } from "./ui.tsx";
 
@@ -23,7 +23,7 @@ const names: Record<Page, string> = { quality: "Quality", video: "Video", pictur
 const icons: Record<Page, FC<SVGProps<SVGSVGElement>>> = { quality: SlidersHorizontalIcon, video: FilmStripIcon, picture: FrameCornersIcon, audio: SpeakerHighIcon, other: DotsThreeIcon, photos: ImagesIcon };
 
 /** A menu with its settings beside it, as in Settings. On a phone the files and the quality are above the menu. An estimate is only made when asked for. */
-export default function Compress({ ids, lib, encoder, cards, phone, locked, onStarted, onClose }: { ids: number[]; /** In the locked album, where the originals always stay. */ locked: boolean; phone: boolean; lib: Library; encoder?: string; cards?: string[]; onStarted: () => void; onClose: () => void }) {
+export default function Compress({ ids, lib, encoder, cards, paced, phone, locked, onStarted, onClose }: { ids: number[]; /** In the locked album, where the originals always stay. */ locked: boolean; phone: boolean; lib: Library; encoder?: string; cards?: string[]; paced?: boolean; onStarted: () => void; onClose: () => void }) {
   const [l, setL] = useState(ids);
   const [s, setS] = useState<Settings>(() => { const s = lastSettings(); return encoder ? s : { ...s, video: change(s.video, { processor: true }) }; });
   const [known, setKnown] = useState<ReadonlyMap<number, { name: string; size: number }>>(new Map());
@@ -88,8 +88,10 @@ export default function Compress({ ids, lib, encoder, cards, phone, locked, onSt
 
   const g = grade(s, videos, photos), v = s.video, copy = v.codec === "copy", most = videos ? v.most : s.photo.most;
   const rated = videos && !copy, rate = rated ? (v.rate ? `${v.rate} kbit/s` : `CRF ${v.crf}`) : String(s.photo.quality);
+  const card = !v.processor && !!encoder && !!cards?.includes(v.codec); // it makes the videos
+  const speed = !card ? `${/^\d/.test(v.preset) ? "speed " : ""}${v.preset}` : paced ? pace(v.codec, v.preset)[1].toLowerCase() : "";
   const pages: [Page, string][] = [...(!phone || rated || photos ? [["quality", rate]] : []) as [Page, string][],
-    ...(videos ? [["video", copy ? "Copy" : `${named(codecs(v), v.codec)}, ${/^\d/.test(v.preset) ? "speed " : ""}${v.preset}`]] : []) as [Page, string][],
+    ...(videos ? [["video", copy ? "Copy" : [named(codecs(v), v.codec), speed].filter(Boolean).join(", ")]] : []) as [Page, string][],
     ...(videos && !copy ? [["picture", changes(v)]] : []) as [Page, string][],
     ...(videos ? [["audio", named(sounds(v), v.audio)], ["other", v.strip ? "No metadata" : ""]] : []) as [Page, string][],
     ...(photos ? [["photos", `${s.photo.format === "webp" ? "WebP" : "JPEG"}${s.photo.side ? `, ${s.photo.side} px` : ""}`]] : []) as [Page, string][]];
@@ -160,7 +162,7 @@ export default function Compress({ ids, lib, encoder, cards, phone, locked, onSt
             <h2>{title(at)}</h2>
           </header>
           <div className="body settings" key={at}>
-            {at === "video" ? <Video v={v} set={video} cards={encoder ? cards ?? [] : undefined} />
+            {at === "video" ? <Video v={v} set={video} cards={encoder ? cards ?? [] : undefined} paced={paced} />
               : at === "picture" ? <Picture v={v} set={video} />
               : at === "audio" ? <Audio v={v} set={video} />
               : at === "other" ? <Other v={v} set={video} />
@@ -261,8 +263,8 @@ function PhotoRate({ p, set }: PhotoPart) {
   );
 }
 
-/** cards are the codecs that the graphics card can make, if there is one. */
-function Video({ v, set, cards }: Part & { cards?: string[] }) {
+/** cards are the codecs that the graphics card can make, if there is one, and paced is whether it has speeds. */
+function Video({ v, set, cards, paced }: Part & { cards?: string[]; paced?: boolean }) {
   const able = !!cards?.includes(v.codec), soft = v.processor || !able;
   return (
     <Card>
@@ -270,7 +272,9 @@ function Video({ v, set, cards }: Part & { cards?: string[] }) {
       <Choice label="Codec" help="HEVC is small and plays on recent devices. H.264 plays everywhere but is larger. AV1 is smallest and slow." value={v.codec} items={codecs(v)} onChange={(codec) => set({ codec })} />
       {v.codec !== "copy" && <>
         {cards && <Choice label="Encoder" help={able ? "The graphics card is many times faster. The processor makes smaller files at the same quality." : "The server's graphics card cannot make this codec, so the processor does."} value={soft ? "cpu" : "gpu"} items={able ? [["gpu", "Graphics card"], ["cpu", "Processor"]] : [["cpu", "Processor"]]} onChange={(x) => { if (able) set({ processor: x === "cpu" }); }} />}
-        <Choice label="Speed" help={`Slower compresses better: a smaller file at the same CRF, or a better picture at the same bitrate. Faster saves time, but compresses worse.${soft ? "" : " The graphics card has a speed of its own, so this only counts when the processor has to take over."}`} value={v.preset} items={presets(v.codec)} onChange={(preset) => set({ preset })} />
+        {soft || paced ? <Choice label="Speed" help={`Slower compresses better: a smaller file at the same CRF, or a better picture at the same bitrate. Faster saves time, but compresses worse.${soft ? "" : " Graphics cards have only a few speeds, and they differ less than the processor's."}`}
+          value={soft ? v.preset : pace(v.codec, v.preset)[0]} items={soft ? presets(v.codec) : paces(v.codec)} onChange={(preset) => set({ preset })} />
+          : <Choice label="Speed" help="This graphics card has one speed. The processor has more." disabled value="" items={[["", "Set by the card"]]} />}
         {soft && tunes(v.codec).length > 1 && <Choice label="Tune" help="Fits the encoder to the material. Grain keeps film grain and makes larger files." value={v.tune} items={tunes(v.codec)} onChange={(tune) => set({ tune })} />}
         <TextField label="Keyframe interval" tip="Most frames between complete pictures. Larger is smaller in size, but slower to seek." type="number" inputMode="numeric" min={0} max={10000} placeholder="Auto" value={v.keys || ""} onChange={(e) => set({ keys: whole(e.target.value) })} />
       </>}

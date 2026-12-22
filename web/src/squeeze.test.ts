@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { change, codecs, containers, grade, regrade, sounds, start, worst } from "./squeeze.ts";
+import { change, codecs, containers, grade, pace, paces, presets, regrade, sounds, start, worst } from "./squeeze.ts";
 
 test("every combination that can be picked goes together", () => {
   for (const [container] of containers) for (const [codec] of codecs({ ...start.video, container })) for (const [audio] of sounds({ ...start.video, container })) for (const [to] of containers) {
@@ -17,6 +17,15 @@ test("a speed that was picked stays, and otherwise goes with the encoder", () =>
   const slow = change(card, { preset: "slow" });
   assert.deepEqual([slow.processor, change(slow, { crf: 20 }).preset, change(slow, { processor: true }).preset], [false, "slow", "slow"]);
   assert.equal(change(slow, { codec: "av1" }).preset, "8", "each codec has speeds of its own");
+});
+
+test("a graphics card gets the nearest of its speeds", () => {
+  assert.deepEqual(presets("hevc").map(([p]) => pace("hevc", p)[1]), ["Fast", "Fast", "Fast", "Fast", "Balanced", "Balanced", "Slow", "Slow", "Slow"]);
+  assert.deepEqual(["2", "6", "7", "8", "9", "13"].map((p) => pace("av1", p)[1]), ["Slow", "Slow", "Balanced", "Balanced", "Fast", "Fast"]);
+  for (const codec of ["h264", "hevc", "av1"]) for (const p of paces(codec)) {
+    assert.deepEqual(pace(codec, p[0]), p);
+    assert.ok(presets(codec).some(([k]) => k === p[0]), "the processor knows it too");
+  }
 });
 
 test("another codec keeps the quality that was picked", () => {

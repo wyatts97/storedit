@@ -77,7 +77,7 @@ export interface Facts { size: number; codec: string; fps: number; hdr: boolean;
 /** Files that are the same, or look it. In each group the one most worth keeping comes first, and files with the same number in sets are the same file. */
 export interface Twins { checking: boolean; groups: { files: number[]; sets: number[]; sizes: number[] }[] }
 export interface Project { id: string; name: string; updated: number; kind: "video" | "design"; mine: boolean }
-export interface Status { layout: Layout; files: number; added: number; removed: number; unreadable: number; ms: number; /** When it last looked for files, in unix seconds, or 0. */ checked: number; convert: boolean; encoder: string; /** The codecs that the graphics card can make. */ cards: string[]; scanning: boolean; found: number; mode: "sandboxed" | "live"; readOnly: boolean; saveTo: SaveTo }
+export interface Status { layout: Layout; files: number; added: number; removed: number; unreadable: number; ms: number; /** When it last looked for files, in unix seconds, or 0. */ checked: number; convert: boolean; encoder: string; /** The codecs that the graphics card can make. */ cards: string[]; /** Whether that card can be told to go faster or slower. */ paced: boolean; scanning: boolean; found: number; mode: "sandboxed" | "live"; readOnly: boolean; saveTo: SaveTo }
 /** A disk the server keeps files on, in bytes. The one new files go to comes first. */
 export interface Disk { used: number; free: number; total: number; media: boolean }
 export type SaveTo = "data" | "media";

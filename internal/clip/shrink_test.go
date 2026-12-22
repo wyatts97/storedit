@@ -225,6 +225,30 @@ func TestSpeed(t *testing.T) {
 	if !strings.Contains(cpu, "-c:v libx265 -preset slow") {
 		t.Errorf("the processor is asked for %s", cpu)
 	}
+	for _, x := range []struct {
+		e                       Engine
+		fast, even, slow, usual string
+	}{
+		{Engine{Kind: "vaapi", Maker: amd}, "-compression_level 0 ", "-compression_level 3 ", "-compression_level 5 ", ""},
+		{Engine{Kind: "vaapi", Maker: intel}, "-compression_level 7 ", "-compression_level 4 ", "-compression_level 1 ", ""},
+		{Engine{Kind: "nvenc"}, "-preset p2 ", "-preset p5 ", "-preset p7 ", "-preset p5 "},
+		{Engine{Kind: "qsv"}, "-preset veryfast ", "-preset medium ", "-preset veryslow ", "-preset medium "},
+		{Engine{Kind: "amf"}, "-quality speed ", "-quality balanced ", "-quality quality ", "-quality quality "},
+	} {
+		for preset, want := range map[string]string{"ultrafast": x.fast, "veryfast": x.fast, "faster": x.fast, "fast": x.even, "medium": x.even, "slow": x.slow, "veryslow": x.slow,
+			"13": x.fast, "9": x.fast, "8": x.even, "7": x.even, "6": x.slow, "2": x.slow, "": x.usual} {
+			got := strings.Join(x.e.args(Spec{Codec: "hevc", Num: 26, Preset: preset}), " ")
+			if !strings.Contains(got, want) || want == "" && strings.Contains(got, "compression_level") {
+				t.Errorf("%s %s at %q is asked for %s", x.e.Kind, x.e.Maker, preset, got)
+			}
+		}
+		if !x.e.Paced() {
+			t.Errorf("%s %s has no speeds", x.e.Kind, x.e.Maker)
+		}
+	}
+	if (*Engine)(nil).Paced() || (&Engine{Kind: "vaapi"}).Paced() || strings.Contains(card, "compression_level") {
+		t.Error("a card that nobody knows has speeds")
+	}
 	for _, w := range []Settings{{Codec: "hevc", CRF: 26, Processor: true}, {Codec: "hevc", CRF: 26, Tune: "grain"}, {Codec: "hevc", CRF: 26, Extra: "-bf 2"}} {
 		if !c.shot(w).soft {
 			t.Errorf("the graphics card is used for %+v", w)
