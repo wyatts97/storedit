@@ -1,10 +1,10 @@
 import { Menu } from "@ark-ui/react/menu";
 import { Portal } from "@ark-ui/react/portal";
-import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, ArrowsInSimpleIcon, ArrowsMergeIcon, ClipboardTextIcon, CopySimpleIcon, DownloadSimpleIcon, EyeIcon, FolderMinusIcon, FolderStarIcon, HeartStraightIcon, LinkIcon, ListChecksIcon, PaintBrushIcon, PaletteIcon, PencilSimpleIcon, SlidersHorizontalIcon, TagIcon, TrashIcon } from "./icons.tsx";
+import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, ArrowsInSimpleIcon, ArrowsMergeIcon, CalendarBlankIcon, ClipboardTextIcon, CopySimpleIcon, DownloadSimpleIcon, EyeIcon, FolderMinusIcon, FolderStarIcon, HeartStraightIcon, LinkIcon, ListChecksIcon, PaintBrushIcon, PaletteIcon, PencilSimpleIcon, SlidersHorizontalIcon, TagIcon, TrashIcon } from "./icons.tsx";
 import { useEffect, useState, type ReactNode } from "react";
 import { files } from "./api.ts";
 
-export type Act = "open" | "edit" | "share" | "convert" | "compress" | "name" | "favourite" | "album" | "tag" | "select" | "join" | "paste" | "take" | "trash" | "restore" | "erase" | "twins";
+export type Act = "open" | "edit" | "share" | "convert" | "compress" | "name" | "date" | "zip" | "favourite" | "album" | "tag" | "select" | "join" | "paste" | "take" | "trash" | "restore" | "erase" | "twins";
 
 export interface MenuFor {
   /** Goes up with every menu, so a new one never takes over the place of the last. */
@@ -46,7 +46,7 @@ export default function FileMenu({ n, ids, at, from, kinds, liked, trashed, past
   const link = (value: string, icon: ReactNode, text: string, href: string, p: { download?: boolean; target?: string }) => (
     <Menu.Item key={value} value={value} className="item" asChild><a href={href} {...p}>{icon}<span>{text}</span></a></Menu.Item>
   );
-  const download = one && link("download", <DownloadSimpleIcon />, "Download", `/api/file/${ids[0]}?download=1`, { download: true });
+  const download = one ? link("download", <DownloadSimpleIcon />, "Download", `/api/file/${ids[0]}?download=1`, { download: true }) : item("zip", <DownloadSimpleIcon />, "Download");
   const groups: ReactNode[][] = trashed ? [
     [one && item("open", <EyeIcon />, "Open"), download],
     [item("restore", <ArrowCounterClockwiseIcon />, "Restore"), admin && item("erase", <TrashIcon />, "Delete forever")],
@@ -56,7 +56,7 @@ export default function FileMenu({ n, ids, at, from, kinds, liked, trashed, past
       studio && link("studio", <PaletteIcon />, "Open in studio", `#/studio/new?media=${ids.join()}`, {}),
       studio && kinds.some((k) => k === 1) && link("design", <PaintBrushIcon />, "Use in a design", `#/design/new?media=${ids.filter((_, k) => kinds[k] === 1).join()}`, {}),
       pastes && item("paste", <ClipboardTextIcon />, "Paste edits")],
-    [item("favourite", <HeartStraightIcon />, liked ? "Unfavourite" : "Favourite", "F"), item("album", <FolderStarIcon />, "Add to album"), item("tag", <TagIcon />, "Add tag"),
+    [item("favourite", <HeartStraightIcon />, liked ? "Unfavourite" : "Favourite", "F"), item("album", <FolderStarIcon />, "Add to album"), item("tag", <TagIcon />, "Add tag"), item("date", <CalendarBlankIcon />, "Change date"),
       one && from.matches(".tile") && item("select", <ListChecksIcon />, "Select"), one && twin && item("twins", <CopySimpleIcon />, "Compare duplicates"), group && item("take", <FolderMinusIcon />, `Take out of ${group}`)],
     [item("trash", <TrashIcon />, "Move to trash", "Del")],
   ];

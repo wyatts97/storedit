@@ -66,6 +66,7 @@ type Server struct {
 	finishing sync.Mutex // one edit is finalized at a time
 	learning  learning
 	copying   copying
+	zips      zips
 }
 
 // Library is column-shaped: one array per field. For 50,000 files that is
@@ -306,6 +307,10 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"GET /api/automatic":              m(s.listAutomatic),
 		"PUT /api/automatic":              a(s.setAutomatic),
 		"GET /api/automatic/{name}/files": m(s.automaticFiles),
+		"POST /api/zip":                   m(s.startZip),
+		"GET /api/zip/{token}":            m(s.sendZip),
+		"POST /api/dates":                 m(s.setDates),
+		"PUT /api/dates":                  m(s.putDatesBack),
 		"POST /api/trash":                 m(s.trash(true)),
 		"POST /api/trash/restore":         m(s.trash(false)),
 		"POST /api/trash/delete":          a(s.erase),
@@ -589,6 +594,7 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 		Source    *related        `json:"source"` // what this was made from
 		Copies    []related       `json:"copies"`
 		Until     int64           `json:"until"` // when it leaves the trash by itself, or 0
+		Dated     bool            `json:"dated"` // whether someone set its date
 	}{Item: i, Uploaded: i.Root == store.Uploads, Editable: s.canEdit(i), Recipe: json.RawMessage("{}"), Automatic: []string{},
 		Original: map[string]any{"w": i.W, "h": i.H, "durationMs": i.Dur}}
 	if i.Edit > 0 { // describe what people see, and what /api/file sends
@@ -605,7 +611,7 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 		out.Albums, err = collect(ctx, db, scanGroup, `SELECT a.id, a.name, 0 FROM album_files x JOIN albums a ON a.id = x.album WHERE x.file = ? ORDER BY a.name`, i.ID)
 	}
 	if err == nil {
-		err = db.QueryRowContext(ctx, `SELECT coalesce((SELECT until FROM files WHERE id = ? AND trashed > 0 AND id IN (SELECT was FROM replaced)), 0)`, i.ID).Scan(&out.Until)
+		err = db.QueryRowContext(ctx, `SELECT CASE WHEN trashed > 0 AND id IN (SELECT was FROM replaced) THEN until ELSE 0 END, own IS NOT NULL FROM files WHERE id = ?`, i.ID).Scan(&out.Until, &out.Dated)
 	}
 	if err == nil {
 		out.Tags, err = collect(ctx, db, scanGroup, `SELECT t.id, t.name, 0 FROM tag_files x JOIN tags t ON t.id = x.tag WHERE x.file = ? ORDER BY t.name`, i.ID)

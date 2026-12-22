@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, clock, dayName, dayShort, type Facts, type Item, type Library } from "./api.ts";
+import { PencilSimpleIcon } from "./icons.tsx";
+import { Button } from "./ui.tsx";
 import { picture, rate, sizeOf } from "./facts.ts";
 
 const read = new Map<string, Facts>(); // they only change with the file, and the server has to open it for them
@@ -25,16 +27,17 @@ export function useAbout(lib: Library, i: number, deep: boolean, changes = 0) {
 }
 
 /** Size, length, codec, camera and so on. */
-export function About({ lib, i, item, facts, short }: { lib: Library; i: number; item: Item | null; facts: Facts | null; short?: boolean }) {
+export function About({ lib, i, item, facts, short, onDate }: { lib: Library; i: number; item: Item | null; facts: Facts | null; short?: boolean; onDate?: () => void }) {
   const video = lib.k[i] === 2, day = short ? dayShort : dayName, size = item && sizeOf(item, facts);
-  const time = facts?.taken ? new Date(facts.taken * 1000).toISOString().slice(11, 16) : "";
+  const at = item?.dated ? lib.t[i] : facts?.taken; // what someone set goes before what the file says
+  const time = at ? new Date(at * 1000).toISOString().slice(11, 16) : "";
   return (
     <dl>
       {(!item || size) && <><dt>Size</dt><dd>{size || "\u00a0"}</dd></>}
       <dt>{video ? "Video" : "Photo"}</dt><dd>{item ? picture(item, facts) : "\u00a0"}</dd>
       {video && <><dt>Length</dt><dd>{clock(lib.d[i] / 10)}</dd></>}
       {video && (!facts || facts.bits > 0) && <><dt>Bitrate</dt><dd>{facts ? rate(facts.bits) : "\u00a0"}</dd></>}
-      <dt>Taken</dt><dd>{day(time ? facts!.taken : lib.t[i])}{time && `, ${time}`}</dd>
+      <dt>Taken</dt><dd className="taken"><span>{day(at || lib.t[i])}{time && `, ${time}`}</span>{onDate && <Button look="small icon" aria-label="Change the date" title="Change the date" onClick={onDate}><PencilSimpleIcon /></Button>}</dd>
       <dt>Folder</dt><dd>{lib.dirs[lib.f[i]] || "Top folder"}</dd>
       {facts?.camera && <><dt>Camera</dt><dd>{facts.camera}</dd></>}
     </dl>

@@ -6,6 +6,7 @@ import { useMemo, useState, type CSSProperties, type FormEvent } from "react";
 import { api, clock, dayShort, files, thumb, type Group, type Kind, type Library, type Status, type Twins, type User } from "./api.ts";
 import type { Ask } from "./App.tsx";
 import Compress from "./Compress.tsx";
+import Dates from "./Dates.tsx";
 import Convert from "./Convert.tsx";
 import Duplicates from "./Duplicates.tsx";
 import { useAction } from "./forms.tsx";
@@ -36,6 +37,7 @@ interface Props {
   onAutomatic: () => void;
   onCompressed: () => void;
   onFinal: (was: number, id: number) => Promise<void>;
+  onDated: () => Promise<unknown>;
   /** Left is how many turned out not to be the same after all. */
   onTrashed: (ids: number[], left?: number) => void;
 }
@@ -54,7 +56,7 @@ export default function Dialogs({ onClose, ...rest }: Props) {
         <Dialog.Positioner className={ask.do === "settings" ? "full" : undefined}>
           <Dialog.Content className="float pop" style={ask.do === "settings" || ask.do === "twins" ? { "--wide": ask.do === "twins" ? "960px" : "880px" } as CSSProperties : undefined}>
             {ask.do === "pick" ? <Pick {...p} ask={ask} /> : ask.do === "settings" ? <Settings {...p} /> : ask.do === "backup" ? <Backup onClose={p.onClose} /> : ask.do === "twins" ? <Duplicates id={ask.id} lib={p.all} twins={p.twins} onTrashed={p.onTrashed} onChanged={p.onLook} onClose={p.onClose} /> : ask.do === "join" ? <Join {...p} ask={ask} />
-              : ask.do === "convert" ? <Convert {...p} ids={ask.ids} /> : ask.do === "compress" ? <Compress ids={ask.ids} lib={p.lib} encoder={p.status?.encoder} onStarted={p.onCompressed} onClose={p.onClose} /> : ask.do === "share" ? <ShareWindow {...ask} onClose={p.onClose} /> : <Sure {...p} ask={ask} />}
+              : ask.do === "convert" ? <Convert {...p} ids={ask.ids} /> : ask.do === "compress" ? <Compress ids={ask.ids} lib={p.lib} encoder={p.status?.encoder} onStarted={p.onCompressed} onClose={p.onClose} /> : ask.do === "date" ? <Dates ids={ask.ids} lib={p.lib} onDated={p.onDated} onClose={p.onClose} /> : ask.do === "share" ? <ShareWindow {...ask} onClose={p.onClose} /> : <Sure {...p} ask={ask} />}
             <Dialog.CloseTrigger className="btn icon shut" aria-label="Close"><XIcon /></Dialog.CloseTrigger>
           </Dialog.Content>
         </Dialog.Positioner>

@@ -19,6 +19,12 @@
   its name and size show above the buttons, and **ⓘ** opens the rest.
 - **Double-click a name** in the details to change it, or press `F2`. Files in your media folder keep their name on disk: the
   new name is kept in Storedit, and downloads use it.
+- **Download several files** as one zip: select them, open the menu and press **Download**. An album, a tag, a folder, your
+  favourites or a search has **Download** beside its name, for everything that is shown. Edited files come as you see them.
+- **Change a date** with the pencil beside "Taken" in the details, or for many files with **Change date** in the menu.
+  "Put on one day" keeps the time of each file, "Move together" is for a camera whose clock was wrong, and "Read them from
+  the names" finds dates such as the one in `IMG-20240512-WA0003.jpg`. "Back to the original" undoes it at any time. The
+  dates change in Storedit only: the files, and copies you download, still have their own.
 - **Jump to a date** with the years down the right side. On a phone, a grip appears at the right edge while you scroll:
   drag it, and the dates show beside it.
 - **Sort and filter** with the button beside All, Photos and Videos. Sort by date, size, length, type or name; press the

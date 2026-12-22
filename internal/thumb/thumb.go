@@ -97,6 +97,15 @@ func (s Source) Ext() string {
 	return ".jpg"
 }
 
+// Has returns the path of a thumbnail if it is ready.
+func (m *Maker) Has(s Source) (string, bool) {
+	out := filepath.Join(m.Dir, s.file())
+	if _, err := os.Stat(out); err != nil {
+		return "", false
+	}
+	return out, true
+}
+
 // Get returns the path of a ready thumbnail, making it on first use.
 // Requests for the same one share the work.
 func (m *Maker) Get(ctx context.Context, s Source) (string, error) {

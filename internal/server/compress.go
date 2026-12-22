@@ -294,7 +294,8 @@ func (s *Server) replace(ctx context.Context, i Item, tmp, ext string, info meta
 			q    string
 			args []any
 		}{
-			{`UPDATE files SET source = ?1, label = CASE WHEN name = ?2 THEN '' ELSE ?2 END, made = (SELECT made FROM files WHERE id = ?1) | ?4 WHERE id = ?3`, []any{i.ID, named(i.Name), id, done}},
+			{`UPDATE files SET source = ?1, label = CASE WHEN name = ?2 THEN '' ELSE ?2 END, made = (SELECT made FROM files WHERE id = ?1) | ?4,
+				own = (SELECT own FROM files WHERE id = ?1) WHERE id = ?3`, []any{i.ID, named(i.Name), id, done}},
 			{`INSERT OR IGNORE INTO rule_files (rule, file) SELECT rule, ? FROM rule_files WHERE file = ?`, []any{id, i.ID}},
 			{`UPDATE imported SET file = ? WHERE file = ?`, []any{id, i.ID}},
 			// An edit that waited for this is made from the new file.

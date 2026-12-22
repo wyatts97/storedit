@@ -30,6 +30,7 @@ export interface PanelProps {
   /** Asks whether to make the edit the only file. */
   onFinal: (name: string) => void;
   onEdit?: () => void;
+  onDate: () => void;
   onRestore: () => void;
   onShare: () => void;
   onConvert: () => void;
@@ -76,7 +77,7 @@ export function Details({ lib, i, studio, changes, trashed, copied, ...on }: Pan
   return (
     <>
       {now && !trashed ? <Name item={now} onName={(name) => setItem((i) => (i?.id === id ? { ...i, name } : i))} /> : <h1>{now?.name ?? "\u00a0"}</h1>}
-      <About lib={lib} i={i} item={now} facts={facts} />
+      <About lib={lib} i={i} item={now} facts={facts} onDate={trashed ? undefined : on.onDate} />
       {!trashed && <>{groups("albums", "Albums")}{groups("tags", "Tags")}</>}
       {now && (now.source || now.copies.length > 0) && (
         <section className="chips">

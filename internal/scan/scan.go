@@ -327,7 +327,8 @@ func upsert(rows int) string {
 	return "INSERT INTO files (root, dir, name, size, mtime, kind, w, h, orient, dur, taken) VALUES " +
 		strings.TrimSuffix(strings.Repeat("(?,?,?,?,?,?,?,?,?,?,?),", rows), ",") +
 		` ON CONFLICT (root, dir, name) DO UPDATE SET gone=0, size=excluded.size, mtime=excluded.mtime, kind=excluded.kind,
-		w=excluded.w, h=excluded.h, orient=excluded.orient, dur=excluded.dur, taken=excluded.taken`
+		w=excluded.w, h=excluded.h, orient=excluded.orient, dur=excluded.dur,
+		taken=CASE WHEN own IS NULL THEN excluded.taken ELSE taken END, own=CASE WHEN own IS NULL THEN NULL ELSE excluded.taken END`
 }
 
 // write saves files as they arrive and returns the ids that already existed.

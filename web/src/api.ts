@@ -67,7 +67,7 @@ export interface Item {
   /** What this was made from, and what was made from this. */
   source: Related | null; copies: Related[];
   /** When it is deleted from the trash by itself, or 0. */
-  until: number;
+  until: number; /** Whether someone set its date. */ dated: boolean;
 }
 /** What only the file itself says. size is of an edited video, bits are a second, and taken is on the clock where it was taken, or 0. */
 export interface Facts { size: number; codec: string; fps: number; hdr: boolean; bits: number; camera: string; taken: number }
@@ -109,6 +109,9 @@ const run = async (method: string, url: string, body?: unknown): Promise<void> =
 
 /** Albums and tags work the same way. */
 export type Kind = "albums" | "tags";
+
+/** The date of a file before it was changed. own is the one the file itself gives, or null if it was still shown. */
+export interface Dated { id: number; taken: number; own: number | null }
 
 /** Copies of the database, newest first. error: why the last try failed. */
 export interface Copies { copies: { name: string; made: number; size: number; why: "" | "update" | "restore" }[]; error?: string }
@@ -194,6 +197,11 @@ export const api = {
 
   favourites: () => get<number[]>("/api/favourites"),
   favourite: (ids: number[], on: boolean) => run("POST", `/api/favourites/${on ? "add" : "remove"}`, { ids }),
+  /** how: at a time, on a day, by seconds, from the name, or the file's own. */
+  dates: (ids: number[], how: "at" | "day" | "by" | "name" | "own", value: number) => post<{ changed: number; missed: number; before: Dated[] }>("/api/dates", { ids, how, value }),
+  datesBack: async (before: Dated[]) => { for (let k = 0; k < before.length; k += 20_000) await run("PUT", "/api/dates", { before: before.slice(k, k + 20_000) }); },
+  /** Gets a zip ready to be downloaded from url. left is how many files could not be found. */
+  zip: (ids: number[], name = "") => post<{ url: string; files: number; left: number }>("/api/zip", { ids, name }),
   trash: (ids: number[]) => run("POST", "/api/trash", { ids }),
   restore: (ids: number[]) => run("POST", "/api/trash/restore", { ids }),
   duplicates: () => get<Twins>("/api/duplicates"),

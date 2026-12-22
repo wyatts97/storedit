@@ -186,7 +186,11 @@ ALTER TABLE files ADD COLUMN hdr INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE files ADD COLUMN hdrat INTEGER NOT NULL DEFAULT -1;
 UPDATE files SET made = 4 WHERE source > 0 AND dir = 'Edited';`
 
-const version = 9
+// taken is the date a file is shown under. When someone sets another, own keeps the
+// one the file itself gives, to go back to, and scans leave taken alone.
+const dating = `ALTER TABLE files ADD COLUMN own INTEGER;`
+
+const version = 10
 
 // migrate brings an older database up to date, or fills a new one.
 func migrate(ctx context.Context, db *sql.DB, path string) error {
@@ -213,7 +217,7 @@ func migrate(ctx context.Context, db *sql.DB, path string) error {
 		return err
 	}
 	defer tx.Rollback()
-	later := []string{editing, sharing, studio, hiding, backup, alike, compressed, automatic} // versions 2 to 9
+	later := []string{editing, sharing, studio, hiding, backup, alike, compressed, automatic, dating} // versions 2 to 10
 	steps := append([]string{files, projects, rest}, later...)
 	if have > 0 {
 		steps = later[have-1:]

@@ -133,6 +133,7 @@ svg .on, [data-liked] svg .off { display: none; }
 .autos [aria-current] small { color: inherit; }
 .sorter-foot { flex: none; align-items: center; padding: 8px 4px 4px; border-top: 1px solid var(--line); }
 .sorter-foot .hint { padding: 0 8px; }
+.does { display: contents; }
 .title.bare { position: absolute; z-index: 1; right: 92px; min-height: 0; padding-top: 4px; }
 .day { position: absolute; left: 0; right: 180px; display: flex; align-items: baseline; gap: 14px; padding-top: 16px; white-space: nowrap; }
 .day h2 { font-size: 24px; letter-spacing: -0.02em; }
@@ -447,6 +448,8 @@ svg .on, [data-liked] svg .off { display: none; }
 dl { display: grid; grid-template-columns: 76px 1fr; gap: 8px 12px; margin-bottom: 24px; }
 dt { color: var(--dim); }
 dd { overflow-wrap: anywhere; }
+.taken { display: flex; align-items: flex-start; justify-content: space-between; }
+.taken .btn { flex: none; margin: -7px -6px -8px 0; }
 .chips { margin-bottom: 20px; }
 .chips h3 { margin-bottom: 8px; }
 .chips > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -639,6 +642,9 @@ dd { overflow-wrap: anywhere; }
 .linked .btn { height: 46px; min-width: 108px; }
 .linked .input { text-overflow: ellipsis; }
 .body .hint, .body [data-scope="progress"] p { padding: 0; color: var(--dim); }
+.when { display: flex; flex-wrap: wrap; gap: 14px 10px; }
+.when > * { flex: 1 1 140px; min-width: 0; }
+.when input { width: 100%; min-width: 0; appearance: none; } /* or an iPhone makes them wider than their place */
 .body h2 { margin: 4px 0 -4px; font-size: 16px; }
 .body.stack [data-scope="segment-group"][data-part="root"], .rule [data-scope="segment-group"][data-part="root"] { display: flex; background: var(--well); }
 .body.stack [data-scope="segment-group"][data-part="item"], .rule [data-scope="segment-group"][data-part="item"] { flex: 1; }
@@ -726,6 +732,8 @@ dd { overflow-wrap: anywhere; }
   .title, .title.bare { position: static; flex-wrap: wrap; padding: 4px 8px 0; min-height: 0; }
   .title h1 { font-size: 28px; }
   .title p { margin: 8px 0 0 4px; }
+  .does { display: flex; flex-wrap: wrap; flex-basis: 100%; margin-left: -10px; }
+  .does:empty { display: none; }
   .kinds { width: 100%; margin: 6px 0 2px; }
   .sort { width: 46px; height: 46px; padding: 0; position: relative; }
   .sort span { display: none; }

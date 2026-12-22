@@ -44,6 +44,7 @@ export type Ask =
   | { do: "compress"; ids: number[] }
   | { do: "name"; id: number; name: string }
   | { do: "final"; id: number; name: string }
+  | { do: "date"; ids: number[] }
   | { do: "share"; ids?: number[]; album?: number; name?: string; link?: Share }
   | { do: "settings" }
   | { do: "backup" }
@@ -329,6 +330,18 @@ export function App({ user }: { user: User }) {
     loadGroups();
   };
 
+  const zip = async (ids: number[], name?: string) => {
+    try {
+      const { url, left } = await api.zip(ids, name), a = document.createElement("a");
+      a.href = url;
+      a.download = ""; // the server names it
+      document.body.append(a);
+      a.click();
+      a.remove();
+      if (left) say({ title: `${files(left)} could not be found`, description: "The rest is in the download" });
+    } catch (e) { fail(e); }
+  };
+
   const rename = (id: number) => void api.item(id).then((i) => setAsk({ do: "name", id, name: i.name }), fail);
 
   // Keys that work anywhere outside a form or an open window.
@@ -384,6 +397,7 @@ export function App({ user }: { user: User }) {
     onGo: (kind: Kind, g: Group) => { leave(); go({ at: kind, id: g.id, name: g.name }); },
     onAutomatic: (name: string) => { leave(); go({ at: "automatic", name }); },
     copied, onCopyLook: (r: Recipe) => { setCopied(r); say("Copied. Open or select other photos to paste it."); }, onPaste: () => void paste([current]),
+    onDate: () => setAsk({ do: "date", ids: [current] }),
     onVersion: (edit: number) => void choose([{ file: current, edit }]),
     onFinal: (name: string) => setAsk({ do: "final", id: current, name }),
     onTrash: () => { onward(); void discard([current]); },
@@ -408,6 +422,8 @@ export function App({ user }: { user: User }) {
     else if (what === "edit") { clear(); open(i); setEditing(true); }
     else if (what === "share" || what === "convert" || what === "compress") setAsk({ do: what, ids: ids.length > 1 ? Array.from(order, (i) => shown!.id[i]).filter((id) => ids.includes(id)) : ids });
     else if (what === "name") rename(ids[0]);
+    else if (what === "date") setAsk({ do: "date", ids });
+    else if (what === "zip") void zip(Array.from(order, (i) => shown!.id[i]).filter((id) => ids.includes(id)));
     else if (what === "favourite") favourite(ids, !ids.every((id) => favourites.has(id)));
     else if (what === "album" || what === "tag") setAsk({ do: "pick", kind: `${what}s`, ids });
     else if (what === "select") { anchor.current = ids[0]; setPicked(new Set(ids)); }
@@ -439,11 +455,14 @@ export function App({ user }: { user: User }) {
   const title = !!lib?.id.length && (
     <div className={bare ? "title bare" : "title"}>
       {!bare && <><h1>{name}</h1><p>{files(order.length)}{total > 0 && `, ${bytes(total)}`}</p></>}
-      {"id" in view && !searching && <>
-        {view.at === "albums" && <Button look="small" onClick={() => setAsk({ do: "share", album: view.id, name: view.name })}>Share</Button>}
-        <Button look="small" onClick={() => setAsk({ do: "rename", kind: view.at, id: view.id, name: view.name })}>Rename</Button>
-        <Button look="small" onClick={() => setAsk({ do: "remove", kind: view.at, id: view.id, name: view.name })}>Delete {view.at === "albums" ? "album" : "tag"}</Button>
-      </>}
+      {!bare && <div className="does">
+        {view.at !== "trash" && order.length > 0 && <Button look="small" onClick={() => void zip(Array.from(order, (i) => shown!.id[i]), searching ? query.trim() : name)}>Download</Button>}
+        {"id" in view && !searching && <>
+          {view.at === "albums" && <Button look="small" onClick={() => setAsk({ do: "share", album: view.id, name: view.name })}>Share</Button>}
+          <Button look="small" onClick={() => setAsk({ do: "rename", kind: view.at, id: view.id, name: view.name })}>Rename</Button>
+          <Button look="small" onClick={() => setAsk({ do: "remove", kind: view.at, id: view.id, name: view.name })}>Delete {view.at === "albums" ? "album" : "tag"}</Button>
+        </>}
+      </div>}
       <div className="kinds">
         <Switch label="Show" value={kind} onChange={setKind} items={kinds} />
         <button id="rail-sort" className="btn sort" data-on={narrowed > 0 || undefined} aria-haspopup="dialog" aria-expanded={browse === "sort"} aria-label={`Sort and filter. ${ways[sort.by].name}, ${ways[sort.by].said[Number(sort.up)].toLowerCase()}${narrowed ? `, ${narrowed === 1 ? "1 filter" : `${narrowed} filters`}` : ""}`}
@@ -477,7 +496,7 @@ export function App({ user }: { user: User }) {
   const dialogs = ask && (
     <Suspense>
       <Dialogs ask={ask} user={user} lib={shown!} groups={groups} status={status} onClose={() => setAsk(null)} onBackup={() => setAsk({ do: "backup" })}
-        all={lib ?? shown!} twins={twins} onReview={() => setAsk({ do: "twins" })} onLook={loadTwins} onAutomatic={loadAutomatic} onTrashed={doubles} onCompressed={clear} onFinal={finalized}
+        all={lib ?? shown!} twins={twins} onReview={() => setAsk({ do: "twins" })} onLook={loadTwins} onAutomatic={loadAutomatic} onTrashed={doubles} onCompressed={clear} onFinal={finalized} onDated={() => { loadGroups(); return loadLibrary(); }}
         onChanged={loadGroups} onScanned={(s) => { setStatus(s); refresh(); }}
         onRenamed={(name) => { setView((v) => ("id" in v ? { ...v, name } : v)); loadGroups(); }}
         onRemoved={() => { go({ at: "all" }); loadGroups(); }}
