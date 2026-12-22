@@ -23,12 +23,13 @@ const levels: [string, string][] = [["1", "High"], ["2", "Good"], ["3", "Small f
 /** What to make of a video. */
 function VideoWish({ value, onChange, short }: { value: Want; onChange: (w: Want) => void; short: number }) {
   const [own, setOwn] = useState(!!value.fit && ![20, 50, 100].includes(value.fit / MB));
-  const format = value.format as keyof typeof formats, mb = value.fit ? value.fit / MB : 0;
-  const sides = (format === "gif" ? [240, 360, 480, 720] : [2160, 1440, 1080, 720, 480]).filter((n) => n < short);
+  const sdr = value.format === "sdr", format = value.format as keyof typeof formats, mb = value.fit ? value.fit / MB : 0;
+  const size = (list: number[]) => <Choice label="Size" value={String(value.side ?? 0)} items={[["0", "As it is"], ...list.filter((n) => n < short).map((n): [string, string] => [String(n), n === 2160 ? "4K" : `${n}p`])]} onChange={(v) => onChange({ ...value, side: Number(v) || undefined })} />;
+  const sides = (format === "gif" ? [240, 360, 480, 720] : [2160, 1440, 1080, 720, 480]);
   return (
     <div className="stack">
-      <Switch label="Make it" value={value.fit !== undefined ? "fit" : "format"} items={[["fit", "Fit a size"], ["format", "Choose a format"]]}
-        onChange={(v) => { setOwn(false); onChange(v === "fit" ? { format: "h264", fit: 20 * MB } : { format: "h264", level: 2 }); }} />
+      <Switch label="Make it" value={value.fit !== undefined ? "fit" : sdr ? "sdr" : "format"} items={[["fit", "Fit a size"], ["format", "Format"], ["sdr", "HDR to SDR"]]}
+        onChange={(v) => { setOwn(false); onChange(v === "fit" ? { format: "h264", fit: 20 * MB } : v === "sdr" ? { format: "sdr" } : { format: "h264", level: 2 }); }} />
       {value.fit !== undefined ? <>
         <div className="shapes" role="group" aria-label="Largest size">
           {[20, 50, 100].map((n) => <Button key={n} look="soft" aria-pressed={!own && mb === n} onClick={() => { setOwn(false); onChange({ ...value, fit: n * MB }); }}>{n} MB</Button>)}
@@ -36,11 +37,14 @@ function VideoWish({ value, onChange, short }: { value: Want; onChange: (w: Want
         </div>
         {own && <TextField label="Largest size in MB" type="number" inputMode="decimal" min={1} max={100000} step="any" required autoFocus defaultValue={mb} onChange={(e) => onChange({ ...value, fit: Math.round(Number(e.target.value) * MB) })} />}
         {!own && (mb === 20 || mb === 50) && <p className="hint">{mb === 20 ? "Discord's free limit" : "Discord Nitro Basic's limit"}</p>}
+      </> : sdr ? <>
+        {size([2160, 1440, 1080, 720])}
+        <p className="hint">Makes HDR look right on every screen. MP4, H.264, high quality. A 4K video takes long; a smaller size is much faster.</p>
       </> : <>
         <Choice label="Format" value={format} items={Object.entries(formats).map(([k, v]) => [k, v[0]])} onChange={(f) => onChange(f === "same" ? { format: f } : { format: f, level: 2, side: f === "gif" ? 360 : undefined })} />
         {format !== "same" && (
           <div className="two">
-            <Choice label="Size" value={String(value.side ?? 0)} items={[["0", "As it is"], ...sides.map((n): [string, string] => [String(n), n === 2160 ? "4K" : `${n}p`])]} onChange={(v) => onChange({ ...value, side: Number(v) || undefined })} />
+            {size(sides)}
             {format !== "gif" && <Choice label="Quality" value={String(value.level)} items={levels} onChange={(v) => onChange({ ...value, level: Number(v) })} />}
           </div>
         )}
@@ -98,8 +102,8 @@ export default function Convert({ ids, lib, status, onClose }: { ids: number[]; 
 }
 
 const words = (w: Want) => w.fit ? `fits ${bytes(w.fit)}` : [
-  formats[w.format as keyof typeof formats]?.[0] ?? w.format.toUpperCase().replace("WEBP", "WebP"),
-  w.side ? (w.format in formats ? `${w.side}p` : `${w.side} pixels`) : "", ["", "high quality", "good quality", "small file"][w.level ?? 0]].filter(Boolean).join(", ");
+  w.format === "sdr" ? "HDR to SDR" : formats[w.format as keyof typeof formats]?.[0] ?? w.format.toUpperCase().replace("WEBP", "WebP"),
+  w.side ? (w.format in formats || w.format === "sdr" ? `${w.side}p` : `${w.side} pixels`) : "", ["", "high quality", "good quality", "small file"][w.level ?? 0]].filter(Boolean).join(", ");
 const said = (c: Conversion) => words((c.video ?? c.photo)!) + (c.album ? `, in ${c.album}` : "");
 
 /** Copies that are made without asking. */

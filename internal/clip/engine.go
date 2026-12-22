@@ -40,6 +40,19 @@ func (e *Engine) String() string {
 	return engines[e.Kind]
 }
 
+// Makes lists the codecs that the card can make.
+func (e *Engine) Makes() []string {
+	l := []string{}
+	if e != nil {
+		for _, c := range []string{"h264", "hevc", "av1"} {
+			if e.Codecs[c] {
+				l = append(l, c)
+			}
+		}
+	}
+	return l
+}
+
 // Engine is nil when the processor does all the work.
 func (t Tool) Engine() *Engine {
 	if t.gpu == nil {

@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"os"
 	"os/exec"
@@ -118,6 +119,51 @@ func TestConvert(t *testing.T) {
 	var small Already
 	if err := tool.Convert(ctx, plain, filepath.Join(t.TempDir(), "out.mp4"), Want{Format: "h264", Fit: 900e6}, nil); !errors.As(err, &small) {
 		t.Errorf("a video that fits already gave %v", err)
+	}
+}
+
+// Whether real HDR looks right is for eyes to judge. This is about what is asked of ffmpeg, and what comes out.
+func TestSDR(t *testing.T) {
+	tool := Find()
+	if !tool.Ready() {
+		t.Skip("ffmpeg is not installed")
+	}
+	ctx := context.Background()
+	tool.gpu.Store(&Engine{Kind: "vaapi", Device: "/dev/dri/none", Codecs: map[string]bool{"h264": true}}) // must be left alone
+	hdr := make10(t, tool, "hdr.mp4", "-t", "2", "-vf", "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc", "-c:v", "libx265", "-preset", "ultrafast",
+		"-x265-params", "log-level=error", "-pix_fmt", "yuv420p10le", "-c:a", "aac")
+	if c, err := tool.Probe(ctx, hdr); err != nil || !c.HDR {
+		t.Fatalf("the test film is not HDR: %+v, %v", c, err)
+	}
+	var said bytes.Buffer
+	log.SetOutput(&said)
+	defer log.SetOutput(os.Stderr)
+	for side, high := range map[int]int{0: 360, 180: 180} {
+		said.Reset()
+		w, out := Want{Format: "sdr", Side: side}, filepath.Join(t.TempDir(), "out.mp4")
+		if err := cmp.Or(w.Check(), tool.Convert(ctx, hdr, out, w, nil)); err != nil {
+			t.Fatal(err)
+		}
+		c, err := tool.Probe(ctx, out)
+		if err != nil || c.HDR || c.Codec != "h264" || c.Pix != "yuv420p" || c.colours != "bt709" || c.H != high || !c.Audio || math.Abs(c.Length-2) > 0.1 {
+			t.Errorf("got %+v, %v", c, err)
+		}
+		for _, x := range []string{"zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p",
+			"-c:v libx264 -preset slow -crf 19", "-c:a aac -b:a 192k", "-movflags +faststart"} {
+			if !strings.Contains(said.String(), x) {
+				t.Errorf("not asked for %s: %s", x, said.String())
+			}
+		}
+		if strings.Contains(said.String(), "vaapi") {
+			t.Error("the graphics card was used")
+		}
+	}
+	var no Already
+	if err := tool.Convert(ctx, make10(t, tool, "plain.mp4"), filepath.Join(t.TempDir(), "out.mp4"), Want{Format: "sdr"}, nil); !errors.As(err, &no) {
+		t.Errorf("a video without HDR gave %v", err)
+	}
+	if (Want{Format: "sdr", Fit: 20e6}).Check() == nil {
+		t.Error("it cannot be made to fit a size")
 	}
 }
 

@@ -16,7 +16,7 @@ import { Button, say } from "./ui.tsx";
 const time = (s: number) => (s < 90 ? "about a minute" : s < 5400 ? `about ${Math.round(s / 60)} minutes` : `about ${Math.round(s / 3600)} hours`);
 
 /** Settings on one side and the files on the other. An estimate is only made when asked for. */
-export default function Compress({ ids, lib, encoder, onStarted, onClose }: { ids: number[]; lib: Library; encoder?: string; onStarted: () => void; onClose: () => void }) {
+export default function Compress({ ids, lib, encoder, cards, onStarted, onClose }: { ids: number[]; lib: Library; encoder?: string; cards?: string[]; onStarted: () => void; onClose: () => void }) {
   const [l, setL] = useState(ids);
   const [s, setS] = useState<Settings>(() => { const s = lastSettings(); return encoder ? s : { ...s, video: change(s.video, { processor: true }) }; });
   const [known, setKnown] = useState<ReadonlyMap<number, { name: string; size: number }>>(new Map());
@@ -97,7 +97,7 @@ export default function Compress({ ids, lib, encoder, onStarted, onClose }: { id
             <Named about="quality" help="Sets CRF for videos and quality for photos. Change those below for anything in between."><h2>Quality</h2></Named>
             <Switch label="Quality" value={g} items={[["high", "High"], ["balanced", "Balanced"], ["small", "Small"], ["custom", "Custom"]]} onChange={(v) => { if (v !== "custom") set(regrade(s, v as Grade)); }} />
           </div>
-          {videos && <Video v={s.video} set={video} encoder={encoder} />}
+          {videos && <Video v={s.video} set={video} cards={encoder ? cards ?? [] : undefined} />}
           {photos && <Photo p={s.photo} set={photo} />}
         </div>
         <div className="stack">
@@ -169,8 +169,9 @@ const limitTip = "Lowers quality when a file would still be larger than this.";
 const original: [string, string] = ["0", "Original"];
 const whole = (n: string) => Math.max(0, Math.round(Number(n)) || 0);
 
-function Video({ v, set, encoder }: { v: VideoSettings; set: (to: Partial<VideoSettings>) => void; encoder?: string }) {
-  const copy = v.codec === "copy", soundless = v.audio === "none" || v.audio === "copy";
+/** cards are the codecs that the graphics card can make, if there is one. */
+function Video({ v, set, cards }: { v: VideoSettings; set: (to: Partial<VideoSettings>) => void; cards?: string[] }) {
+  const copy = v.codec === "copy", soundless = v.audio === "none" || v.audio === "copy", able = !!cards?.includes(v.codec), soft = v.processor || !able;
   return (
     <>
       <section className="stack">
@@ -185,9 +186,9 @@ function Video({ v, set, encoder }: { v: VideoSettings; set: (to: Partial<VideoS
             : <Dial label="CRF" tip="Lower looks better and is larger. About 6 more halves the size." value={v.crf} min={1} max={worst(v.codec)} onChange={(crf) => set({ crf })} />}
           <div className="knobs">
             {!v.rate && <Choice label="Size limit" help={limitTip} value={String(v.most)} items={limits} onChange={(x) => set({ most: Number(x) })} />}
-            {encoder && <Choice label="Encoder" help={`The graphics card is many times faster. The processor makes smaller files at the same quality.`} value={v.processor ? "cpu" : "gpu"} items={[["gpu", "Graphics card"], ["cpu", "Processor"]]} onChange={(x) => set({ processor: x === "cpu" })} />}
-            {v.processor && <Choice label="Preset" help="Slower presets make smaller files at the same quality." value={v.preset} items={presets(v.codec)} onChange={(preset) => set({ preset })} />}
-            {v.processor && tunes(v.codec).length > 1 && <Choice label="Tune" help="Fits the encoder to the material. Grain keeps film grain and makes larger files." value={v.tune} items={tunes(v.codec)} onChange={(tune) => set({ tune })} />}
+            {cards && <Choice label="Encoder" help={able ? "The graphics card is many times faster. The processor makes smaller files at the same quality." : "The server's graphics card cannot make this codec, so the processor does."} value={soft ? "cpu" : "gpu"} items={able ? [["gpu", "Graphics card"], ["cpu", "Processor"]] : [["cpu", "Processor"]]} onChange={(x) => { if (able) set({ processor: x === "cpu" }); }} />}
+            <Choice label="Speed" help={`Slower compresses better: a smaller file at the same CRF, or a better picture at the same bitrate. Faster saves time, but compresses worse.${soft ? "" : " The graphics card has a speed of its own, so this only counts when the processor has to take over."}`} value={v.preset} items={presets(v.codec)} onChange={(preset) => set({ preset })} />
+            {soft && tunes(v.codec).length > 1 && <Choice label="Tune" help="Fits the encoder to the material. Grain keeps film grain and makes larger files." value={v.tune} items={tunes(v.codec)} onChange={(tune) => set({ tune })} />}
             <Choice label="Resolution" help="Shrinks videos that are larger. Smaller ones stay as they are." value={String(v.side)} items={[original, ["2160", "4K"], ["1440", "1440p"], ["1080", "1080p"], ["720", "720p"], ["480", "480p"], ["360", "360p"]]} onChange={(x) => set({ side: Number(x) })} />
             <Choice label="Frame rate" help="A lower limit saves space. Slow motion loses its extra frames." value={String(v.fps)} items={[original, ["60", "60 fps"], ["50", "50 fps"], ["30", "30 fps"], ["25", "25 fps"], ["24", "24 fps"]]} onChange={(x) => set({ fps: Number(x) })} />
             {v.codec !== "h264" && <Choice label="Bit depth" help="10-bit avoids bands in skies. HDR always uses it." value={String(v.bits)} items={[original, ["8", "8-bit"], ["10", "10-bit"]]} onChange={(x) => set({ bits: Number(x) })} />}

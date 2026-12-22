@@ -18,7 +18,7 @@ type Settings struct {
 	Rate        int     `json:"rate"`      // kbit/s, in place of CRF
 	Most        int     `json:"most"`      // percent of the original picture's size: when CRF makes more, a bitrate takes over
 	Processor   bool    `json:"processor"` // never the graphics card
-	Preset      string  `json:"preset"`    // as the encoder calls it
+	Preset      string  `json:"preset"`    // how fast, as the processor's encoder calls it
 	Tune        string  `json:"tune"`
 	Side        int     `json:"side"` // most pixels on the short side
 	FPS         float64 `json:"fps"`  // most frames a second

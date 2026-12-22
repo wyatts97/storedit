@@ -11,7 +11,7 @@ import (
 
 // Want is what someone asks a converted video to be.
 type Want struct {
-	Format string `json:"format"` // h264, hevc, av1, gif, or same: only another kind of file
+	Format string `json:"format"` // h264, hevc, av1, gif, sdr: H.264 from HDR, or same: only another kind of file
 	Level  Level  `json:"level,omitempty"`
 	Side   int    `json:"side,omitempty"` // most pixels on the short side, 0 as it is
 	Fit    int64  `json:"fit,omitempty"`  // most bytes, in place of Level
@@ -30,7 +30,7 @@ func (m Already) Error() string { return string(m) }
 // Check says what is wrong with w, if anything.
 func (w Want) Check() error {
 	switch w.Format {
-	case "h264", "hevc", "av1", "gif", "same":
+	case "h264", "hevc", "av1", "gif", "sdr", "same":
 	default:
 		return Message("Choose a format from the list.")
 	}
@@ -121,6 +121,13 @@ func (t Tool) Convert(ctx context.Context, path, out string, w Want, done func(f
 	switch w.Format {
 	case "gif":
 		return t.gif(ctx, c, out, w, done)
+	case "sdr": // slow and careful, and never on the graphics card
+		if !c.HDR {
+			return Already("This video is not HDR.")
+		}
+		s := resizeWith(brighter, c, w.Side, c.Rate, Spec{Codec: "h264", Num: 19, Preset: "slow"})
+		s.soft, s.told = true, true
+		return t.render(ctx, s, out, done)
 	case "same":
 		if err := t.repack(ctx, c, out, done); err == nil || ctx.Err() != nil {
 			return err
@@ -162,6 +169,11 @@ func (t Tool) Convert(ctx context.Context, path, out string, w Want, done func(f
 
 // resize encodes a whole video again, smaller if side asks for it.
 func resize(c Clip, side int, fps float64, spec Spec) shot {
+	return resizeWith(flatten, c, side, fps, spec)
+}
+
+// resizeWith also says how HDR becomes SDR.
+func resizeWith(flat string, c Clip, side int, fps float64, spec Spec) shot {
 	w, h := smaller(c.W, c.H, side)
 	s := shot{in: [][]string{{"-i", "file:" + c.Path}}, w: w, h: h, total: c.Length, spec: spec, extra: nameless,
 		large: c.W*c.H >= 1920*1080, plain: !c.HDR && c.Rotation == 0 && c.video == 0 && c.square && c.Pix == "yuv420p"}
@@ -170,7 +182,7 @@ func resize(c Clip, side int, fps float64, spec Spec) shot {
 		s.graph += ",setsar=1" // rounding the size may have bent it a little
 	}
 	if c.HDR {
-		s.graph += "," + flatten // after making it smaller: it is slow
+		s.graph += "," + flat // after making it smaller: it is slow
 	}
 	if fps > 0 && c.Rate > fps+1 {
 		s.graph += ",fps=" + secs(fps)

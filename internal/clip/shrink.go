@@ -74,8 +74,9 @@ func (c Clip) shot(w Settings) shot {
 	s := shot{in: [][]string{{"-i", "file:" + c.Path}}, w: pw, h: ph, total: c.Length, large: c.W*c.H >= 1920*1080,
 		spec: Spec{Codec: w.Codec, Num: w.CRF, Rate: w.Rate * 1000, Keys: w.Keys, Preset: w.Preset, Tune: w.Tune,
 			Deep: w.Codec != "h264" && (w.hdr(c) || w.Bits == 10 || w.Bits == 0 && c.deep())},
-		// These mean something to the processor's encoders alone.
-		soft: w.Processor || w.Preset != "" || w.Tune != "" || len(extra) > 0}
+		// These mean something to the processor's encoders alone. A preset does too, but waits for
+		// when the processor has to take over.
+		soft: w.Processor || w.Tune != "" || len(extra) > 0}
 	f := []string{}
 	if w.Deinterlace {
 		f = append(f, "bwdif=mode=send_frame:deint=interlaced")

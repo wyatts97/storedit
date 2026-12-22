@@ -40,13 +40,14 @@ export const worst = (codec: string) => (codec === "av1" || codec === "vp9" ? 63
 
 const numbers = (from: number, to: number, first: string, last: string): Pair[] =>
   Array.from({ length: to - from + 1 }, (_, n) => [String(from + n), from + n === from ? `${from}, ${first}` : from + n === to ? `${to}, ${last}` : String(from + n)]);
-/** How hard the processor tries, in the encoder's own words. */
+/** How fast the processor works, in the encoder's own words. */
 export function presets(codec: string): Pair[] {
   if (codec === "av1") return numbers(2, 13, "smallest", "fastest");
   if (codec === "vp9") return numbers(0, 8, "smallest", "fastest");
   return ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"].map((p) => [p, p[0].toUpperCase() + p.slice(1)]);
 }
-const usualPreset: Record<string, string> = { hevc: "medium", h264: "medium", av1: "7", vp9: "3" };
+/** The first when someone chose the processor for its smaller files, the second for when it takes over from the graphics card. */
+const usual = (v: VideoSettings) => (({ hevc: ["medium", "fast"], h264: ["medium", "veryfast"], av1: ["7", "8"], vp9: ["3", "4"] } as Record<string, string[]>)[v.codec]?.[v.processor ? 0 : 1] ?? "");
 export const tunes = (codec: string): Pair[] => [["", "None"], ...(codec === "h264" ? [["film", "Film"], ["animation", "Animation"], ["grain", "Grain"], ["stillimage", "Still image"]] : codec === "hevc" ? [["animation", "Animation"], ["grain", "Grain"]] : []) as Pair[]];
 export const rates = (codec: string): Pair[] => ([["", "Original"], ["48000", "48 kHz"], ["44100", "44.1 kHz"], ["32000", "32 kHz"]] as Pair[]).filter(([k]) => codec !== "opus" || k === "" || k === "48000");
 
@@ -62,7 +63,9 @@ export function change(v: VideoSettings, to: Partial<VideoSettings>): VideoSetti
   }
   if (n.codec === "h264" && n.bits === 10) n.bits = 0;
   if (n.audio === "opus" && n.hz !== 48000) n.hz = 0;
-  if (!n.processor || n.codec === "copy") { n.preset = ""; n.tune = ""; } else if (!n.preset) n.preset = usualPreset[n.codec];
+  if (n.processor !== v.processor && v.preset === usual(v)) n.preset = "";
+  if (v.processor && !n.processor) n.tune = "";
+  if (n.codec === "copy") n.preset = ""; else n.preset ||= usual(n);
   return n;
 }
 

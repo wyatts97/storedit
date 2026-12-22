@@ -11,6 +11,14 @@ test("every combination that can be picked goes together", () => {
   }
 });
 
+test("a speed that was picked stays, and otherwise goes with the encoder", () => {
+  const card = change(start.video, {}), cpu = change(card, { processor: true });
+  assert.deepEqual([card.preset, cpu.preset, change(cpu, { processor: false }).preset], ["fast", "medium", "fast"]);
+  const slow = change(card, { preset: "slow" });
+  assert.deepEqual([slow.processor, change(slow, { crf: 20 }).preset, change(slow, { processor: true }).preset], [false, "slow", "slow"]);
+  assert.equal(change(slow, { codec: "av1" }).preset, "8", "each codec has speeds of its own");
+});
+
 test("another codec keeps the quality that was picked", () => {
   const small = regrade(start, "small");
   assert.equal(grade(small, true, true), "small");

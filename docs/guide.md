@@ -97,7 +97,9 @@ move one frame, or a second with Shift.
 **Convert** always makes a new file and leaves the old one as it is.
 
 - **Fit a size** makes the best video that stays under a number of megabytes, such as Discord's limit of 20 MB.
-- **Choose a format** makes MP4 (H.264, HEVC or AV1) or a GIF from a video, and JPEG, PNG or WebP from a photo.
+- **Format** makes MP4 (H.264, HEVC or AV1) or a GIF from a video, and JPEG, PNG or WebP from a photo.
+- **HDR to SDR** makes an HDR video look right on screens without HDR. It is slow and careful, uses the processor, and
+  skips videos that are not HDR. The copy has "SDR" in its name.
 - **Rules**, in **Settings > Converting**, do it by themselves, such as a smaller copy of every video over 500 MB.
 
 ### What is being made
@@ -124,6 +126,9 @@ select them, then choose More > Compress.
 | Keep both | The new file goes to **Converted**, with "compressed" in its name. |
 
 - **Videos**: container, codec, CRF or bitrate, resolution, frame rate, bit depth, HDR, denoise, sound and more.
+- **Speed** is how long the processor takes over a video. Slower compresses better: a smaller file at the same CRF. Faster
+  saves time, but the file is larger. A graphics card has a speed of its own, so there it only counts when the processor
+  has to take over.
 - **Photos** become WebP or JPEG. HEIC works too. PNG pictures become WebP without any loss, unless you turn that off.
 - **Size limit** lowers the quality of files that would otherwise stay large, such as grainy videos.
 - **Extra ffmpeg arguments** takes encoder options, such as `-x265-params aq-mode=3` or `-maxrate 20M`. Filters and file

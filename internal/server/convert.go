@@ -123,6 +123,8 @@ func (s *Server) convertOne(ctx context.Context, i Item, in conversion, tmp func
 func converted(name string, w clip.Want, ext string) string {
 	name = cleanName(name)
 	switch {
+	case w.Format == "sdr":
+		return renamed(name, "SDR", ext)
 	case w.Fit >= 1e6:
 		return renamed(name, fmt.Sprintf("%d MB", w.Fit/1e6), ext)
 	case w.Fit > 0:

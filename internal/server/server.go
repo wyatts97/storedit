@@ -453,7 +453,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	reply(w, map[string]any{"layout": layout, "checked": checked, "files": s.last.Files, "added": s.last.Added, "changed": s.last.Changed, "removed": s.last.Removed,
 		"unreadable": s.last.Unreadable, "ms": s.last.Took.Milliseconds(), "scanning": s.busy.Load(), "found": s.found.Load(),
-		"convert": s.Clips.Ready(), "encoder": s.Clips.Engine().String(), "public": len(s.URLs) > 0,
+		"convert": s.Clips.Ready(), "encoder": s.Clips.Engine().String(), "cards": s.Clips.Engine().Makes(), "public": len(s.URLs) > 0,
 		"mode": map[bool]string{false: "sandboxed", true: "live"}[s.Live], "readOnly": s.ReadOnly, "saveTo": saveTo})
 }
 

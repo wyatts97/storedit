@@ -660,7 +660,7 @@ dd { overflow-wrap: anywhere; }
 .when input { width: 100%; min-width: 0; appearance: none; } /* or an iPhone makes them wider than their place */
 .body h2 { margin: 4px 0 -4px; font-size: 16px; }
 .body.stack [data-scope="segment-group"][data-part="root"], .rule [data-scope="segment-group"][data-part="root"] { display: flex; background: var(--well); }
-.body.stack [data-scope="segment-group"][data-part="item"], .rule [data-scope="segment-group"][data-part="item"] { flex: 1; }
+.body.stack [data-scope="segment-group"][data-part="item"], .rule [data-scope="segment-group"][data-part="item"] { flex: 1; padding: 0 6px; }
 .body [aria-pressed="true"], .body [aria-pressed="true"]:hover { background: var(--accent) !important; color: var(--on-accent); }
 .fields { padding: 10px 3px 4px; }
 [data-scope="checkbox"][data-part="label"] small { display: block; color: var(--dim); font-size: 13.5px; }
@@ -670,6 +670,7 @@ dd { overflow-wrap: anywhere; }
 .dock { display: none; }
 @media (max-width: 800px) {
   .squeeze { grid-template-columns: minmax(0, 1fr); gap: 26px; }
+  .squeeze [data-scope="segment-group"][data-part="item"] { flex: 1 1 auto; padding: 0 4px; }
   .squeeze > :last-child { position: static; order: -1; }
   .squeeze .shrinks { max-height: 212px; }
   .knobs { grid-template-columns: 1fr 1fr; }

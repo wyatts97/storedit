@@ -41,7 +41,7 @@ export interface Group { id: number; name: string; count: number }
 export interface Automatic { on: boolean; left: number; tags: { name: string; count: number }[] }
 export interface Version { id: number; by: string; made: number; recipe: Recipe }
 export interface Choice { file: number; edit: number }
-/** What a copy should be. Level goes from 1, high, to 3, small. Side is the short side of a video and the long side of a photo. Fit is in bytes. */
+/** What a copy should be. The format sdr is H.264 made from HDR, at a quality of its own. Level goes from 1, high, to 3, small. Side is the short side of a video and the long side of a photo. Fit is in bytes. */
 export interface Want { format: string; level?: number; side?: number; fit?: number }
 export interface Conversion { video?: Want; photo?: Want; album?: string }
 export interface Rule { id: number; kind: 1 | 2; over: number; make: Conversion }
@@ -74,7 +74,7 @@ export interface Facts { size: number; codec: string; fps: number; hdr: boolean;
 /** Files that are the same, or look it. In each group the one most worth keeping comes first, and files with the same number in sets are the same file. */
 export interface Twins { checking: boolean; groups: { files: number[]; sets: number[]; sizes: number[] }[] }
 export interface Project { id: string; name: string; updated: number; kind: "video" | "design" }
-export interface Status { layout: Layout; files: number; added: number; removed: number; unreadable: number; ms: number; /** When it last looked for files, in unix seconds, or 0. */ checked: number; convert: boolean; encoder: string; scanning: boolean; found: number; mode: "sandboxed" | "live"; readOnly: boolean; saveTo: SaveTo }
+export interface Status { layout: Layout; files: number; added: number; removed: number; unreadable: number; ms: number; /** When it last looked for files, in unix seconds, or 0. */ checked: number; convert: boolean; encoder: string; /** The codecs that the graphics card can make. */ cards: string[]; scanning: boolean; found: number; mode: "sandboxed" | "live"; readOnly: boolean; saveTo: SaveTo }
 /** A disk the server keeps files on, in bytes. The one new files go to comes first. */
 export interface Disk { used: number; free: number; total: number; media: boolean }
 export type SaveTo = "data" | "media";

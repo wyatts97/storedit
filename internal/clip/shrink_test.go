@@ -214,3 +214,27 @@ func TestSettings(t *testing.T) {
 		}
 	}
 }
+
+// A speed does not keep the graphics card from working, and the processor follows it when it takes over.
+func TestSpeed(t *testing.T) {
+	c := Clip{W: 1920, H: 1080, Length: 5, Rate: 30, Pix: "yuv420p", square: true}
+	s := c.shot(Settings{Codec: "hevc", CRF: 26, Preset: "slow", Audio: "copy"})
+	if s.soft {
+		t.Error("the graphics card is not used")
+	}
+	card, cpu := strings.Join(s.args(&Engine{Kind: "vaapi"}, false, "a.mp4"), " "), strings.Join(s.args(nil, false, "a.mp4"), " ")
+	if strings.Contains(card, "slow") || !strings.Contains(card, "hevc_vaapi") {
+		t.Errorf("the card is asked for %s", card)
+	}
+	if !strings.Contains(cpu, "-c:v libx265 -preset slow") {
+		t.Errorf("the processor is asked for %s", cpu)
+	}
+	for _, w := range []Settings{{Codec: "hevc", CRF: 26, Processor: true}, {Codec: "hevc", CRF: 26, Tune: "grain"}, {Codec: "hevc", CRF: 26, Extra: "-bf 2"}} {
+		if !c.shot(w).soft {
+			t.Errorf("the graphics card is used for %+v", w)
+		}
+	}
+	if l := (&Engine{Codecs: map[string]bool{"h264": true, "hevc": false}}).Makes(); !slices.Equal(l, []string{"h264"}) || (*Engine)(nil).Makes() == nil {
+		t.Errorf("the card makes %q", l)
+	}
+}

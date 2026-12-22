@@ -290,7 +290,12 @@ func finish(out string) []string {
 }
 
 // Screens without HDR, and the H.264 made here, need its brightness brought into their range.
-const flatten = "zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
+const flatten = "zscale=t=linear:npl=203" + toSDR
+
+// brighter is for the copies made with "HDR to SDR". It takes white to be 100 nits, as tonemap does.
+const brighter = "zscale=t=linear:npl=100" + toSDR
+
+const toSDR = ",format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
 
 func (t Tool) encode(ctx context.Context, c Clip, out string, r edit.Recipe, parts [][2]float64, total float64, done func(float64)) error {
 	sound := c.Audio && !r.Mute
