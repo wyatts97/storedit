@@ -30,6 +30,7 @@ type Result struct {
 
 type known struct {
 	id, size, mtime, gone int64
+	unread                bool // its header has to be read again
 }
 
 type found struct {
@@ -58,14 +59,14 @@ func Run(ctx context.Context, st *store.Store, place int, root string, files *at
 	}
 	old := map[string]map[string]known{}
 	present := 0
-	rows, err := st.R.QueryContext(ctx, `SELECT id, dir, name, size, mtime, gone FROM files WHERE root = ?`, place)
+	rows, err := st.R.QueryContext(ctx, `SELECT id, dir, name, size, mtime, gone, orient = 0 FROM files WHERE root = ?`, place)
 	if err != nil {
 		return res, err
 	}
 	for rows.Next() {
 		var k known
 		var dir, name string
-		if err := rows.Scan(&k.id, &dir, &name, &k.size, &k.mtime, &k.gone); err != nil {
+		if err := rows.Scan(&k.id, &dir, &name, &k.size, &k.mtime, &k.gone, &k.unread); err != nil {
 			rows.Close()
 			return res, err
 		}
@@ -128,7 +129,7 @@ func Run(ctx context.Context, st *store.Store, place int, root string, files *at
 			}
 			files.Add(1)
 			k, ok := was[name]
-			if ok && k.size == fi.Size() && k.mtime == fi.ModTime().UnixNano() {
+			if ok && !k.unread && k.size == fi.Size() && k.mtime == fi.ModTime().UnixNano() {
 				same = append(same, k.id)
 				continue
 			}
@@ -323,12 +324,17 @@ const (
 	perTx   = 5000
 )
 
+// again is true for a file that did not change, but whose header is read once more. It
+// keeps its date, which may have come from elsewhere, such as the file it was made from.
+const again = `(files.orient = 0 AND files.mtime = excluded.mtime)`
+
 func upsert(rows int) string {
 	return "INSERT INTO files (root, dir, name, size, mtime, kind, w, h, orient, dur, taken) VALUES " +
 		strings.TrimSuffix(strings.Repeat("(?,?,?,?,?,?,?,?,?,?,?),", rows), ",") +
 		` ON CONFLICT (root, dir, name) DO UPDATE SET gone=0, size=excluded.size, mtime=excluded.mtime, kind=excluded.kind,
 		w=excluded.w, h=excluded.h, orient=excluded.orient, dur=excluded.dur,
-		taken=CASE WHEN own IS NULL THEN excluded.taken ELSE taken END, own=CASE WHEN own IS NULL THEN NULL ELSE excluded.taken END`
+		taken=CASE WHEN own IS NULL AND NOT ` + again + ` THEN excluded.taken ELSE taken END,
+		own=CASE WHEN own IS NULL OR ` + again + ` THEN own ELSE excluded.taken END`
 }
 
 // write saves files as they arrive and returns the ids that already existed.

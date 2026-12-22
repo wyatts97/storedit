@@ -62,6 +62,8 @@ func Read(r io.ReadSeeker, size int64, name string) (Info, error) {
 		return readJPEG(r)
 	case ".mp4", ".mov", ".m4v":
 		return readMP4(r, size)
+	case ".mkv", ".webm":
+		return readMatroska(r, size)
 	case ".png", ".gif", ".webp":
 		c, _, err := image.DecodeConfig(r)
 		return Info{Width: c.Width, Height: c.Height, Orientation: 1}, err
@@ -82,7 +84,7 @@ func Read(r io.ReadSeeker, size int64, name string) (Info, error) {
 	if KindOf(name) == Sound { // how long it lasts is found when the studio asks
 		return Info{}, nil
 	}
-	return Info{}, errFormat // .mkv and .webm need ffprobe
+	return Info{}, errFormat
 }
 
 // readJPEG walks the segments up to the frame header, picking up EXIF on the way.

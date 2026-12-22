@@ -80,7 +80,7 @@ function Join({ ask, lib, onClose }: Props & { ask: Extract<Ask, { do: "join" }>
           {l.map((i, k) => (
             <li key={lib.id[i]}>
               <img src={thumb(lib, i)} alt="" />
-              <span>{dayShort(lib.t[i])}<small>{clock(lib.d[i] / 10)}</small></span>
+              <span>{dayShort(lib.t[i])}{lib.d[i] > 0 && <small>{clock(lib.d[i] / 10)}</small>}</span>
               <Button look="small icon" aria-label={`Move video ${k + 1} up`} disabled={k === 0} onClick={() => swap(k, k - 1)}><ArrowUpIcon /></Button>
               <Button look="small icon" aria-label={`Move video ${k + 1} down`} disabled={k === l.length - 1} onClick={() => swap(k, k + 1)}><ArrowDownIcon /></Button>
             </li>

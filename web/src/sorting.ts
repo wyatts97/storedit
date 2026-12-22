@@ -55,7 +55,7 @@ export function passes(lib: Pick<Library, "t" | "d" | "k">, f: Filters, x: Extra
     if (n >= 0) { if (isSize(t)) sizes |= 1 << n; else others |= 1 << n; }
   }
   return (i) => lib.t[i] >= after && lib.t[i] < before
-    && (!timed || (lib.k[i] === 2 && lib.d[i] >= longer && lib.d[i] <= shorter)) // a photo has no length
+    && (!timed || (lib.k[i] === 2 && lib.d[i] > 0 && lib.d[i] >= longer && lib.d[i] <= shorter)) // a photo has no length, and not every video says
     && (!x || (x.size[i] >= over && x.size[i] <= under))
     && (!types || types[x!.type[i]])
     && (!sizes || (x!.tags[i] & sizes) !== 0) && (x === null || (x.tags[i] & others) === others);
@@ -72,8 +72,8 @@ export function arrange(lib: Pick<Library, "d" | "k">, order: Int32Array, s: Sor
   for (const i of order) most = Math.max(most, key(i));
   for (let k = 0; k < n; k++) {
     const i = order[k], v = key(i);
-    const last = s.by === "length" && lib.k[i] !== 2; // photos, whichever way
-    keys[k] = (last ? most + 1 : s.up ? v : most - v) * n + k;
+    const last = s.by !== "length" || v > 0 ? 0 : lib.k[i] === 2 ? 1 : 2; // videos that do not say and then photos, whichever way
+    keys[k] = (last ? most + last : s.up ? v : most - v) * n + k;
   }
   keys.sort();
   return Int32Array.from(keys, (v) => order[v % n]);
@@ -102,8 +102,8 @@ const step = (l: typeof sizes, v: number) => { let k = l.length - 1; while (k > 
 
 export function heads(lib: Pick<Library, "d" | "k">, s: Sort, x: Extra | null): Heads | null {
   if (s.by === "length") {
-    const of = (i: number) => (lib.k[i] === 2 ? step(lengths, lib.d[i]) : -1);
-    return { of, head: (i) => lengths[of(i)]?.[1] ?? "Photos", mark: (i) => lengths[of(i)]?.[2] ?? "Photos", here: (i) => (lib.k[i] === 2 ? clock(lib.d[i] / 10) : "Photos") };
+    const of = (i: number) => (lib.d[i] > 0 ? step(lengths, lib.d[i]) : lib.k[i] === 2 ? -2 : -1), none = (i: number) => (lib.k[i] === 2 ? "Unknown" : "Photos");
+    return { of, head: (i) => lengths[of(i)]?.[1] ?? (lib.k[i] === 2 ? "Unknown length" : "Photos"), mark: (i) => lengths[of(i)]?.[2] ?? none(i), here: (i) => (lib.d[i] > 0 ? clock(lib.d[i] / 10) : none(i)) };
   }
   if (s.by === "date" || !x) return null;
   if (s.by === "size") {

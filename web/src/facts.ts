@@ -26,4 +26,4 @@ export const picture = (i: Item, f: Facts | null) => {
 };
 
 /** The most telling details, on one line. */
-export const brief = (i: Item) => list([sizeOf(i, null), shape(i.w, i.h, i.kind === 2), i.kind === 2 && clock(i.durationMs / 1000)]);
+export const brief = (i: Item) => list([sizeOf(i, null), shape(i.w, i.h, i.kind === 2), i.kind === 2 && i.durationMs > 0 && clock(i.durationMs / 1000)]);

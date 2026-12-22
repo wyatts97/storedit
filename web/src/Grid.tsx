@@ -199,7 +199,7 @@ const Row = memo(function Row({ lib, l, heads, r, fast, mark, playing }: { lib: 
         aria-label={`${video ? "Video" : "Photo"}, ${dayName(lib.t[i])}${size ? `, ${size}` : ""}${m & 2 ? ", favourite" : ""}${m & 4 ? ", may be a duplicate" : ""}${m & 1 ? ", selected" : ""}`} style={{ left: x, width: w }}>
         {show && <img src={thumb(lib, i)} alt="" decoding="async" draggable={false} onError={(e) => { e.currentTarget.hidden = true; }} />}
         {i === playing && <video src={original(lib, i)} autoPlay muted loop playsInline disablePictureInPicture onPlaying={(e) => { e.currentTarget.style.opacity = "1"; }} />}
-        {(video || size) && <span className={video ? "time video" : "time"}>{size || clock(lib.d[i] / 10)}</span>}
+        {(video || size) && <span className={video ? "time video" : "time"}>{size || (lib.d[i] > 0 && clock(lib.d[i] / 10))}</span>}
         {(m & 4) > 0 && <span className="dupe" title="May be a duplicate. Click to compare."><CopySimpleIcon /></span>}
         {(m & 2) > 0 && <svg className="heart" viewBox="0 0 256 256" aria-hidden><path d="M240,98a57.63,57.63,0,0,1-17,41L133.7,229.62a8,8,0,0,1-11.4,0L33,139a58,58,0,0,1,82-82.1L128,69.05l13.09-12.19A58,58,0,0,1,240,98Z" /></svg>}
       </button>,

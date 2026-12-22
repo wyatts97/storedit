@@ -99,7 +99,7 @@ function Twin({ id, lib, best, busy, onKeep }: { id: number; lib: Library; best:
         : <a href={`/api/file/${id}${v}`} target="_blank" rel="noreferrer" title="Open at full size"><img style={shape} src={`/api/preview/${id}${v}`} alt={x?.name ?? ""} /></a>}
       <strong>{x?.name ?? "\u00a0"}</strong>
       <small>{x ? x.dir || "Top folder" : "\u00a0"}</small>
-      <p>{x ? <>{x.w} × {x.h} · {bytes(x.size)}{x.kind === 2 && ` · ${clock(x.durationMs / 1000)}`}<br />{dayShort(x.taken)}{x.edit > 0 && " · Edited"}</> : <>&nbsp;<br />&nbsp;</>}</p>
+      <p>{x ? <>{x.w > 0 && `${x.w} × ${x.h} · `}{bytes(x.size)}{x.durationMs > 0 && ` · ${clock(x.durationMs / 1000)}`}<br />{dayShort(x.taken)}{x.edit > 0 && " · Edited"}</> : <>&nbsp;<br />&nbsp;</>}</p>
       <Button look={best ? "solid" : "soft"} disabled={busy} aria-label={x ? `Keep ${x.name} in ${x.dir || "the top folder"}` : undefined} onClick={onKeep}>{best ? "Keep best" : "Keep this"}</Button>
     </li>
   );

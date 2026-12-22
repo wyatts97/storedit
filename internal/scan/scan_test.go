@@ -161,3 +161,44 @@ func TestTagsFollowAFile(t *testing.T) {
 		t.Fatal("the file did not come back under its old id")
 	}
 }
+
+// Files indexed before their header could be read get their size and length once, and keep their date.
+func TestReadAgainOnce(t *testing.T) {
+	ctx := context.Background()
+	st, root := setup(t)
+	webm := "\x1A\x45\xDF\xA3\x80\x18\x53\x80\x67\xFF" + // all sizes here are under 127 bytes
+		"\x15\x49\xA9\x66\x8B\x44\x89\x88\x40\xF1\x94\x00\x00\x00\x00\x00" + // 72000 ms
+		"\x16\x54\xAE\x6B\x8F\xAE\x8D\x83\x81\x01\xE0\x88\xB0\x82\x02\x80\xBA\x82\x01\x68" // 640 × 360
+	for name, b := range map[string]string{"plain.webm": webm, "dated.mkv": webm, "changed.mkv": webm, "broken.mkv": "\x1A\x45\xDF\xA3"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(b), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func() Result {
+		t.Helper()
+		r, err := Run(ctx, st, store.Media, root, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	run()
+	if _, err := st.W.Exec(`UPDATE files SET w = 0, h = 0, dur = 0, orient = 0, taken = 1000; UPDATE files SET own = 500 WHERE name = 'dated.mkv'`); err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(time.Hour).Truncate(time.Second)
+	os.Chtimes(filepath.Join(root, "changed.mkv"), later, later)
+	if r := run(); r.Changed != 4 || r.Added+r.Removed != 0 || r.Unreadable != 1 {
+		t.Fatalf("reading again: %+v", r)
+	}
+	for name, want := range map[string][5]int64{"plain.webm": {640, 360, 72000, 1000, 0}, "dated.mkv": {640, 360, 72000, 1000, 500},
+		"changed.mkv": {640, 360, 72000, later.Unix(), 0}, "broken.mkv": {0, 0, 0, 1000, 0}} {
+		var is [5]int64
+		if err := st.R.QueryRow(`SELECT w, h, dur, taken, coalesce(own, 0) FROM files WHERE name = ?`, name).Scan(&is[0], &is[1], &is[2], &is[3], &is[4]); err != nil || is != want {
+			t.Errorf("%s: %v, want %v, %v", name, is, want, err)
+		}
+	}
+	if r := run(); r.Changed != 0 {
+		t.Fatalf("read a second time: %+v", r)
+	}
+}

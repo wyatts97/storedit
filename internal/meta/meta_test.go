@@ -77,12 +77,14 @@ func TestMP4WithIndexAtTheEnd(t *testing.T) {
 func FuzzRead(f *testing.F) {
 	f.Add([]byte("\xff\xd8\xff\xe1\x00\x10Exif\x00\x00II*\x00\x08\x00\x00\x00"), true)
 	f.Add(box("moov", box("trak", box("tkhd", make([]byte, 84)))), false)
+	f.Add(film(mkDuration, false), false)
 	f.Fuzz(func(t *testing.T, b []byte, jpg bool) {
 		name := "a.mp4"
 		if jpg {
 			name = "a.jpg"
 		}
 		Read(bytes.NewReader(b), int64(len(b)), name)
+		Read(bytes.NewReader(b), int64(len(b)), "a.mkv")
 	})
 }
 

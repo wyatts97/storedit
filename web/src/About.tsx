@@ -35,7 +35,7 @@ export function About({ lib, i, item, facts, short, onDate }: { lib: Library; i:
     <dl>
       {(!item || size) && <><dt>Size</dt><dd>{size || "\u00a0"}</dd></>}
       <dt>{video ? "Video" : "Photo"}</dt><dd>{item ? picture(item, facts) : "\u00a0"}</dd>
-      {video && <><dt>Length</dt><dd>{clock(lib.d[i] / 10)}</dd></>}
+      {video && lib.d[i] > 0 && <><dt>Length</dt><dd>{clock(lib.d[i] / 10)}</dd></>}
       {video && (!facts || facts.bits > 0) && <><dt>Bitrate</dt><dd>{facts ? rate(facts.bits) : "\u00a0"}</dd></>}
       <dt>Taken</dt><dd className="taken"><span>{day(at || lib.t[i])}{time && `, ${time}`}</span>{onDate && <Button look="small icon" aria-label="Change the date" title="Change the date" onClick={onDate}><PencilSimpleIcon /></Button>}</dd>
       <dt>Folder</dt><dd>{lib.dirs[lib.f[i]] || "Top folder"}</dd>

@@ -190,7 +190,11 @@ UPDATE files SET made = 4 WHERE source > 0 AND dir = 'Edited';`
 // one the file itself gives, to go back to, and scans leave taken alone.
 const dating = `ALTER TABLE files ADD COLUMN own INTEGER;`
 
-const version = 10
+// Version 11: the size and length of .mkv and .webm files are read from their headers.
+// An orient of 0 makes the next scan read a file again, once.
+const matroska = `UPDATE files SET orient = 0 WHERE kind = 2 AND w = 0 AND (name LIKE '%.mkv' OR name LIKE '%.webm');`
+
+const version = 11
 
 // migrate brings an older database up to date, or fills a new one.
 func migrate(ctx context.Context, db *sql.DB, path string) error {
@@ -217,7 +221,7 @@ func migrate(ctx context.Context, db *sql.DB, path string) error {
 		return err
 	}
 	defer tx.Rollback()
-	later := []string{editing, sharing, studio, hiding, backup, alike, compressed, automatic, dating} // versions 2 to 10
+	later := []string{editing, sharing, studio, hiding, backup, alike, compressed, automatic, dating, matroska} // versions 2 to 11
 	steps := append([]string{files, projects, rest}, later...)
 	if have > 0 {
 		steps = later[have-1:]

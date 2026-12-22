@@ -99,7 +99,7 @@ export function Files({ lib, onCarry, onAdd, photos }: FilesProps) {
             return (
               <div key={file} className="asset" style={{ left: (k % ACROSS) * (tile + SPACE), top: Math.floor(k / ACROSS) * row, width: tile, height: tile }} onPointerDown={(e) => onCarry(e, make())} onDoubleClick={() => onAdd(make())}>
                 <img src={image} alt="" draggable={false} decoding="async" onError={(e) => { e.currentTarget.hidden = true; }} />
-                {video && <span>{clock(lib.d[i] / 10)}</span>}
+                {video && lib.d[i] > 0 && <span>{clock(lib.d[i] / 10)}</span>}
                 <button aria-label={`Add this ${video ? "video" : "photo"}`} title={photos ? "Add to the design" : "Add to the timeline"} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onClick={() => onAdd(make())}><PlusIcon /></button>
               </div>
             );

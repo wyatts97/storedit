@@ -28,6 +28,17 @@ test("photos come after videos by length, whichever way", () => {
   assert.deepEqual(ids("length", true), [3, 5, 1, 4, 2]);
 });
 
+test("videos of unknown length come between the others and the photos", () => {
+  const l = { t: [5, 4, 3, 2], k: [2, 1, 2, 2], d: [0, 0, 100, 900] }, order = Int32Array.from([0, 1, 2, 3]);
+  assert.deepEqual([...arrange(l, order, { by: "length", up: true }, null)], [2, 3, 0, 1]);
+  assert.deepEqual([...arrange(l, order, { by: "length", up: false }, null)], [3, 2, 0, 1]);
+  const h = heads(l, { by: "length", up: true }, null)!;
+  assert.deepEqual([h.head(0), h.here(0), h.head(1)], ["Unknown length", "Unknown", "Photos"]);
+  assert.equal(new Set([h.of(0), h.of(1), h.of(2)]).size, 3);
+  const short = passes(l, { ...everything, shorter: "5" }, null)!;
+  assert.deepEqual(l.d.map((_, i) => short(i)), [false, false, true, true]);
+});
+
 test("filters keep what lies between, ends included", () => {
   const kept = (f: Partial<typeof everything>) => { const ok = passes(lib, { ...everything, ...f }, x)!; return lib.id.filter((_, i) => ok(i)); };
   assert.equal(passes(lib, everything, x), null);

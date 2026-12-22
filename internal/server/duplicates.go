@@ -131,7 +131,7 @@ func (s *Server) compare(ctx context.Context, pictures bool) (int, error) {
 	var sum maphash.Hash
 	sum.SetSeed(hashSeed)
 	for _, t := range l {
-		maphash.WriteComparable(&sum, [4]int64{t.id, t.mtime, t.edit, t.source})
+		maphash.WriteComparable(&sum, [7]int64{t.id, t.mtime, t.edit, t.source, int64(t.w), int64(t.h), int64(t.dur)})
 		maphash.WriteComparable(&sum, t.key)
 		maphash.WriteComparable(&sum, t.looks)
 	}
