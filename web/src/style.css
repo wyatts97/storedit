@@ -306,11 +306,13 @@ svg .on, [data-liked] svg .off { display: none; }
 /* Files that may be the same, side by side. */
 .twins { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 45%), 1fr)); gap: 20px 14px; }
 .twins li { display: flex; flex-direction: column; min-width: 0; }
-.twins img, .twins video { width: 100%; max-height: min(46dvh, 460px); border-radius: 12px; background: var(--well); object-fit: contain; }
+.twins li > a img, .twins li > img, .twins li > video, .twins .player { width: 100%; max-height: min(46dvh, 460px); border-radius: 12px; background: var(--well); object-fit: contain; }
 .twins strong { margin-top: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .twins small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: 14px; }
 .twins p { margin: 6px 0 12px; color: var(--dim); font-size: 14px; font-variant-numeric: tabular-nums; }
-.twins .btn { margin-top: auto; }
+.twins li > .btn { margin-top: auto; }
+.twins .player { overflow: hidden; }
+.twins .trouble { gap: 10px; padding: 10px; font-size: 13px; }
 [data-part="content"]:has(.squeeze) { --wide: 1000px; }
 .squeeze { margin-top: 14px; padding-top: 4px !important; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 32px; align-items: start; }
 .squeeze > :last-child { position: sticky; top: 0; }
@@ -419,8 +421,18 @@ svg .on, [data-liked] svg .off { display: none; }
 .viewer .top > :first-child { justify-self: start; }
 .viewer .top strong { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .look { grid-area: stage; display: grid; min-height: 0; margin: 14px 14px 0; border-radius: 10px; overflow: hidden; background: var(--stage); touch-action: pan-y pinch-zoom; }
-.look img, .look video { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
-.look img { background: center / contain no-repeat; cursor: zoom-in; user-select: none; }
+.look img:not(.player *), .look video:not(.player *) { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+.look img:not(.player *) { background: center / contain no-repeat; cursor: zoom-in; user-select: none; }
+.player { display: grid; min-width: 0; min-height: 0; }
+.player > * {
+  width: 100%; height: 100%; min-width: 0; min-height: 0;
+  --media-accent-color: var(--accent); --media-accent-text-color: var(--on-accent); --media-font-family: var(--font);
+  --media-border-radius: 0; --media-border-color: transparent; --media-object-fit: contain;
+}
+.player .spin { position: absolute; inset: 0; margin: auto; width: 34px; height: 34px; border-width: 3px; color: #fff; animation: spin 0.7s linear infinite, fade 0.2s 0.4s backwards; }
+.trouble { position: absolute; inset: 0; z-index: 99; /* over the controls, which have nothing to do */ display: grid; place-content: center; justify-items: center; gap: 16px; padding: 24px; background: rgb(0 0 0 / 0.85); color: var(--text); text-align: center; }
+.trouble p { max-width: 38ch; text-wrap: balance; }
+.trouble div { display: flex; gap: 8px; }
 .look.close { overflow: auto; place-items: safe center; }
 .look.close img { width: auto; height: auto; max-width: none; cursor: zoom-out; }
 .look:fullscreen { margin: 0; border-radius: 0; background: #000; }
@@ -770,8 +782,10 @@ dd { overflow-wrap: anywhere; }
   .dock .btn { width: 62px; height: 62px; border-radius: 50%; box-shadow: var(--lift); }
   .dock .btn svg { width: 24px; height: 24px; }
 
+  .twins:has(.player) { grid-template-columns: minmax(0, 1fr); } /* a narrower player has no seekbar */
   .viewer, .viewer.wide { display: block; background: #000; }
   .look { position: absolute; inset: 0; margin: 0; border-radius: 0; background: #000; }
+  .look:has(> .player) { inset: calc(max(8px, env(safe-area-inset-top)) + 46px) 0 env(safe-area-inset-bottom); } /* its own buttons are at the top too */
   .viewer .top { position: absolute; z-index: 1; inset: 0 0 auto; display: flex; gap: 2px; padding: max(8px, env(safe-area-inset-top)) 8px 28px; background: linear-gradient(rgb(0 0 0 / 0.7), transparent); border: 0; pointer-events: none; }
   .viewer .top > * { pointer-events: auto; }
   .viewer .top strong { flex: 1; padding-left: 6px; }

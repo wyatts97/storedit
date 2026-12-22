@@ -190,6 +190,17 @@ func TestVideoEdits(t *testing.T) {
 	if got := shape(t, api+"items/2/strip"); got != "3184x112" && got != "3200x112" {
 		t.Errorf("the strip of frames is %s", got)
 	}
+	// The player's pictures follow the edit, and are kept.
+	v := must(t, "GET", api+"items/2", "")["edit"]
+	if got := shape(t, api+"items/2/sheet"); got != "1920x1080" {
+		t.Errorf("the seekbar's pictures are %s", got)
+	}
+	if l, _ := filepath.Glob(filepath.Join(s.Thumbs.Dir, "02", fmt.Sprintf("2-*-e%v-t.jpg", v))); len(l) != 1 {
+		t.Errorf("%d sheets were kept", len(l))
+	}
+	if c, _, _ := do(t, "GET", api+"items/1/sheet", ""); c != 404 {
+		t.Errorf("a photo's sheet gave %d", c)
+	}
 
 	// A new edit always starts from the original, not from the last result.
 	must(t, "POST", api+"items/2/edits", `{"speed":2,"mute":true,"turn":1}`)

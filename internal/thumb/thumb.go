@@ -36,6 +36,7 @@ type Maker struct {
 	FFmpeg string // empty when not installed
 	slots  chan struct{}
 	big    chan struct{} // full-size photos need a lot of memory
+	sheet  chan struct{} // one at a time, as they read much of a video
 	mu     sync.Mutex
 	busy   map[string]*job
 	now    atomic.Int64    // requests from people waiting right now
@@ -51,7 +52,7 @@ func New(dir, ffmpeg string) *Maker {
 	if heicFFmpeg == "" {
 		heicFFmpeg = ffmpeg
 	}
-	return &Maker{Dir: dir, FFmpeg: ffmpeg, slots: make(chan struct{}, runtime.NumCPU()), big: make(chan struct{}, 2), busy: map[string]*job{}, failed: map[string]bool{}}
+	return &Maker{Dir: dir, FFmpeg: ffmpeg, slots: make(chan struct{}, runtime.NumCPU()), big: make(chan struct{}, 2), sheet: make(chan struct{}, 1), busy: map[string]*job{}, failed: map[string]bool{}}
 }
 
 type Source struct {
@@ -73,17 +74,21 @@ const (
 	Large      // for the full screen; of a video, its cover in a link
 	Full       // every pixel of an edited photo
 	Strip      // frames side by side, videos only
+	Sheet      // small frames in rows, shown above the player's seekbar
 )
 
-// Frames is how many pictures a Strip holds.
-const Frames = 16
+const (
+	Frames    = 16  // pictures in a Strip
+	SheetSide = 10  // pictures across a Sheet, and down it; the player counts on this
+	sheetBox  = 192 // longest side of each of them
+)
 
 func (s Source) file() string {
 	name := fmt.Sprintf("%d-%x", s.ID, s.MTime)
 	if s.Edit > 0 {
 		name += fmt.Sprintf("-e%d", s.Edit)
 	}
-	return filepath.Join(fmt.Sprintf("%02x", s.ID&0xff), name+[]string{"", "-p", "-f", "-s"}[s.Size]+s.Ext())
+	return filepath.Join(fmt.Sprintf("%02x", s.ID&0xff), name+[]string{"", "-p", "-f", "-s", "-t"}[s.Size]+s.Ext())
 }
 
 // Full asks for every pixel.
@@ -129,6 +134,9 @@ func (m *Maker) get(ctx context.Context, s Source) (string, error) {
 	if ok {
 		select {
 		case <-j.done:
+			if errors.Is(j.err, context.Canceled) && ctx.Err() == nil { // only the first one left
+				return m.get(ctx, s)
+			}
 			return out, j.err
 		case <-ctx.Done():
 			return "", ctx.Err()
@@ -141,10 +149,18 @@ func (m *Maker) get(ctx context.Context, s Source) (string, error) {
 		close(j.done)
 	}()
 	slots := m.slots
-	if s.Size == Full {
+	switch s.Size {
+	case Full:
 		slots = m.big
+	case Sheet:
+		slots = m.sheet
 	}
-	slots <- struct{}{}
+	select {
+	case slots <- struct{}{}:
+	case <-ctx.Done(): // nobody is waiting any more
+		j.err = ctx.Err()
+		return "", j.err
+	}
 	defer func() { <-slots }()
 	// Finish even if this viewer scrolled past: the next one will want it.
 	j.err = m.make(context.WithoutCancel(ctx), s, out)
@@ -156,6 +172,8 @@ func (m *Maker) make(ctx context.Context, s Source, out string) error {
 	var err error
 	if s.Size == Strip {
 		b, err = m.strip(ctx, s)
+	} else if s.Size == Sheet {
+		b, err = m.frames(ctx, s)
 	} else if s.Kind == meta.Video {
 		height := strconv.Itoa(Height)
 		if s.Size == Large {
@@ -341,7 +359,47 @@ func (m *Maker) strip(ctx context.Context, s Source) ([]byte, error) {
 			return b, nil
 		}
 	}
-	var frames [Frames]image.Image
+	return m.lay(ctx, Frames, Frames, 70, func(ctx context.Context, i int) ([]byte, error) {
+		return m.frame(ctx, s.Path, s.Duration*time.Duration(2*i+1)/(2*Frames), "112")
+	})
+}
+
+// readWhole is the largest video that is read from start to end for its Sheet.
+var readWhole int64 = 1 << 30
+
+// frames puts pictures from the whole length of a video in rows, each showing the
+// middle of its share.
+func (m *Maker) frames(ctx context.Context, s Source) ([]byte, error) {
+	const n = SheetSide * SheetSide
+	// Pixels that are not square are made so.
+	size := fmt.Sprintf("scale=w='if(gt(dar,1),%[1]d,max(2,2*round(%[1]d*dar/2)))':h='if(gt(dar,1),max(2,2*round(%[1]d/dar/2)),%[1]d)':flags=bilinear,setsar=1", sheetBox)
+	// As with strips, one read of the file is quickest unless it is a big one. A short
+	// clip may have only a complete picture or two, so a light one gets all of them.
+	f, err := os.Stat(s.Path)
+	if err != nil {
+		return nil, err
+	}
+	skip := "nokey"
+	if s.Duration <= 30*time.Second && f.Size() < 64<<20 {
+		skip = "noref"
+	}
+	if s.Duration > 0 && f.Size() <= readWhole {
+		b, err := m.run(ctx, "-skip_frame", skip, "-threads", "2", "-i", "file:"+s.Path, "-frames:v", "1", "-an",
+			"-vf", fmt.Sprintf("fps=%d/%.3f:start_time=0,%s,tpad=stop=%[1]d:stop_mode=clone,tile=%[4]dx%[4]d", n, s.Duration.Seconds(), size, SheetSide), "-q:v", "5", "-f", "mjpeg", "pipe:1")
+		if err == nil {
+			return b, nil
+		}
+	}
+	return m.lay(ctx, n, SheetSide, 72, func(ctx context.Context, i int) ([]byte, error) {
+		at := s.Duration * time.Duration(2*i+1) / (2 * n)
+		return m.run(ctx, "-skip_frame", "nokey", "-threads", "1", "-noaccurate_seek", "-ss", fmt.Sprintf("%.3f", at.Seconds()), "-i", "file:"+s.Path, "-frames:v", "1", "-an",
+			"-fps_mode", "passthrough", "-vf", size, "-q:v", "4", "-f", "mjpeg", "pipe:1")
+	})
+}
+
+// lay makes n pictures of the same size and puts them in rows.
+func (m *Maker) lay(ctx context.Context, n, across, quality int, get func(context.Context, int) ([]byte, error)) ([]byte, error) {
+	frames := make([]image.Image, n)
 	var failed error
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -350,7 +408,7 @@ func (m *Maker) strip(ctx context.Context, s Source) ([]byte, error) {
 		wg.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			b, err := m.frame(ctx, s.Path, s.Duration*time.Duration(2*i+1)/(2*Frames), "112")
+			b, err := get(ctx, i)
 			if err == nil {
 				frames[i], err = jpeg.Decode(bytes.NewReader(b))
 			}
@@ -371,14 +429,15 @@ func (m *Maker) strip(ctx context.Context, s Source) ([]byte, error) {
 	if w == 0 {
 		return nil, failed
 	}
-	out := image.NewRGBA(image.Rect(0, 0, w*Frames, h))
+	out := image.NewRGBA(image.Rect(0, 0, w*across, h*((n+across-1)/across)))
 	for i, f := range frames {
 		if f != nil { // one missing frame leaves a gap
-			draw.Draw(out, image.Rect(i*w, 0, (i+1)*w, h), f, f.Bounds().Min, draw.Src)
+			x, y := i%across*w, i/across*h
+			draw.Draw(out, image.Rect(x, y, x+w, y+h), f, f.Bounds().Min, draw.Src)
 		}
 	}
 	var b bytes.Buffer
-	err := jpeg.Encode(&b, out, &jpeg.Options{Quality: 70})
+	err := jpeg.Encode(&b, out, &jpeg.Options{Quality: quality})
 	return b.Bytes(), err
 }
 

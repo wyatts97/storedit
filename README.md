@@ -49,6 +49,7 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 - Automatic tags, if you turn them on: 4K, 1080p, HDR, Edited, Finalized, Compressed
 - Finds duplicates by itself, identical or only looking the same, and compares them side by side
 - JPEG, PNG, GIF, WebP and HEIC photos; MP4, MOV, M4V, MKV and WebM videos
+- A player with pictures above the seekbar, that also plays many files browsers cannot open by themselves, with no converting first
 - Resumable uploads that show every file with its picture and progress, filed by date in plain folders: year and month, year, day, or one folder
 - Download a selection or a whole album as one zip
 - Correct dates, one at a time or many together, even from the names of screenshots and chat pictures
@@ -132,3 +133,4 @@ network, you must offer them its source code.
 
 `internal/jpegscale` is adapted from Go's JPEG decoder and keeps its BSD licence. The icons in `web/src/icons.tsx` are
 from [Phosphor](https://phosphoricons.com), under the MIT licence.
+The player is [Video.js](https://videojs.org) (Apache-2.0), and [Mediabunny](https://mediabunny.dev) (MPL-2.0) repacks files for it.

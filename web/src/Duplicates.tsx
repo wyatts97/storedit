@@ -1,8 +1,9 @@
 import { Dialog } from "@ark-ui/react/dialog";
 import { useEffect, useState } from "react";
-import { api, bytes, clock, dayShort, type Item, type Library, type Twins } from "./api.ts";
+import { api, bytes, clock, dayShort, type Item, original, sheet, thumb, type Library, type Twins } from "./api.ts";
 import { useAction } from "./forms.tsx";
 import { CaretLeftIcon, CaretRightIcon } from "./icons.tsx";
+import { Player } from "./player/index.tsx";
 import { Button, say } from "./ui.tsx";
 import { Card, Row } from "./Rows.tsx";
 
@@ -94,7 +95,7 @@ function Twin({ id, lib, best, busy, onKeep }: { id: number; lib: Library; best:
   const i = lib.id.indexOf(id), shape = { aspectRatio: i < 0 ? 1 : lib.r[i] / 1000 }, v = i < 0 ? "" : `?v=${lib.v[i]}`;
   return (
     <li>
-      {i >= 0 && lib.k[i] === 2 ? <video style={shape} src={`/api/file/${id}${v}`} poster={`/api/thumb/${id}${v}`} controls preload="none" playsInline />
+      {i >= 0 && lib.k[i] === 2 ? <Player style={shape} src={original(lib, i)} poster={thumb(lib, i)} sheet={sheet(lib, i)} download={`/api/file/${id}?download=1`} />
         : <a href={`/api/file/${id}${v}`} target="_blank" rel="noreferrer" title="Open at full size"><img style={shape} src={`/api/preview/${id}${v}`} alt={x?.name ?? ""} /></a>}
       <strong>{x?.name ?? "\u00a0"}</strong>
       <small>{x ? x.dir || "Top folder" : "\u00a0"}</small>

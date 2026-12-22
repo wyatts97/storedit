@@ -264,6 +264,7 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"POST /api/items/{id}/frame": m(s.saveFrame),
 		"GET /api/items/{id}/key":    m(s.keyframe),
 		"GET /api/items/{id}/strip":  m(s.filmstrip),
+		"GET /api/items/{id}/sheet":  m(s.sheet),
 		"POST /api/edits":            m(s.chooseEdits),
 		"POST /api/edits/paste":      m(s.pasteEdits),
 		"POST /api/join":             m(s.join),
@@ -358,7 +359,9 @@ func (s *Server) rescan(w http.ResponseWriter, r *http.Request) {
 	s.status(w, r)
 }
 
-const sitePolicy = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; " +
+// The player turns sounds that browsers do not know into ones they do, with
+// WebAssembly in a worker of its own.
+const sitePolicy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; " +
 	"object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 
 // site serves the app.

@@ -2,9 +2,10 @@ import { Dialog } from "@ark-ui/react/dialog";
 import { Portal } from "@ark-ui/react/portal";
 import { ArrowLeftIcon, ArrowsOutIcon, CameraIcon, CaretLeftIcon, CaretRightIcon, DownloadSimpleIcon, HeartStraightIcon, InfoIcon, SidebarSimpleIcon, SlidersHorizontalIcon, TrashIcon, XIcon } from "./icons.tsx";
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { api, dayName, dayShort, original, preview, thumb, type Library } from "./api.ts";
+import { api, dayName, dayShort, original, preview, sheet, thumb, type Library } from "./api.ts";
 import { Details, type PanelProps } from "./Panel.tsx";
 import { drop, useJobs } from "./jobs.ts";
+import { menuFirst, Player } from "./player/index.tsx";
 import { Button, fail, say } from "./ui.tsx";
 
 const opening = () => import("./edit/Editor.tsx");
@@ -43,7 +44,10 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
 
   const down = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const swipe = {
-    onPointerDown: (e: React.PointerEvent) => { down.current = { x: e.clientX, y: e.clientY, moved: false }; },
+    onPointerDown: (e: React.PointerEvent) => {
+      const controls = (e.target as Element).closest(".player") && !(e.target as Element).matches("video, .media-container, .trouble, .trouble p");
+      down.current = controls ? null : { x: e.clientX, y: e.clientY, moved: false };
+    },
     onPointerMove: (e: React.PointerEvent) => {
       const d = down.current;
       if (!d || e.pointerType !== "mouse") return;
@@ -77,7 +81,7 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
   useLayoutEffect(place, [close]);
 
   const key = (e: KeyboardEvent) => {
-    if (editing || (e.target as Element).closest("video, input") || document.querySelector(".pop, [data-scope=drawer]") || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (editing || (e.target as Element).closest(".player, video, input") || document.querySelector(".pop, [data-scope=drawer]") || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "ArrowRight" && after >= 0) onMove(after);
     else if (e.key === "ArrowLeft" && before >= 0) onMove(before);
     else if (e.key === "f" && !trashed) onFavourite();
@@ -110,7 +114,8 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
     <Dialog.Root open closeOnInteractOutside={false} onEscapeKeyDown={(e) => {
       const name = (e.target as Element).closest?.("[data-scope=editable][data-part=root]"); // Escape there only leaves the name
       if (name) { e.preventDefault(); name.querySelector<HTMLElement>("[data-part=cancel-trigger]")?.click(); }
-    }} onOpenChange={(d) => { if (d.open) return; if (!editing) onClose(); else if (leaving.current?.() ?? true) onEditing(false); }} finalFocusEl={() => document.querySelector<HTMLElement>(`.tile[data-i="${i}"]`)} initialFocusEl={() => document.querySelector<HTMLElement>(".viewer")}>
+      else menuFirst.onEscapeKeyDown(e);
+    }} onOpenChange={(d) => { if (d.open || menuFirst.stays()) return; if (!editing) onClose(); else if (leaving.current?.() ?? true) onEditing(false); }} finalFocusEl={() => document.querySelector<HTMLElement>(`.tile[data-i="${i}"]`)} initialFocusEl={() => document.querySelector<HTMLElement>(".viewer")}>
       <Portal>
         <Dialog.Positioner>
           <Dialog.Content className={editing ? `viewer editing${video ? " cuts" : ""}` : wide ? "viewer wide" : "viewer"} aria-label={`${video ? "Video" : "Photo"}, ${dayName(lib.t[i])}`}>
@@ -132,7 +137,7 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
             )}
             <div className={close ? "look close" : "look"} ref={box} {...swipe}>
               {video
-                ? <video key={original(lib, i)} src={original(lib, i)} poster={thumb(lib, i)} controls autoPlay playsInline />
+                ? <Player src={original(lib, i)} poster={thumb(lib, i)} sheet={sheet(lib, i)} download={`/api/file/${id}?download=1`} autoPlay />
                 : close
                   ? <img key={`${id} close`} src={original(lib, i)} alt="" draggable={false} onLoad={place} onClick={toggle} />
                   : <img key={preview(lib, i)} src={preview(lib, i)} alt="" draggable={false} onClick={toggle} style={{ backgroundImage: `url(${thumb(lib, i)})` }}
@@ -146,7 +151,7 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
                   <span>{(at + 1).toLocaleString("en")} of {order.length.toLocaleString("en")}</span>
                   <Button look="icon" aria-label="Next" disabled={after < 0} onClick={() => onMove(after)}><CaretRightIcon /></Button>
                 </div>
-                <div><Button look="icon" aria-label="Full screen" title="Full screen" onClick={full}><ArrowsOutIcon /></Button></div>
+                <div>{!video && <Button look="icon" aria-label="Full screen" title="Full screen" onClick={full}><ArrowsOutIcon /></Button>}</div>
               </div>
               <Strip lib={lib} order={order} at={at} onMove={onMove} />
               <section className="side" aria-label="Details"><Details {...details} /></section>

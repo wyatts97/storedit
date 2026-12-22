@@ -19,6 +19,7 @@ port 8420.
 | `internal/server` | Web addresses, accounts, uploads, albums, tags, edits, sharing and projects |
 | `internal/store` | The SQLite database |
 | `web` | The library interface (React and [Ark UI](https://ark-ui.com)) |
+| `web/src/player` | The player. `watch.ts` lets the browser play a file first, and has `repack.ts` copy it into MP4 pieces with Mediabunny when that fails or is silent; `room.ts` keeps the part around the current moment |
 | `web/src/studio` | The studio. `project.ts` has the rules of the timeline, which `timeline.go` follows on the server |
 | `web/src/design` | Designs. `design.ts` has the layers, `draw.ts` the finished picture, drawn by the same `studio/stage.ts` |
 | `cmd/mklib` | Writes a large pretend library for speed tests |

@@ -9,6 +9,7 @@ import Compress from "./Compress.tsx";
 import Dates from "./Dates.tsx";
 import Convert from "./Convert.tsx";
 import Duplicates from "./Duplicates.tsx";
+import { menuFirst } from "./player/index.tsx";
 import { useAction } from "./forms.tsx";
 import { follow } from "./jobs.ts";
 import Backup from "./Backup.tsx";
@@ -50,7 +51,7 @@ export default function Dialogs({ onClose, ...rest }: Props) {
   const [open, setOpen] = useState(true);
   const p = { ...rest, onClose: () => setOpen(false) }; // taken away once it has faded out
   return (
-    <Dialog.Root open={open} onOpenChange={(d) => setOpen(d.open)} onExitComplete={onClose} initialFocusEl={ask.do === "settings" ? () => document.querySelector<HTMLElement>(".prefs [aria-current]") : undefined} lazyMount unmountOnExit>
+    <Dialog.Root open={open} onEscapeKeyDown={menuFirst.onEscapeKeyDown} onOpenChange={(d) => { if (d.open || !menuFirst.stays()) setOpen(d.open); }} onExitComplete={onClose} initialFocusEl={ask.do === "settings" ? () => document.querySelector<HTMLElement>(".prefs [aria-current]") : undefined} lazyMount unmountOnExit>
       <Portal>
         <Dialog.Backdrop />
         <Dialog.Positioner className={ask.do === "settings" ? "full" : undefined}>

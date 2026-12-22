@@ -476,15 +476,35 @@ func (s *Server) filmstrip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	i.Edit = 0
+	s.frames(w, r, i, thumb.Strip)
+}
+
+// sheet is what the player shows above its seekbar. It is made the first time
+// someone watches the video.
+func (s *Server) sheet(w http.ResponseWriter, r *http.Request) {
+	i, err := s.load(r)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if i.Kind != meta.Video || !s.Clips.Ready() {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	s.frames(w, r, i, thumb.Sheet)
+}
+
+func (s *Server) frames(w http.ResponseWriter, r *http.Request, i Item, size thumb.Size) {
 	src := s.source(i)
-	src.Size = thumb.Strip
-	if p := s.standinPath(i); there(p) { // far less work
+	src.Size = size
+	if p := s.standinPath(i); i.Edit == 0 && there(p) { // far less work
 		src.Path = p
 	}
 	if src.Duration == 0 { // the index does not know the length of every kind of file
 		c, err := s.Clips.Probe(r.Context(), src.Path)
-		if err != nil {
-			fail(w, err)
+		if err != nil { // a file that cannot be read has none
+			w.Header().Set("Cache-Control", "no-store")
+			http.Error(w, "no picture", http.StatusNotFound)
 			return
 		}
 		src.Duration = time.Duration(c.Length * float64(time.Second))

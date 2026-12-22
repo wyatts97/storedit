@@ -16,7 +16,12 @@
     "@fontsource/anton": "^5.3.1",
     "@fontsource/bebas-neue": "^5.3.1",
     "@fontsource/permanent-marker": "^5.3.1",
+    "@mediabunny/ac3": "^1.66.8",
+    "@mediabunny/dts": "^1.66.8",
+    "@mediabunny/truehd": "^1.66.8",
     "@noble/hashes": "^2.5.1",
+    "@videojs/react": "^10.10.0",
+    "mediabunny": "^1.66.8",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

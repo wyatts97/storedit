@@ -1,6 +1,7 @@
 # Using Storedit
 
 - [Organise](#organise)
+- [Watch videos](#watch-videos)
 - [Edit](#edit)
 - [Convert](#convert)
 - [Compress](#compress)
@@ -55,6 +56,20 @@ It finds identical files, and photos and videos that look the same, such as a sm
 find cropped, turned or mirrored copies, or photos with hardly anything in them, and it leaves out photos taken within the
 same hour at the same size, and copies you made with Convert. "Keep best" is the one that was edited or has the most detail.
 Look before you press it: two very similar photos can look the same to Storedit.
+
+## Watch videos
+
+Open a video and it plays. Move the mouse along the seekbar, or drag it on a phone, to see small pictures of each moment.
+They are made on the server the first time a video is watched, which can take a few seconds, and are kept.
+
+- **Files your browser does not play by itself** are repacked in the browser while they play, without converting them on the
+  server or making a copy. That covers many MKV and MOV files, and sound in Dolby Digital, DTS or Dolby TrueHD, which most browsers leave
+  out. The first one of each kind takes a moment longer to start.
+- **The picture has to be a kind your device can show.** HEVC works in most browsers on devices with a chip for it. ProRes
+  does not play outside Safari. The player says so, and you can download the file or press **Convert**.
+- **Keys** work once you have clicked the player: space or `k` plays, the arrows move 5 seconds, `j` and `l` move 10, `m` mutes and `f` fills
+  the screen. Before that, the arrows go to the next and previous file.
+- **A damaged spot** is skipped where possible.
 
 ## Edit
 
