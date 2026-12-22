@@ -80,7 +80,7 @@ func TestEdits(t *testing.T) {
 		match        func(x, y int) (int, int)
 		copied, mute bool
 	}{
-		{"trim", edit.Recipe{Parts: [][2]float64{{4, 7.5}}}, 3.5, 640, 360, 1.2, 5.2, same, true, false},
+		{"trim", edit.Recipe{Parts: [][2]float64{{4, 7.5}}}, 3.5, 640, 360, 1.2, 5.11, same, true, false}, // a copied cut begins a few pictures early
 		{"cut out the middle", edit.Recipe{Parts: [][2]float64{{0, 3}, {6, 10}}}, 7, 640, 360, 4.2, 7.2, same, true, false},
 		{"turn", edit.Recipe{Turn: 1}, 10, 360, 640, 2.2, 2.2, func(x, y int) (int, int) { return y, 359 - x }, true, false},
 		{"turn and cut", edit.Recipe{Turn: 3, Mute: true, Parts: [][2]float64{{1, 2}, {5, 8}}}, 4, 360, 640, 2.2, 6.2, func(x, y int) (int, int) { return 639 - y, x }, true, true},

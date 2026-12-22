@@ -6,7 +6,8 @@ import { fail, say } from "../ui.tsx";
 import { Cropper, CropPanel } from "./Crop.tsx";
 import { Before, LightPanel, sampled } from "./Light.tsx";
 import { Paint } from "./paint.ts";
-import { Frame, useEdits, useRoom } from "./parts.tsx";
+import { Zoomer } from "../zoom.tsx";
+import { Frame, useCloser, useEdits, useRoom } from "./parts.tsx";
 import { LOOK, tidy, turned, type Box, type Recipe } from "./recipe.ts";
 import { VideoEditor } from "./Video.tsx";
 
@@ -57,6 +58,19 @@ export default function Editor(p: EditorProps) {
 
 export interface KindProps { item: Item; leaving: EditorProps["leaving"]; onClose: () => void; onSave: (r: Recipe) => Promise<void>; onCopy: (r: Recipe) => Promise<void> }
 
+/** The original for looking at it from close by, upright, and no larger than a phone or a graphics card can take. */
+async function sharp(id: number): Promise<HTMLCanvasElement> {
+  const m = new Image();
+  m.src = `/api/file/${id}?original`;
+  await m.decode();
+  const most = matchMedia("(pointer: coarse)").matches ? 16e6 : 40e6, w = m.naturalWidth, h = m.naturalHeight;
+  const k = Math.min(1, Math.sqrt(most / (w * h)), 8192 / Math.max(w, h)), c = document.createElement("canvas");
+  c.width = Math.round(w * k);
+  c.height = Math.round(h * k);
+  c.getContext("2d")!.drawImage(m, 0, 0, c.width, c.height);
+  return c;
+}
+
 const tabs: [string, string][] = [["adjust", "Adjust"], ["filters", "Filters"], ["crop", "Crop"]];
 const whole: Box = [0, 0, 1, 1];
 
@@ -93,8 +107,17 @@ function PhotoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindProps & 
   const w = item.original.w, h = item.original.h, cropping = tab === "crop";
   const [tw, th] = turned(r, w, h), view = cropping ? whole : (r.crop ?? whole);
   const [cw, ch] = within((view[2] * tw) / (view[3] * th), room, cropping ? 26 : 0);
+  const close = useCloser(stage, `${cropping} ${r.turn}`, [cw, ch], view), near = close.zoom.z > 1;
+  const [, setFine] = useState(false);
+  useEffect(() => {
+    if (!near || !photo || Math.max(w, h) <= photo.naturalWidth && Math.max(w, h) <= photo.naturalHeight) return;
+    let here = true;
+    // Without it, say for a kind of photo that this browser cannot show, the smaller one does.
+    sharp(item.id).then((c) => { if (here && paint.current) { paint.current.load(c); setFine(true); } c.width = 0; }, () => {});
+    return () => { here = false; };
+  }, [near, photo, item.id, w, h]);
   useLayoutEffect(() => {
-    const draw = () => paint.current?.draw(r, view, Math.max(1, Math.round(cw * devicePixelRatio)), Math.max(1, Math.round(ch * devicePixelRatio)), plain);
+    const draw = () => paint.current?.draw(r, close.view, ...close.pixels, plain);
     const t = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(t);
   });
@@ -117,14 +140,14 @@ function PhotoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindProps & 
       stage={
         <div className="look" ref={stage}>
           {!photo && <span className="spin" role="status" aria-label="Opening the photo" />}
-          <div className="picture" style={{ width: cw, height: ch }}>
-            <canvas ref={canvas} role="img" aria-label={item.name} />
-            {cropping && photo && <Cropper r={r} w={w} h={h} lock={lock} onChange={(x) => set(x, "crop")} />}
+          <div className="picture" style={close.box}>
+            <canvas ref={canvas} style={close.seen} role="img" aria-label={item.name} />
+            {cropping && photo && <Cropper r={r} w={w} h={h} lock={lock} onChange={(x) => set(x, "crop")} near={close.zoom.z} letGo={close.letGo} />}
           </div>
         </div>
       }
       tools={<>
-        <div />
+        <div><Zoomer zoom={close.zoom} /></div>
         <div>
           <Before disabled={!coloured} onHold={setPlain} />
         </div>

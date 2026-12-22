@@ -1,5 +1,5 @@
 import { ArrowClockwiseIcon, FlipHorizontalIcon } from "../icons.tsx";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Button } from "../ui.tsx";
 import { fit, mirror, shaped, turned, turnRight, type Box, type Recipe } from "./recipe.ts";
 import { Slide } from "./parts.tsx";
@@ -22,9 +22,9 @@ function towards(a: Box, b: Box, ok: (c: Box) => boolean): Box {
 interface Props { r: Recipe; w: number; h: number; lock: number; onChange: (r: Recipe) => void }
 
 /** The frame over the picture: drag inside it to move it, or an edge or corner to change its size. */
-export function Cropper({ r, w, h, lock, onChange }: Props) {
+export function Cropper({ r, w, h, lock, onChange, near, letGo }: Props & { near: number; letGo: RefObject<(() => void) | null> }) {
   const box = useRef<HTMLDivElement>(null);
-  const start = useRef<{ x: number; y: number; c: Box; grip: string } | null>(null);
+  const start = useRef<{ x: number; y: number; c: Box; grip: string; was?: Box } | null>(null);
   const [held, setHeld] = useState(false);
   const [tw, th] = turned(r, w, h), tilt = r.tilt ?? 0, c = r.crop ?? whole;
   const ok = (c: Box) => inside(c, tilt, tw, th);
@@ -34,6 +34,14 @@ export function Cropper({ r, w, h, lock, onChange }: Props) {
     if (!(lock && to[2] !== from[2])) next = towards(next, [next[0], to[1], next[2], to[3]], ok);
     onChange({ ...r, crop: next });
   };
+  useEffect(() => {
+    letGo.current = () => { // as if it had not been touched
+      if (start.current) onChange({ ...r, crop: start.current.was });
+      start.current = null;
+      setHeld(false);
+    };
+    return () => { letGo.current = null; };
+  });
   const move = (e: React.PointerEvent) => {
     const s = start.current;
     if (!s) return;
@@ -61,7 +69,7 @@ export function Cropper({ r, w, h, lock, onChange }: Props) {
     const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (!step) return;
     e.preventDefault();
-    const n = e.shiftKey ? 0.05 : 0.01;
+    const n = (e.shiftKey ? 0.05 : 0.01) / near;
     put(c, [c[0] + step[0] * n, c[1] + step[1] * n, c[2], c[3]]);
   };
   const place = { left: `${c[0] * 100}%`, top: `${c[1] * 100}%`, width: `${c[2] * 100}%`, height: `${c[3] * 100}%` };
@@ -71,7 +79,7 @@ export function Cropper({ r, w, h, lock, onChange }: Props) {
         const grip = (e.target as HTMLElement).dataset.grip;
         if (!grip) return;
         e.currentTarget.setPointerCapture(e.pointerId);
-        start.current = { x: e.clientX, y: e.clientY, c, grip };
+        start.current = { x: e.clientX, y: e.clientY, c, grip, was: r.crop };
         setHeld(true);
       }}>
       <div className="shade"><i style={place} /></div>

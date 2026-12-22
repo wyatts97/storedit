@@ -9,6 +9,7 @@ import { drop, useJobs } from "./jobs.ts";
 import { menuFirst, Player } from "./player/index.tsx";
 import { part } from "./parts.tsx";
 import { Button, fail, say } from "./ui.tsx";
+import { placed, useZoom, Zoomer, zoomKey } from "./zoom.tsx";
 
 const TWICE = 300; // milliseconds between the two taps of a double tap
 const CLOSER = 2.5; // how much larger that makes a photo
@@ -31,17 +32,23 @@ interface Props extends PanelProps {
   onSaved: () => Promise<unknown>;
 }
 
-/** One opened file. Arrow keys, a swipe or the strip below move on; clicking a photo shows its real pixels, and tapping it twice brings it closer. */
+/** One opened file. Arrow keys, a swipe or the strip below move on; two fingers, the wheel, a click on a photo or two taps bring it closer. */
 export default function Viewer({ order, phone, onMove, onClose, onInfo, editing, onEditing, leaving, onSaved, ...rest }: Props) {
   const edit = () => onEditing(true), details = { ...rest, onEdit: edit };
   const { lib, i, favourite, trashed, locked, onFavourite, onTrash } = rest;
   const at = order.indexOf(i), id = lib.id[i], video = lib.k[i] === 2;
   const before = at > 0 ? order[at - 1] : -1, after = at >= 0 && at < order.length - 1 ? order[at + 1] : -1;
-  const [zoom, setZoom] = useState<{ id: number; x: number; y: number; /** Not its real pixels but this size, on a touch screen. */ size?: { width: number; height: number } } | null>(null);
-  const close = zoom?.id === id ? zoom : null;
   const { item } = useAbout(lib, phone ? i : -1, false, rest.changes); // elsewhere the details beside it know
   const editable = !trashed && item?.editable !== false;
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null), shape = lib.r[i] / 1000;
+  const zoom = useZoom(box, id, {
+    room: (el) => el.querySelector("video")?.parentElement ?? el,
+    size: ([w, h]) => (w / h > shape ? [h * shape, h] : [w, w / shape]),
+    drags: (on) => !controls(on),
+    onTake: () => { down.current = null; shift(0); },
+  }), close = zoom.z > 1;
+  const [sharp, setSharp] = useState(-1); // the photo that was brought closer, which then shows its real pixels
+  if (close && !video && sharp !== id) setSharp(id);
   const [wide, setWide] = useState(false); // without the details
 
   // The next picture is ready before it is asked for.
@@ -64,8 +71,7 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
   const down = useRef<{ x: number; y: number; moved: boolean; across?: boolean } | null>(null);
   const swipe = {
     onPointerDown: (e: React.PointerEvent) => {
-      const controls = (e.target as Element).closest(".player") && !(e.target as Element).matches("video, .media-container, .trouble, .trouble p");
-      down.current = controls || going.current || !e.isPrimary ? null : { x: e.clientX, y: e.clientY, moved: false };
+      down.current = controls(e.target as Element) || going.current || !e.isPrimary ? null : { x: e.clientX, y: e.clientY, moved: false };
     },
     onPointerMove: (e: React.PointerEvent) => {
       const d = down.current;
@@ -82,7 +88,6 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
         return;
       }
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) d.moved = true;
-      if (close && e.buttons) box.current!.scrollBy(-e.movementX, -e.movementY);
     },
     onPointerUp: (e: React.PointerEvent) => {
       const d = down.current;
@@ -100,37 +105,19 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
     },
     onPointerCancel: () => { if (down.current?.across) shift(0, true); down.current = null; },
   };
-  /** Where in the picture a spot on the screen is, from 0 to 1, and how large the picture is there. */
-  const spot = (e: { clientX: number; clientY: number }, r: DOMRect) => {
-    const shape = lib.r[i] / 1000, w = Math.min(r.width, r.height * shape), h = w / shape;
-    const part = (p: number) => Math.min(1, Math.max(0, p));
-    return { w, h, x: part((e.clientX - r.left - (r.width - w) / 2) / w), y: part((e.clientY - r.top - (r.height - h) / 2) / h) };
-  };
+  const closer = (e: { clientX: number; clientY: number }) => { if (close) zoom.reset(); else zoom.by(CLOSER, e); };
   const tap = (e: React.PointerEvent) => {
     const t = tapped.current, twice = e.timeStamp - t.at < TWICE && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 40;
     tapped.current = { at: twice ? 0 : e.timeStamp, x: e.clientX, y: e.clientY };
-    if (!twice) return;
-    if (close) { setZoom(null); return; }
-    const { w, h, x, y } = spot(e, box.current!.getBoundingClientRect());
-    setZoom({ id, x, y, size: { width: w * CLOSER, height: h * CLOSER } });
+    if (twice) closer(e);
   };
   const toggle = (e: React.MouseEvent<HTMLImageElement>) => {
     if (down.current?.moved || (e.nativeEvent as PointerEvent).pointerType !== "mouse") return; // fingers tap twice instead
-    if (close) { setZoom(null); return; }
-    // Keep the spot that was clicked under the pointer.
-    const { x, y } = spot(e, e.currentTarget.getBoundingClientRect());
-    setZoom({ id, x, y });
+    closer(e);
   };
-  const place = () => {
-    const b = box.current;
-    if (!b) return;
-    if (!close) { b.scrollTo(0, 0); return; } // or the pictures beside it would show
-    b.scrollLeft = close.x * (b.scrollWidth - b.clientWidth);
-    b.scrollTop = close.y * (b.scrollHeight - b.clientHeight);
-  };
-  useLayoutEffect(place, [close]);
 
   const key = (e: KeyboardEvent) => {
+    if (!editing && "+=-".includes(e.key) && !(e.target as Element).closest("input, textarea") && !document.querySelector(".pop, [data-scope=drawer]") && !e.ctrlKey && !e.metaKey && !e.altKey && zoomKey(zoom, e.key)) { e.preventDefault(); return; }
     if (editing || (e.target as Element).closest(".player, video, input") || document.querySelector(".pop, [data-scope=drawer]") || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "ArrowRight" && after >= 0) onMove(after);
     else if (e.key === "ArrowLeft" && before >= 0) onMove(before);
@@ -138,6 +125,7 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
     else if (e.key === "e" && !trashed) { if (!phone) document.querySelector<HTMLElement>(".side .edit")?.click(); else if (editable) edit(); }
     else if (e.key === "Delete" && !trashed) onTrash();
     else if (e.key === "F2" && !trashed) document.querySelector<HTMLElement>(".side [data-part=edit-trigger]")?.click();
+    else if (zoomKey(zoom, e.key)) { /* 0 shows all of it */ }
     else if (e.key === "i") { if (phone) onInfo(); else setWide(!wide); }
     else return;
     e.preventDefault();
@@ -185,14 +173,12 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
                 <Button look="icon" aria-label="Details" aria-pressed={!wide} title="Show or hide details (i)" onClick={() => setWide(!wide)}><SidebarSimpleIcon /></Button>
               </div>
             )}
-            <div className={close ? "look close" : "look"} ref={box} {...swipe}>
+            <div className="look" data-near={close || undefined} ref={box} style={placed(zoom)} {...swipe}>
               {video
                 ? <Player src={original(lib, i)} poster={thumb(lib, i)} sheet={sheet(lib, i)} download={`/api/file/${id}?download=1`} autoPlay />
-                : close
-                  ? <img key={`${id} close`} src={original(lib, i)} alt="" draggable={false} onLoad={close.size ? undefined : place} onClick={toggle}
-                      style={close.size && { ...close.size, backgroundImage: `url(${preview(lib, i)})` }} onError={(e) => { const p = preview(lib, i); if (!e.currentTarget.src.endsWith(p)) e.currentTarget.src = p; }} />
-                  : <img key={preview(lib, i)} src={preview(lib, i)} alt="" draggable={false} onClick={toggle} style={{ backgroundImage: `url(${thumb(lib, i)})` }}
-                      onError={(e) => { const o = original(lib, i); if (!e.currentTarget.src.endsWith(o)) e.currentTarget.src = o; }} />}
+                // The same element all along, as fingers on one that goes away are lost.
+                : <img key={id} src={sharp === id ? original(lib, i) : preview(lib, i)} alt="" draggable={false} onClick={toggle} style={{ backgroundImage: `url(${sharp === id ? preview(lib, i) : thumb(lib, i)})` }}
+                    onError={(e) => { const el = e.currentTarget, o = original(lib, i); if (!el.dataset.other) { el.dataset.other = "1"; el.src = el.src.endsWith(o) ? preview(lib, i) : o; } }} />}
               {touched && !close && [before, after].map((n, k) => n >= 0 && <img key={`${lib.id[n]} beside`} className="beside" data-after={k || undefined} src={lib.k[n] === 1 ? preview(lib, n) : thumb(lib, n)} alt="" draggable={false} style={{ backgroundImage: `url(${thumb(lib, n)})` }} onError={(e) => { e.currentTarget.hidden = true; }} />)}
             </div>
             {!phone && <>
@@ -203,7 +189,7 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
                   <span>{(at + 1).toLocaleString("en")} of {order.length.toLocaleString("en")}</span>
                   <Button look="icon" aria-label="Next" disabled={after < 0} onClick={() => onMove(after)}><CaretRightIcon /></Button>
                 </div>
-                <div>{!video && <Button look="icon" aria-label="Full screen" title="Full screen" onClick={full}><ArrowsOutIcon /></Button>}</div>
+                <div><Zoomer zoom={zoom} />{!video && <Button look="icon" aria-label="Full screen" title="Full screen" onClick={full}><ArrowsOutIcon /></Button>}</div>
               </div>
               <Strip lib={lib} order={order} at={at} onMove={onMove} />
               <section className="side" aria-label="Details"><Details {...details} /></section>
@@ -216,6 +202,9 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
     </Dialog.Root>
   );
 }
+
+/** Whether this belongs to the buttons of the player. */
+const controls = (on: Element) => !!on.closest(".player") && !on.matches("video, .media-container, .trouble, .trouble p");
 
 /** Tells that a new version of this video is on its way. */
 function Making({ id }: { id: number }) {

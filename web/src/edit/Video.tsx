@@ -10,7 +10,8 @@ import { Cropper, CropPanel } from "./Crop.tsx";
 import { within, type KindProps } from "./Editor.tsx";
 import { Before, LightPanel, sampled } from "./Light.tsx";
 import { Paint } from "./paint.ts";
-import { Frame, useEdits, useKeys, useRoom } from "./parts.tsx";
+import { Zoomer } from "../zoom.tsx";
+import { Frame, useCloser, useEdits, useKeys, useRoom, type Closer } from "./parts.tsx";
 import { copies, joined, kept, lasts, LOOK, place, split, tidy, turned, type Box, type Part, type Recipe } from "./recipe.ts";
 
 const tabs: [string, string][] = [["cut", "Cut"], ["speed", "Speed"], ["adjust", "Adjust"], ["filters", "Filters"], ["crop", "Crop"]];
@@ -130,10 +131,11 @@ export function VideoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindP
   const [w, h] = size, cropping = tab === "crop";
   const [tw, th] = turned(r, w, h), view = cropping ? whole : (r.crop ?? whole);
   const [cw, ch] = within((view[2] * tw) / (view[3] * th), room, cropping ? 26 : 0);
+  const close = useCloser(stage, `${cropping} ${r.turn}`, [cw, ch], view);
   const lighting = tab === "adjust" || tab === "filters", coloured = LOOK.some((k) => r[k]);
   const seen = useMoments(video, `/api/thumb/${item.id}?original`, lighting || coloured);
   const sample = useSample(seen, lighting, r, w, h);
-  const canvas = usePainted(video, seen, coloured && !plain, r, view, size, [cw, ch]);
+  const canvas = usePainted(video, seen, coloured && !plain, r, close, size);
   const fast = copies(r), cuts = !!tidy({ parts: whole1(parts, length) }).parts;
   const done = () => { const l = joined(parts); return tidy({ ...r, parts: whole1(l, length) }); };
   const side = (
@@ -181,21 +183,22 @@ export function VideoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindP
     <Frame edits={edits} name={item.name} leaving={leaving} onClose={onClose} onSave={() => onSave(done())} onCopy={() => onCopy(done())} side={side}
       stage={
         <div className="look" ref={stage}>
-          <div className="picture" style={{ width: cw, height: ch }}>
+          <div className="picture" style={close.box}>
             <div className="clip">
-              <video ref={video} poster={`/api/thumb/${item.id}?original`} playsInline preload="auto" style={{ width: w, height: h, transform: `matrix(${place(r, w, h, view, cw, ch).join()})` }}
+              <video ref={video} poster={`/api/thumb/${item.id}?original`} playsInline preload="auto" style={{ width: w, height: h, transform: `matrix(${place(r, w, h, view, close.w, close.h).join()})` }}
                 onLoadedMetadata={(e) => {
                   const v = e.currentTarget;
                   if (!v.videoWidth) return; // it is opened in another way next
                   if (!show.light || !item.original.w) setSize([v.videoWidth, v.videoHeight]);
                   if (Number.isFinite(v.duration)) setLength(v.duration);
                   v.playbackRate = r.speed || 1;
-                  if (parts[0][0] > 0 && v.currentTime < parts[0][0]) seek(parts[0][0]);
+                  const first = Math.max(parts[0][0], 0.001); // going somewhere takes the small thumbnail away, and has iPhones fetch a picture
+                  if (v.currentTime < first) seek(first);
                 }}
                 onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onClick={cropping ? undefined : play} />
             </div>
             {canvas}
-            {cropping && <Cropper r={r} w={w} h={h} lock={lock} onChange={(x) => set(x, "crop")} />}
+            {cropping && <Cropper r={r} w={w} h={h} lock={lock} onChange={(x) => set(x, "crop")} near={close.zoom.z} letGo={close.letGo} />}
           </div>
           {coloured && !cropping && <Before look="small float before" onHold={setPlain} />}
           {show.waiting && !show.trouble && <span className="spin" role="status" aria-label="Loading" />}
@@ -204,7 +207,7 @@ export function VideoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindP
       }
       tools={<>
         <div><Button look="icon" aria-label={playing ? "Pause" : "Play"} title={playing ? "Pause (space)" : "Play (space)"} onClick={play}>{playing ? <PauseIcon /> : <PlayIcon />}</Button></div>
-        <div><span className="clock">{tenths(at)} of {tenths(length)}</span></div>
+        <div><Zoomer zoom={close.zoom} /><span className="clock">{tenths(at)} of {tenths(length)}</span></div>
       </>}
       strip={length > 0 && <Cutting src={`/api/items/${item.id}/strip?original&v=${v}`} ratio={w / h} length={length} parts={parts} chosen={parts.indexOf(part)} at={at} onSeek={(t) => { video.current!.pause(); seek(t); }} onChoose={setChosen} onChange={(p) => change(p, "edge")} onSettle={settle} />} />
   );
@@ -251,9 +254,6 @@ function useMoments(video: React.RefObject<HTMLVideoElement | null>, thumb: stri
     for (const e of ["seeked", "pause", "loadeddata"]) v.addEventListener(e, tell, { signal: c.signal });
     m.src = thumb;
     m.decode().then(() => { still.current = m; tell(); }, () => {});
-    const nudge = () => { if (v.readyState === 1 && v.paused) v.currentTime = Math.max(v.currentTime, 0.001); }; // has iPhones fetch a picture
-    v.addEventListener("loadedmetadata", nudge, { signal: c.signal });
-    nudge();
     tell();
     return () => { c.abort(); clearTimeout(wait); };
   }, [video, thumb, on]);
@@ -267,12 +267,12 @@ function useSample({ now, n }: Moments, on: boolean, r: Recipe, w: number, h: nu
 }
 
 /** Draws the video over itself in its new light and colour. The browser goes on playing the one below. */
-function usePainted(video: React.RefObject<HTMLVideoElement | null>, { now, n }: Moments, on: boolean, r: Recipe, view: Box, [w, h]: [number, number], [cw, ch]: [number, number]) {
+function usePainted(video: React.RefObject<HTMLVideoElement | null>, { now, n }: Moments, on: boolean, r: Recipe, close: Closer, [w, h]: [number, number]) {
   const canvas = useRef<HTMLCanvasElement>(null), paint = useRef<Paint>(null), draw = useRef(() => {});
   const [used, setUsed] = useState(false); // from then on it stays, as starting takes a moment
   if (on && !used) setUsed(true);
   useLayoutEffect(() => {
-    draw.current = () => paint.current?.draw(r, view, Math.max(1, Math.round(cw * devicePixelRatio)), Math.max(1, Math.round(ch * devicePixelRatio)), false);
+    draw.current = () => paint.current?.draw(r, close.view, ...close.pixels, false);
     if (on) draw.current();
   });
   useEffect(() => () => { paint.current?.close(); paint.current = null; }, [w, h]);
@@ -291,7 +291,7 @@ function usePainted(video: React.RefObject<HTMLVideoElement | null>, { now, n }:
     ask();
     return () => { if (own) v.cancelVideoFrameCallback(asked); else cancelAnimationFrame(asked); };
   }, [video, now, on]);
-  return used && <canvas key={`${w} ${h}`} ref={canvas} hidden={!on} aria-hidden style={{ pointerEvents: "none" }} />;
+  return used && <canvas key={`${w} ${h}`} ref={canvas} hidden={!on} aria-hidden style={{ ...close.seen, pointerEvents: "none" }} />;
 }
 
 /** Nothing is said about parts when everything is kept. */

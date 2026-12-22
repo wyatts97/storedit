@@ -27,7 +27,10 @@
 - **Empty trash** is beside the title of the trash, for admins. It deletes everything in it at once, whatever is filtered.
 - **Rest the mouse on a picture** to see its size, resolution, codec, bitrate, camera and folder. On a phone, hold a picture:
   its name and size show above the buttons, and **ⓘ** opens the rest.
-- **On a phone**, swipe an opened file to go to the next one, and tap a photo twice to bring it closer.
+- **On a phone**, swipe an opened file to go to the next one.
+- **Look at a detail** of an opened photo or video, up to 16 times as large: pinch with two fingers, or tap a photo twice.
+  On a computer, use the wheel, the magnifying glasses under the picture or `-` and `+`, or click a photo. Drag to look
+  around, and press `0` to see all of it again. The editor has the same, so that a crop can be placed exactly.
 - **Double-click a name** in the details to change it, or press `F2`. Files in your media folder keep their name on disk: the
   new name is kept in Storedit, and downloads use it. In live mode an admin renames the file on disk too.
 - **Download several files** as one zip: select them, open the menu and press **Download**. An album, a tag, a folder, your
@@ -123,8 +126,8 @@ and every saved version stays in the file's details, with the original.
   without gaps, so that it stays with the picture. "Exact", light and colour, filters, cropping, mirroring and speed
   encode the video again, which is slower. Both go before big jobs such as compressing ([how](#what-is-being-made)), and go
   on after a restart.
-- **Sound is checked against the original** after every edit, and again before you finalize or compress it. If it is out
-  of step, the original stays. An edit from an older version is made again first, and the message tells you when.
+- **Picture and sound are checked against the original** after every edit, and again before you finalize or compress it.
+  If they are out of step, the original stays. An edit from an older version is made again first, and the message tells you when.
 - **Edited videos take space.** Each version is a file of its own. Versions no longer shown are removed after a day, and
   made again if you go back to them.
 - **Finalize**, under Edits in a video's details, makes the edit you see the only file. Only an admin can. It keeps the albums, tags,

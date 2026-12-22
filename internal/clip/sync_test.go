@@ -3,6 +3,7 @@ package clip
 import (
 	"context"
 	"encoding/binary"
+	"fmt"
 	"math"
 	"os/exec"
 	"path/filepath"
@@ -157,6 +158,144 @@ func TestInStep(t *testing.T) {
 				t.Errorf("compressing the original: %v", err)
 			}
 			check("the original, compressed", small, 12)
+		})
+	}
+}
+
+// TestStart cuts videos whose picture is not there at once where they are cut:
+// ffmpeg gives none for seconds, or the one on screen began long before. The new
+// one must begin with the right picture, together with its sound.
+func TestStart(t *testing.T) {
+	tool := Find()
+	if !tool.Ready() {
+		t.Skip("ffmpeg is not installed")
+	}
+	ctx := context.Background()
+	marks := []float64{0.5, 1.7, 3.4, 4.1, 5.9, 7.2, 8, 9.9, 11.3, 12.1, 13.8} // never evenly apart
+	var on []string
+	for _, m := range marks {
+		on = append(on, fmt.Sprintf("between(t,%.2f,%.2f)", m, m+0.1))
+	}
+	when := strings.Join(on, "+")
+	h264 := func(more ...string) []string {
+		return append([]string{"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac"}, more...)
+	}
+	still := ",select='between(t,0,2)+between(t,7.1,99)+" + strings.ReplaceAll(when, "between(t,", "between(t-0.1,-0.1+") + "+" + when + "'" // as screen recorders do: nothing is stored while nothing changes
+	for _, src := range []struct {
+		name, file, video string
+		args              []string
+		trimmed           float64 // by another app, which left what came before in the file
+	}{
+		{"built up bit by bit", "a.mp4", "", h264("-bf", "0", "-g", "120", "-x264-params", "intra-refresh=1"), 0},
+		{"transport stream", "a.ts", "", h264("-bf", "2", "-g", "120"), 0},
+		{"standing still", "a.mp4", still, h264("-fps_mode", "vfr"), 0},
+		{"few complete pictures", "a.mkv", "", h264("-g", "900", "-sc_threshold", "0"), 0},
+		{"trimmed before", "a.mp4", "", h264("-g", "900", "-sc_threshold", "0"), 2.9},
+	} {
+		t.Run(src.name, func(t *testing.T) {
+			t.Parallel()
+			p := filepath.Join(t.TempDir(), src.file)
+			args := []string{"-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=15,eq=brightness=-0.5,drawbox=c=white:t=fill:enable='" + when + "'" + src.video,
+				"-f", "lavfi", "-i", "aevalsrc='0.8*sin(2*PI*1000*t)*(" + when + ")':s=48000:d=15"}
+			if b, err := exec.Command(tool.FFmpeg, append(append(args, src.args...), p)...).CombinedOutput(); err != nil {
+				t.Fatalf("%v: %s", err, b)
+			}
+			if src.trimmed > 0 {
+				cut := filepath.Join(t.TempDir(), src.file)
+				if b, err := exec.Command(tool.FFmpeg, "-v", "error", "-ss", secs(src.trimmed), "-i", p, "-c", "copy", cut).CombinedOutput(); err != nil {
+					t.Fatalf("%v: %s", err, b)
+				}
+				p = cut
+			}
+			crop := &[4]float64{0.1, 0.1, 0.8, 0.8}
+			for _, x := range []struct {
+				name string
+				r    edit.Recipe
+			}{
+				{"crop", edit.Recipe{Crop: crop, Parts: [][2]float64{{4.6, 10.8}}}},
+				{"parts", edit.Recipe{Crop: crop, Parts: [][2]float64{{1, 2.7}, {4.6, 10.8}}}},
+				{"faster", edit.Recipe{Speed: 1.5, Turn: 1, Exposure: 20, Parts: [][2]float64{{4.6, 10.8}}}},
+				{"copy", edit.Recipe{Parts: [][2]float64{{4.6, 10.8}}}},
+			} {
+				out := filepath.Join(t.TempDir(), "o"+Ext(x.r, p))
+				if err := tool.Edit(ctx, p, out, x.r, nil); err != nil {
+					t.Errorf("%s: %v", x.name, err)
+					continue
+				}
+				var want []float64
+				from, speed := 0.0, max(1, x.r.Speed)
+				for _, part := range x.r.Parts {
+					for _, m := range marks {
+						if m -= src.trimmed; m >= part[0] && m < part[1] {
+							want = append(want, from+(m-part[0])/speed)
+						}
+					}
+					from += (part[1] - part[0]) / speed
+				}
+				seen, beeps, heard := claps(t, tool, out)
+				c, err := tool.Probe(ctx, out)
+				if err != nil || c.late > 0.05 && x.name != "copy" {
+					t.Errorf("%s: the picture begins at %.2f s, %v", x.name, c.late, err)
+				}
+				if x.name == "copy" { // it begins earlier, so only what belongs together counts
+					n := min(len(seen), len(beeps), len(heard))
+					seen, beeps, heard = seen[len(seen)-n:], beeps[len(beeps)-n:], heard[len(heard)-n:]
+					want = seen
+					if n < 4 {
+						t.Errorf("copy: only %d flashes", n)
+					}
+				}
+				if len(seen) != len(want) || len(beeps) != len(want) || len(heard) != len(want) {
+					t.Errorf("%s: flashes at %.2f and beeps at %.2f in place of %.2f", x.name, seen, beeps, want)
+					continue
+				}
+				for n := range want {
+					if math.Abs(seen[n]-want[n]) > 0.09 || math.Abs(beeps[n]-seen[n]) > 0.05 || math.Abs(heard[n]-seen[n]) > 0.05 {
+						t.Errorf("%s: a flash at %.2f s and its beep at %.2f, or %.2f, in place of %.2f", x.name, seen[n], beeps[n], heard[n], want[n])
+					}
+				}
+				if err := tool.InStep(ctx, p, out, x.r); err != nil {
+					t.Errorf("%s: %v", x.name, err)
+				}
+			}
+		})
+	}
+}
+
+// TestFrozen has the picture stand still or come late while the sound is right.
+func TestFrozen(t *testing.T) {
+	tool := Find()
+	if !tool.Ready() {
+		t.Skip("ffmpeg is not installed")
+	}
+	ctx := context.Background()
+	src := clapper(t, tool, "a.mp4", "", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac")
+	r := edit.Recipe{Crop: &[4]float64{0, 0, 0.5, 1}, Parts: [][2]float64{{2, 12}}}
+	for _, x := range []struct {
+		name, video string
+		bad         bool
+	}{
+		{"as it should be", "null", false},
+		{"darker and grey", "eq=brightness=-0.1:contrast=0.7:saturation=0", false},
+		{"frozen for a second", "select='not(between(n,1,40))'", true},
+		{"frozen for six seconds", "select='not(between(n,1,180))'", true},
+		{"two seconds late", "tpad=start_duration=2:start_mode=clone", true},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			t.Parallel()
+			out := filepath.Join(t.TempDir(), "b.mp4")
+			if b, err := exec.Command(tool.FFmpeg, "-v", "error", "-ss", "2", "-i", src, "-vf", "crop=160:180:0:0,"+x.video, "-fps_mode", "vfr", "-t", "10", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", out).CombinedOutput(); err != nil {
+				t.Fatalf("%v: %s", err, b)
+			}
+			for _, mute := range []bool{false, true} {
+				r := r
+				if r.Mute = mute; mute != x.bad && mute {
+					continue
+				}
+				if err := tool.InStep(ctx, src, out, r); (err != nil) != x.bad {
+					t.Errorf("it says %v", err)
+				}
+			}
 		})
 	}
 }

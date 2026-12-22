@@ -1,6 +1,7 @@
 package clip
 
 import (
+	"cmp"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"storedit/internal/edit"
 )
@@ -319,9 +321,6 @@ func (t Tool) InStep(ctx context.Context, path, out string, r edit.Recipe) error
 	if err != nil {
 		return err
 	}
-	if r.Mute || !c.Audio {
-		return nil
-	}
 	parts := [][2]float64{{0, c.Length}}
 	if len(r.Parts) > 0 {
 		parts = nil
@@ -333,21 +332,25 @@ func (t Tool) InStep(ctx context.Context, path, out string, r edit.Recipe) error
 	if err != nil {
 		return err
 	}
-	if !n.Audio || silent(c.Sounds[0]) {
-		return nil
+	check := func(l []stretch, copied bool) error {
+		if err := t.follows(ctx, c, out, l, r, copied); err != nil || r.Mute || !n.Audio {
+			return err
+		}
+		return t.inStep(ctx, c, out, l, r.Speed, copied)
 	}
-	if a := t.slack(ctx, n, 0); a > 2*loose && a > t.slack(ctx, c, 0)+loose {
+	if r.Mute || !c.Audio || !n.Audio || silent(c.Sounds[0]) {
+	} else if a := t.slack(ctx, n, 0); a > 2*loose && a > t.slack(ctx, c, 0)+loose {
 		log.Printf("%s: its sound has gaps that add up to %.2f s", filepath.Base(out), a)
 		return Slipped
 	}
 	if Copies(r, path) {
 		if l, err := t.cuts(ctx, c, parts); err == nil {
-			if err := t.inStep(ctx, c, out, l, 0, true); !errors.Is(err, Slipped) {
+			if err := check(l, true); !errors.Is(err, Slipped) {
 				return err
 			}
 		}
 	}
-	return t.inStep(ctx, c, out, stretches(parts), r.Speed, false) // it may have been encoded all the same
+	return check(stretches(parts), false) // it may have been encoded all the same
 }
 
 // inStep compares how loud both are, moment by moment, near the end of up to
@@ -369,9 +372,7 @@ func (t Tool) inStep(ctx context.Context, c Clip, out string, parts []stretch, s
 		if err != nil {
 			return err
 		}
-		if from = n.late; parts[0].from == 0 {
-			from -= c.late
-		}
+		from = began(c, n, parts)
 	}
 	for _, p := range parts {
 		whole := (p.to - p.from) / speed
@@ -408,6 +409,226 @@ func (t Tool) inStep(ctx context.Context, c Clip, out string, parts []stretch, s
 		}
 	}
 	return nil
+}
+
+// began is where in a copied video its first part begins.
+func began(c, n Clip, parts []stretch) float64 {
+	if parts[0].from == 0 {
+		return n.late - c.late
+	}
+	return n.late
+}
+
+// first is the moment of the first picture that comes out when ffmpeg starts
+// reading at a moment. That can be seconds later: some videos have few complete
+// pictures, or build them up bit by bit.
+func (t Tool) first(ctx context.Context, c Clip, at float64) (float64, error) {
+	args := []string{"-v", "error", "-nostdin", "-noaccurate_seek"}
+	if at > 0 {
+		args = append(args, "-ss", secs(at))
+	}
+	b, err := t.output(ctx, t.FFmpeg, append(args, "-copyts", "-i", "file:"+c.Path, "-map", "0:"+strconv.Itoa(c.video), "-frames:v", "1",
+		"-vf", "scale=16:16,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-", "-fps_mode", "passthrough", "-f", "null", os.DevNull)...)
+	if err != nil {
+		return 0, err
+	}
+	if _, s, ok := strings.Cut(string(b), "pts_time:"); ok {
+		s, _, _ = strings.Cut(s, "\n")
+		v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+		return v - c.Start, err
+	}
+	return 0, errors.New("no picture came out")
+}
+
+// before finds the picture that is on screen at a moment, and from where to read
+// so that it really comes out. When the next one is less than about half a picture
+// away it gives that: encoders count in whole pictures, and two so close together
+// would push all that follow back.
+func (t Tool) before(ctx context.Context, c Clip, at float64) (from, shown float64) {
+	if at <= 0 {
+		return 0, 0
+	}
+	const near = 0.002
+	shown = -1
+	next := math.Inf(1)
+	for _, back := range []float64{0, 5, 30, at} {
+		l, err := t.pictures(ctx, c, max(0, at-back), min(back, at)+1)
+		for _, p := range l {
+			if err != nil {
+				break
+			}
+			if p.shown <= at+near {
+				shown = max(shown, p.shown)
+			} else {
+				next = min(next, p.shown)
+			}
+		}
+		if shown >= 0 {
+			break
+		}
+	}
+	if shown < 0 {
+		return 0, at // the first one comes later
+	}
+	if c.Rate > 0 && next-at < min(0.6/c.Rate, 0.1) {
+		shown = next
+	}
+	for _, back := range []float64{0, 2, 5, 12, 30, 60} {
+		from = min(shown-near, at) - back
+		if from <= 0 {
+			break
+		}
+		if v, err := t.first(ctx, c, from); err == nil && v <= shown+near {
+			return from, shown
+		}
+	}
+	return 0, shown
+}
+
+// open reads a part of a video. start are filters after which its picture is
+// there from 0 on, and lead is how much earlier the file is read.
+func (t Tool) open(ctx context.Context, c Clip, at, long float64) (in []string, lead float64, start string) {
+	from, shown := t.before(ctx, c, at)
+	if from > 0 {
+		in = []string{"-ss", secs(from)}
+	}
+	lead = at - from
+	// Players do not agree on what to do when the picture begins later than the sound.
+	start = fmt.Sprintf("setpts='if(eq(N,0),0,PTS-%s/TB)'", secs(lead))
+	cut := "trim=end=" + secs(lead+long) // -t alone counts from the first picture that comes out
+	if shown > from {
+		cut += ":start=" + secs(shown-from-0.001)
+	}
+	start = cut + "," + start
+	return append(in, "-t", secs(lead+long), "-i", "file:"+c.Path), lead, start
+}
+
+const (
+	often = 5.0 // pictures a second that are compared
+	small = 32 * 18
+)
+
+// follows compares what is seen in a new video with the one it was made from:
+// where the first parts begin, and at the end.
+func (t Tool) follows(ctx context.Context, c Clip, out string, parts []stretch, r edit.Recipe, copied bool) error {
+	n, err := t.Probe(ctx, out)
+	if err != nil {
+		return err
+	}
+	speed := cmp.Or(r.Speed, 1)
+	from := 0.0
+	if copied {
+		from = max(0, began(c, n, parts))
+		if v, err := t.first(ctx, n, 0); err != nil || v > n.late+0.1 {
+			return fmt.Errorf("its first picture needs some from before it (%.2f s, %v)", v, err)
+		}
+	}
+	turn, _, _ := c.shape(r)
+	if copied { // both are shown turned by ffmpeg
+		turn, _, _ = c.shape(edit.Recipe{Turn: r.Turn})
+	}
+	for i, p := range parts {
+		whole := (p.to - p.from) / speed
+		long := min(3, whole)
+		at := []float64{0}
+		if i > 0 && copied || i > 2 { // tidy has looked at those that are copied
+			at = nil
+		}
+		if i == len(parts)-1 && whole > 2*long && !copied {
+			at = append(at, whole-long)
+		}
+		for _, a := range at {
+			if long < 1 {
+				continue
+			}
+			var was, is [][]float64
+			var one, two error
+			var both sync.WaitGroup
+			both.Go(func() { was, one = t.film(ctx, c, p.from+a*speed, long, speed, turn) })
+			both.Go(func() { is, two = t.film(ctx, n, from+a, long, 1, nil) })
+			both.Wait()
+			if err := errors.Join(one, two); err != nil {
+				return err
+			}
+			if strays(was, is) {
+				log.Printf("%s: at %.1f s it does not show what the original does", filepath.Base(out), from+a)
+				return Slipped
+			}
+		}
+		from += whole
+	}
+	return nil
+}
+
+// film gives tiny grey pictures of a part, without how light or how strong they
+// are. One that is all the same is nil.
+func (t Tool) film(ctx context.Context, c Clip, at, long, speed float64, turn []string) (l [][]float64, err error) {
+	in, _, start := t.open(ctx, c, at, long*speed)
+	v := []string{start, "setpts=PTS/" + secs(speed), "fps=" + secs(often) + ":round=up:start_time=0"}
+	v = append(append(v, turn...), "scale=32:18:flags=area", "format=gray")
+	b, err := t.output(ctx, t.FFmpeg, slices.Concat([]string{"-v", "error", "-nostdin"}, in, []string{"-filter_complex", fmt.Sprintf("[0:%d]%s[v]", c.video, strings.Join(v, ",")),
+		"-map", "[v]", "-frames:v", strconv.Itoa(int(long * often)), "-f", "rawvideo", "pipe:1"})...)
+	if err != nil {
+		return nil, err
+	}
+	for ; len(b) >= small; b = b[small:] {
+		p, mean, dev := make([]float64, small), 0.0, 0.0
+		for i := range p {
+			mean += float64(b[i]) / small
+		}
+		for i := range p {
+			p[i] = float64(b[i]) - mean
+			dev += p[i] * p[i]
+		}
+		if dev = math.Sqrt(dev); dev < 1.5*math.Sqrt(small) {
+			l = append(l, nil)
+			continue
+		}
+		for i := range p {
+			p[i] /= dev
+		}
+		l = append(l, p)
+	}
+	return l, nil
+}
+
+// strays says whether a film shows other moments than it should for more than
+// half a second, or stands still while it should not.
+func strays(was, is [][]float64) bool {
+	like := func(a, b []float64) (sum float64) { // up to 1
+		if a == nil || b == nil {
+			return math.NaN()
+		}
+		for i := range a {
+			sum += a[i] * b[i]
+		}
+		return sum
+	}
+	n := min(len(was), len(is))
+	row, still, moves := 0, 0, false
+	for k := range n {
+		here, best := math.Inf(-1), math.Inf(-1)
+		for j := range was {
+			v := like(was[j], is[k])
+			if v > best {
+				best = v
+			}
+			if j >= k-1 && j <= k+1 && v > here {
+				here = v
+			}
+		}
+		if row++; !(best > 0.9 && here < best-0.05) {
+			row = 0
+		}
+		if row >= 3 {
+			return true
+		}
+		if still == k && like(is[0], is[k]) > 0.9995 {
+			still++
+			moves = moves || like(was[0], was[k]) < 0.9
+		}
+	}
+	return still >= 5 && moves
 }
 
 // loudness is how loud the first sound track is, one number for every step seconds.

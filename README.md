@@ -55,14 +55,14 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 - Correct dates, one at a time or many together, even from the names of screenshots and chat pictures
 - Daily copies of the database with your albums, tags and edits, and one before each update to it
 - Back up a phone's camera roll: only what is missing is sent, and an interrupted backup carries on where it stopped
-- Pictures as small or large as you like, with a pinch on a phone
+- Pictures as small or large as you like, with a pinch on a phone, and zoom into opened photos and videos, in the editor too
 - A locked album for each account, behind a PIN, that no one else can see
 - Several accounts, with a list of devices to sign out, installable on a phone's home screen, with sharing to Storedit from Android's gallery
 
 **Editing**
 - Photos: light, colour, filters, crop, straighten, turn and mirror
 - Videos: trim, cut out the middle, light, colour, filters, crop, turn, speed, mute, join clips, save a frame
-- MP4 cuts in seconds without touching the picture; sound checked to be in step; every version kept, the original always one click away
+- MP4 cuts in seconds without touching the picture; picture and sound checked to be in step; every version kept, the original always one click away
 
 **Convert and share**
 - Compress videos and photos with your own settings, from three presets to CRF, bitrate, codec and ffmpeg options: see the saving before you start

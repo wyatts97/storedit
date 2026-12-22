@@ -285,9 +285,12 @@ func (t Tool) Timeline(ctx context.Context, p *Timeline, out string, spec Spec, 
 		for i := range k.Clips {
 			if c := &k.Clips[i]; c.Kind == "video" && !k.Off {
 				if _, ok := known[c.Path]; !ok {
-					if known[c.Path], err = t.Probe(ctx, c.Path); err != nil {
+					k, err := t.Probe(ctx, c.Path)
+					if err != nil {
 						return err
 					}
+					k.seek = func(at float64) float64 { from, _ := t.before(ctx, k, at); return from }
+					known[c.Path] = k
 				}
 			}
 		}
@@ -467,7 +470,10 @@ func (t *Timeline) read(c span, from, frames int, known map[string]Clip) (in []s
 	k := known[c.Path]
 	at := c.From + float64(from-c.At)/fps*c.Speed
 	at = min(at, max(0, k.Length-0.5/max(1, k.Rate))) // past its end it stands still on the last picture
-	back := max(0, at-1)                              // the picture at this moment may begin a little earlier
+	back := max(0, at-1)
+	if k.seek != nil { // the picture at this moment may begin earlier
+		back = min(back, k.seek(at))
+	}
 	in = []string{"-ss", secs(back), "-t", secs(at - back + float64(frames)/fps*c.Speed + 1), "-i", "file:" + c.Path}
 	// Shown at a moment is the last picture that began before it, as in a browser.
 	v = []string{fmt.Sprintf("setpts=(PTS-%s/TB)/%s-0.0005/TB", secs(at-back), secs(c.Speed)), fmt.Sprintf("fps=%d:round=up:start_time=0", t.FPS)}

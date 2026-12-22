@@ -50,17 +50,18 @@ type Clip struct {
 	Codec, Pix    string // such as h264 and yuv420p
 	Sound         string // such as aac
 	Size          int64
-	Bits          int      // a second, of the picture alone; 0 when the file does not say
-	Frames        int      // 0 when the file does not say
-	Sounds        []string // the kind of every sound track
-	Texts         []string // the kind of every subtitle track
-	rates         []int    // bits a second of every sound track, 0 when the file does not say
-	channels      []int    // of every sound track
-	gaps          []bool   // the sound tracks that must not be copied, once listen has looked
-	late          float64  // seconds from the start of the file to the first picture
-	whole         float64  // seconds until the last of its streams ends
-	square        bool     // its pixels are, as nearly all are
-	video         int      // stream number
+	Bits          int                      // a second, of the picture alone; 0 when the file does not say
+	Frames        int                      // 0 when the file does not say
+	Sounds        []string                 // the kind of every sound track
+	Texts         []string                 // the kind of every subtitle track
+	rates         []int                    // bits a second of every sound track, 0 when the file does not say
+	channels      []int                    // of every sound track
+	gaps          []bool                   // the sound tracks that must not be copied, once listen has looked
+	seek          func(at float64) float64 // for the studio: from where to read, so that the picture at a moment comes out
+	late          float64                  // seconds from the start of the file to the first picture
+	whole         float64                  // seconds until the last of its streams ends
+	square        bool                     // its pixels are, as nearly all are
+	video         int                      // stream number
 	Audio         bool
 	Camera        string
 	Taken         time.Time // on the clock where it was made, held as UTC; zero when the file does not say
@@ -233,8 +234,8 @@ func (t Tool) Edit(ctx context.Context, path, out string, r edit.Recipe, done fu
 		}
 	}
 	heard := func(parts []stretch, copied bool) error {
-		if r.Mute {
-			return nil
+		if err := t.follows(ctx, c, out, parts, r, copied); err != nil || r.Mute {
+			return err
 		}
 		return t.inStep(ctx, c, out, parts, r.Speed, copied)
 	}
@@ -255,10 +256,18 @@ func (t Tool) Edit(ctx context.Context, path, out string, r edit.Recipe, done fu
 		}
 		log.Printf("%s cannot be cut without encoding it (%v), so it is encoded", filepath.Base(path), err)
 	}
-	if err := t.encode(ctx, c, out, r, parts, total(stretches(parts)), done); err != nil {
-		return err
+	once := func(t Tool) error {
+		if err := t.encode(ctx, c, out, r, parts, total(stretches(parts)), done); err != nil {
+			return err
+		}
+		return heard(stretches(parts), false)
 	}
-	return heard(stretches(parts), false)
+	if err = once(t); errors.Is(err, Slipped) && t.Engine() != nil {
+		log.Printf("%s: %s made it, trying the processor", filepath.Base(path), t.Engine())
+		t.gpu = nil
+		err = once(t)
+	}
+	return err
 }
 
 // copied makes an edit that leaves the pictures as they are.
@@ -293,7 +302,11 @@ func (t Tool) copied(ctx context.Context, c Clip, out string, r edit.Recipe, par
 	if len(r.Parts) > 0 {
 		args = append(args, "-t", secs(total))
 	}
-	args = append(args, "-map", "0:"+stream, "-c", "copy", "-avoid_negative_ts", "make_zero")
+	zero := "make_zero"
+	if parts[0].from == 0 { // pictures from before the start, which phones leave in a trimmed video, stay hidden
+		zero = "disabled"
+	}
+	args = append(args, "-map", "0:"+stream, "-c", "copy", "-avoid_negative_ts", zero)
 	if r.Mute {
 		args = append(args, "-an")
 	} else {
@@ -353,19 +366,43 @@ const brighter = "zscale=t=linear:npl=100" + toSDR
 
 const toSDR = ",format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
 
+// shape gives the filters that turn and crop, and the size that is left.
+func (c Clip) shape(r edit.Recipe) (v []string, cw, ch int) {
+	if r.Flip {
+		v = append(v, "hflip")
+	}
+	v = append(v, [][]string{{}, {"transpose=1"}, {"hflip", "vflip"}, {"transpose=2"}}[r.Turn]...)
+	w, h := c.W, c.H
+	if r.Turn%2 == 1 {
+		w, h = h, w
+	}
+	box := [4]float64{0, 0, 1, 1}
+	if r.Crop != nil {
+		box = *r.Crop
+	}
+	even := func(n float64) int { return max(2, int(math.Round(n/2))*2) }
+	cw, ch = min(even(float64(w)*box[2]), w/2*2), min(even(float64(h)*box[3]), h/2*2)
+	if cw != w || ch != h {
+		v = append(v, fmt.Sprintf("crop=%d:%d:%d:%d", cw, ch, min(w-cw, int(math.Round(float64(w)*box[0]))), min(h-ch, int(math.Round(float64(h)*box[1])))))
+	}
+	return v, cw, ch
+}
+
 func (t Tool) encode(ctx context.Context, c Clip, out string, r edit.Recipe, parts [][2]float64, total float64, done func(float64)) error {
 	sound := c.Audio && !r.Mute
 	s := shot{spec: Spec{Codec: "h264", Level: Best}, large: c.W*c.H >= 1920*1080}
 	var graph, pads strings.Builder
 	for i, p := range parts {
-		in := []string{"-t", secs(p[1] - p[0]), "-i", "file:" + c.Path}
-		if p[0] > 0 {
-			in = append([]string{"-ss", secs(p[0])}, in...)
-		}
+		in, lead, start := t.open(ctx, c, p[0], p[1]-p[0])
 		s.in = append(s.in, in)
-		fmt.Fprintf(&pads, "[%d:%d]", i, c.video)
+		fmt.Fprintf(&graph, "[%d:%d]%s[p%d];", i, c.video, start, i)
+		fmt.Fprintf(&pads, "[p%d]", i)
 		if sound {
-			fmt.Fprintf(&graph, "[%d:a:0]%s[s%d];", i, piece(p[1]-p[0]), i)
+			early := ""
+			if lead > 0 {
+				early = fmt.Sprintf("atrim=start=%s,asetpts=PTS-%[1]s/TB,", secs(lead))
+			}
+			fmt.Fprintf(&graph, "[%d:a:0]%s[s%d];", i, early+piece(p[1]-p[0]), i)
 			fmt.Fprintf(&pads, "[s%d]", i)
 		}
 	}
@@ -385,23 +422,8 @@ func (t Tool) encode(ctx context.Context, c Clip, out string, r edit.Recipe, par
 	if c.HDR {
 		v = append(v, flatten)
 	}
-	if r.Flip {
-		v = append(v, "hflip")
-	}
-	v = append(v, [][]string{{}, {"transpose=1"}, {"hflip", "vflip"}, {"transpose=2"}}[r.Turn]...)
-	w, h := c.W, c.H
-	if r.Turn%2 == 1 {
-		w, h = h, w
-	}
-	box := [4]float64{0, 0, 1, 1}
-	if r.Crop != nil {
-		box = *r.Crop
-	}
-	even := func(n float64) int { return max(2, int(math.Round(n/2))*2) }
-	cw, ch := min(even(float64(w)*box[2]), w/2*2), min(even(float64(h)*box[3]), h/2*2)
-	if cw != w || ch != h {
-		v = append(v, fmt.Sprintf("crop=%d:%d:%d:%d", cw, ch, min(w-cw, int(math.Round(float64(w)*box[0]))), min(h-ch, int(math.Round(float64(h)*box[1])))))
-	}
+	turned, cw, ch := c.shape(r)
+	v = append(v, turned...)
 	if speed != 1 {
 		v = append(v, "setpts=PTS/"+secs(speed))
 		if speed > 1 && c.Rate > 0 { // do not keep four times the frames
@@ -504,10 +526,11 @@ func (t Tool) Frame(ctx context.Context, path string, at float64) ([]byte, error
 		last = 1.5 / c.Rate
 	}
 	at = max(0, min(at, c.Length-last))
-	args := []string{"-v", "error", "-nostdin", "-ss", secs(at), "-i", "file:" + path, "-map", "0:" + strconv.Itoa(c.video), "-frames:v", "1"}
+	in, _, look := t.open(ctx, c, at, 5)
 	if c.HDR {
-		args = append(args, "-vf", flatten)
+		look += "," + flatten
 	}
+	args := slices.Concat([]string{"-v", "error", "-nostdin"}, in, []string{"-map", "0:" + strconv.Itoa(c.video), "-frames:v", "1", "-vf", look})
 	b, err := t.output(ctx, t.FFmpeg, append(args, "-q:v", "2", "-f", "mjpeg", "pipe:1")...)
 	if err == nil && len(b) == 0 {
 		err = errors.New("ffmpeg returned no frame")

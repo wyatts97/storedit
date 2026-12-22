@@ -4,7 +4,8 @@ import { Slider } from "@ark-ui/react/slider";
 import { ArrowArcLeftIcon, ArrowArcRightIcon, CopySimpleIcon } from "../icons.tsx";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Button } from "../ui.tsx";
-import { equal, tidy, type Recipe } from "./recipe.ts";
+import { useZoom, zoomKey, type Zoom } from "../zoom.tsx";
+import { equal, tidy, type Box, type Recipe } from "./recipe.ts";
 
 interface SlideProps { label: string; value: number; min?: number; max?: number; step?: number; from?: "start" | "center"; text?: (v: number) => string; onStart?: () => void; onChange: (v: number) => void }
 
@@ -68,6 +69,35 @@ export function useKeys(f: (e: KeyboardEvent) => void) {
     return () => removeEventListener("keydown", key);
   }, []);
 }
+
+/** Bringing the picture in the editor closer. what is said when it should start anew, and size is the picture with all of it seen. */
+export function useCloser(stage: RefObject<HTMLElement | null>, what: string, size: [number, number], view: Box) {
+  const room = useRoom(stage), letGo = useRef<(() => void) | null>(null);
+  const zoom = useZoom(stage, what, {
+    size: () => size, edge: 40, onTake: () => letGo.current?.(),
+    // A crop that is larger than the screen stays where it is, or there would be nothing to move the picture by.
+    drags: (on) => {
+      const grip = on.closest<HTMLElement>("[data-grip]");
+      if (grip?.dataset.grip !== "move") return !grip;
+      const a = grip.getBoundingClientRect(), b = stage.current!.getBoundingClientRect();
+      return a.left < b.left || a.top < b.top || a.right > b.right || a.bottom > b.bottom;
+    },
+  });
+  useKeys((e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey && zoomKey(zoom, e.key)) e.preventDefault(); });
+  const w = size[0] * zoom.z, h = size[1] * zoom.z, left = (room[0] - w) / 2 + zoom.x, top = (room[1] - h) / 2 + zoom.y;
+  const part = (v: number) => Math.min(1, Math.max(0, v)), near = zoom.z > 1;
+  const x = near ? part(-left / w) : 0, y = near ? part(-top / h) : 0, x2 = near ? part((room[0] - left) / w) : 1, y2 = near ? part((room[1] - top) / h) : 1;
+  return {
+    zoom, letGo, w, h,
+    box: { left, top, width: w, height: h },
+    /** Only what is on screen gets drawn, or it would take far more memory the closer it is. */
+    seen: { left: `${x * 100}%`, top: `${y * 100}%`, width: `${(x2 - x) * 100}%`, height: `${(y2 - y) * 100}%` },
+    view: [view[0] + x * view[2], view[1] + y * view[3], (x2 - x) * view[2], (y2 - y) * view[3]] as Box,
+    pixels: [(x2 - x) * w, (y2 - y) * h].map((v) => Math.max(1, Math.round(v * devicePixelRatio))) as [number, number],
+  };
+}
+export type Closer = ReturnType<typeof useCloser>;
+export type { Zoom };
 
 interface FrameProps {
   edits: Edits;
