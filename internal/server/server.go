@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log"
 	"mime"
@@ -20,6 +21,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"storedit/internal/clip"
 	"storedit/internal/meta"
@@ -96,13 +98,18 @@ func (s *Server) Rescan(ctx context.Context) error {
 	s.tidy(ctx)
 	s.expire(ctx)
 	var res scan.Result
+	var failed error
 	for place, root := range []string{store.Media: s.Root, store.Uploads: s.Uploads} {
 		if _, err := os.Stat(root); place == store.Uploads && errors.Is(err, fs.ErrNotExist) {
 			continue // nothing uploaded yet
 		}
 		r, err := scan.Run(ctx, s.Store, place, root, &s.found)
-		if err != nil && !errors.Is(err, scan.ErrEmpty) {
-			return err
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil && !errors.Is(err, scan.ErrEmpty) { // the other folder may be fine
+			failed = errors.Join(failed, fmt.Errorf("%s: %w", root, err))
+			continue
 		}
 		if err != nil {
 			log.Printf("scan of %s: %v", root, err)
@@ -116,9 +123,11 @@ func (s *Server) Rescan(ctx context.Context) error {
 	}
 	s.ring()
 	s.mu.Lock()
-	s.last, s.checked = res, time.Now()
+	if failed == nil {
+		s.last, s.checked = res, time.Now()
+	}
 	s.mu.Unlock()
-	return s.Reload(ctx)
+	return errors.Join(failed, s.Reload(ctx))
 }
 
 // Prepare makes missing thumbnails and looks for duplicates in the background.
@@ -291,9 +300,11 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 
 		"POST /api/items/{id}/edits": m(s.saveEdit),
 		"POST /api/items/{id}/copy":  m(s.saveCopy),
-		"POST /api/items/{id}/final": m(s.finalize),
+		"POST /api/items/{id}/final": a(s.finalize),
 		"POST /api/items/{id}/frame": m(s.saveFrame),
 		"GET /api/items/{id}/key":    m(s.keyframe),
+		"GET /api/items/{id}/light":  m(s.lighter),
+		"POST /api/items/{id}/light": m(s.lighter),
 		"GET /api/items/{id}/strip":  m(s.filmstrip),
 		"GET /api/items/{id}/sheet":  m(s.sheet),
 		"POST /api/edits":            m(s.chooseEdits),
@@ -305,7 +316,7 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"POST /api/compress":         a(s.compress),
 		"GET /api/jobs":              m(s.listJobs),
 		"DELETE /api/jobs/{id}":      m(s.dropJob),
-		"DELETE /api/jobs":           m(s.dropJobs),
+		"DELETE /api/jobs":           a(s.dropJobs),
 		"PUT /api/jobs/pause":        m(s.setPause),
 		"GET /api/rules":             m(s.listRules),
 		"POST /api/rules":            a(s.addRule),
@@ -366,6 +377,9 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"POST /api/studio/picture":  m(s.savePicture),
 
 		"PUT /api/password":             m(s.changePassword),
+		"GET /api/devices":              m(s.listDevices),
+		"DELETE /api/devices":           m(s.removeDevice),
+		"DELETE /api/devices/{id}":      m(s.removeDevice),
 		"GET /api/import/immich":        a(s.importStatus),
 		"POST /api/import/immich":       a(s.startImport),
 		"DELETE /api/import/immich":     a(s.stopImport),
@@ -376,6 +390,7 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"GET /api/copies/{name}":        a(s.sendCopy),
 		"GET /api/people":               a(s.listPeople),
 		"POST /api/people":              a(s.addPerson),
+		"PATCH /api/people/{id}":        a(s.changePerson),
 		"DELETE /api/people/{id}":       a(s.removePerson),
 		"PUT /api/people/{id}/password": a(s.resetPerson),
 	}
@@ -512,22 +527,40 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) search(w http.ResponseWriter, r *http.Request) {
-	q := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.TrimSpace(r.FormValue("q"))) + "%"
-	rows, err := s.Store.R.QueryContext(r.Context(), `SELECT id FROM files WHERE name LIKE ? ESCAPE '\' OR label LIKE ? ESCAPE '\' OR dir LIKE ? ESCAPE '\'
-		UNION SELECT x.file FROM tags t JOIN tag_files x ON x.tag = t.id WHERE t.name LIKE ? ESCAPE '\'`, q, q, q, q)
+	// The database knows å and Å only as two different letters. It takes any letter in
+	// the place of one like that, and what it finds is looked at again below.
+	want, plain := strings.ToLower(strings.TrimSpace(r.FormValue("q"))), true
+	like := []byte("%")
+	for _, c := range want {
+		switch {
+		case c >= utf8.RuneSelf:
+			like, plain = append(like, '_'), false
+		case c == '\\' || c == '%' || c == '_':
+			like = append(like, '\\', byte(c))
+		default:
+			like = append(like, byte(c))
+		}
+	}
+	q := string(append(like, '%'))
+	rows, err := s.Store.R.QueryContext(r.Context(), `SELECT id, name || char(10) || label || char(10) || dir FROM files WHERE name LIKE ?1 ESCAPE '\' OR label LIKE ?1 ESCAPE '\' OR dir LIKE ?1 ESCAPE '\'
+		UNION ALL SELECT x.file, t.name FROM tags t JOIN tag_files x ON x.tag = t.id WHERE t.name LIKE ?1 ESCAPE '\'`, q)
 	if err != nil {
 		fail(w, err)
 		return
 	}
 	defer rows.Close()
-	ids := []int64{}
+	ids, seen := []int64{}, map[int64]bool{}
 	for rows.Next() {
 		var id int64
-		if err := rows.Scan(&id); err != nil {
+		var text sql.RawBytes
+		if err := rows.Scan(&id, &text); err != nil {
 			fail(w, err)
 			return
 		}
-		ids = append(ids, id)
+		if !seen[id] && (plain || strings.Contains(strings.ToLower(string(text)), want)) {
+			seen[id] = true
+			ids = append(ids, id)
+		}
 	}
 	auto, err := s.withAutomatic(r.Context(), strings.TrimSpace(r.FormValue("q")))
 	if err := errors.Join(err, rows.Err()); err != nil {
@@ -803,7 +836,7 @@ func stamp(mtime, edit int64) int64 { return mtime/1e9%100000 + edit*100000 }
 func (s *Server) picture(w http.ResponseWriter, r *http.Request, src thumb.Source) {
 	p, err := s.Thumbs.Get(r.Context(), src)
 	if err != nil {
-		if r.Context().Err() == nil {
+		if r.Context().Err() == nil && !errors.Is(err, thumb.ErrBroken) {
 			log.Printf("picture of %s: %v", src.Path, err)
 		}
 		w.Header().Set("Cache-Control", "no-store")

@@ -28,16 +28,16 @@ const small = matchMedia("(max-width: 900px)");
 const watchSmall = (f: () => void) => { small.addEventListener("change", f); return () => small.removeEventListener("change", f); };
 const none: ReadonlySet<string> = new Set();
 
-interface Open { id: string; name: string; rev: number; d: Design; kept: boolean }
+interface Open { id: string; name: string; rev: number; d: Design; kept: boolean; mine: boolean }
 
 const photoOf = (m: Medium, id = newID()): Item => ({ id, kind: "photo", name: m.name, file: m.id, w: m.w || 1000, h: m.h || 1000 });
 
 async function begin(place: string): Promise<Open> {
   const [id, query] = place.split("?");
   if (id !== "new") {
-    const { name, rev, kind, body } = await api.project<Design>(id).catch((e: Error) => { throw e.message === "not found" ? new Error("It may have been deleted.") : e; });
+    const { name, rev, kind, mine, body } = await api.project<Design>(id).catch((e: Error) => { throw e.message === "not found" ? new Error("It may have been deleted.") : e; });
     if (kind !== "design") { location.replace(`#/studio/${id}`); throw new Error("This is a video."); }
-    return { id, name, rev, d: body, kept: true };
+    return { id, name, rev, d: body, kept: true, mine };
   }
   const ids = (new URLSearchParams(query).get("media") ?? "").split(",").map(Number).filter(Boolean);
   const l = ids.length ? (await api.studioMedia(ids)).filter((m) => !m.missing && m.kind === 1) : [];
@@ -49,7 +49,7 @@ async function begin(place: string): Promise<Open> {
     const scale = Math.min(0.4, 0.9 / rest);
     d = add(d, { ...p, scale, x: (n - 0.5) / rest, y: 0.72, mask: { shape: "round", corner: 0.06 } });
   });
-  return { id: newID(), name: l.length === 1 ? l[0].name.replace(/\.[^.]+$/, "") : "Untitled design", rev: 0, d, kept: !l.length };
+  return { id: newID(), name: l.length === 1 ? l[0].name.replace(/\.[^.]+$/, "") : "Untitled design", rev: 0, d, kept: !l.length, mine: true };
 }
 
 export default function DesignPage({ place }: { place: string }) {
@@ -85,9 +85,10 @@ function useFiles(d: Design) {
 const savedText = { saved: "Saved", saving: "Saving", failed: "Not saved yet, trying again" };
 type Carry = { kind: "photo"; f: Found } | { kind: "text"; w: [string, Words] } | { kind: "shape"; s: [string, Partial<Item>] };
 
-function Editor({ id: begun, onCopy, name: first, rev, d: start, kept }: Open & { onCopy: (id: string) => void }) {
+function Editor({ id: begun, onCopy, name: first, rev, d: start, kept, mine }: Open & { onCopy: (id: string) => void }) {
   const h = useHistory(start), [draft, setDraft] = useState<Design | null>(null), d = draft ?? h.p;
-  const [id, setID] = useState(begun), [name, setName] = useState(first), saved = useSaving(begun, h.p, name, rev, kept, (id, name) => { onCopy(id); setID(id); setName(name); }, "design");
+  const [own, setOwn] = useState(mine); // a copy belongs to whoever has it open
+  const [id, setID] = useState(begun), [name, setName] = useState(first), saved = useSaving(begun, h.p, name, rev, kept, (id, name) => { onCopy(id); setID(id); setName(name); setOwn(true); }, "design");
   const { media, learn } = useFiles(h.p);
   const [picked, setPicked] = useState(none), [writing, setWriting] = useState(0), [saving, setSaving] = useState(false), [deleting, setDeleting] = useState(false);
   const [ghost, setGhost] = useState<{ x: number; y: number; c: Carry } | null>(null);
@@ -187,7 +188,7 @@ function Editor({ id: begun, onCopy, name: first, rev, d: start, kept }: Open & 
       <Canvas ref={board} {...{ h, d, media }} picked={chosen} onPick={setPicked} onDraft={setDraft} onWrite={() => setWriting((n) => n + 1)} />
       <aside className="details" aria-label="Change">
         <section className="stack"><h3>Layers</h3><Layers {...{ h, d, media }} picked={chosen} onPick={setPicked} /></section>
-        <Details {...{ h, d, writing }} picked={chosen} onStep={(by) => h.set((q) => step(q, chosen, by))} onTwin={() => paste(items())} onDrop={drop} onDelete={() => setDeleting(true)} />
+        <Details {...{ h, d, writing }} picked={chosen} onStep={(by) => h.set((q) => step(q, chosen, by))} onTwin={() => paste(items())} onDrop={drop} onDelete={own ? () => setDeleting(true) : undefined} />
       </aside>
       {ghost && <div className="ghost" style={{ left: ghost.x, top: ghost.y }}>{ghost.c.kind === "photo" ? <img src={ghost.c.f.image} alt="" /> : <span>{ghost.c.kind === "text" ? ghost.c.w[0] : ghost.c.s[0]}</span>}</div>}
       <Save d={h.p} name={name} media={media} open={saving} onClose={() => setSaving(false)} />

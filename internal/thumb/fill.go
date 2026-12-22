@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -36,6 +37,11 @@ func (m *Maker) Fill(ctx context.Context, all []Source) (made int) {
 			name := filepath.Join(d.Name(), f.Name())
 			part := ours.FindStringSubmatch(f.Name())
 			if part == nil {
+				if strings.HasPrefix(f.Name(), "new-") { // Storedit was stopped while making it
+					if fi, err := f.Info(); err == nil && time.Since(fi.ModTime()) > time.Hour {
+						os.Remove(filepath.Join(m.Dir, name))
+					}
+				}
 				continue
 			}
 			if _, ok := want[filepath.Join(d.Name(), part[1]+".jpg")]; ok {
@@ -59,7 +65,9 @@ func (m *Maker) Fill(ctx context.Context, all []Source) (made int) {
 						log.Printf("thumbnail of %s: %v", s.Path, err)
 					}
 					m.mu.Lock()
-					m.failed[s.file()] = true
+					if _, ok := m.failed[s.file()]; !ok {
+						m.failed[s.file()] = failure{err: err} // someone who looks may still try
+					}
 					m.mu.Unlock()
 				} else {
 					n.Add(1)
@@ -75,7 +83,7 @@ func (m *Maker) Fill(ctx context.Context, all []Source) (made int) {
 			continue
 		}
 		m.mu.Lock()
-		skip := m.failed[s.file()]
+		_, skip := m.failed[s.file()]
 		m.mu.Unlock()
 		if !skip {
 			todo <- s

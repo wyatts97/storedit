@@ -29,13 +29,15 @@ interface Props extends MenuFor {
   /** The album or tag that is open. */
   group: string;
   studio: boolean;
+  /** Whether the server can edit videos. */
+  clips: boolean;
   admin: boolean;
   onAct: (what: Act, ids: number[]) => void;
   onClose: (n: number) => void;
 }
 
 /** What can be done with some files. Opens with a right click on a picture, or from the bar under a selection. */
-export default function FileMenu({ n, ids, at, from, kinds, liked, trashed, pastes, joins, twin, group, studio, admin, onAct, onClose }: Props) {
+export default function FileMenu({ n, ids, at, from, kinds, liked, trashed, pastes, joins, twin, group, studio, clips, admin, onAct, onClose }: Props) {
   const [open, setOpen] = useState(true);
   const one = ids.length === 1;
   useEffect(() => {
@@ -51,7 +53,7 @@ export default function FileMenu({ n, ids, at, from, kinds, liked, trashed, past
     [one && item("open", <EyeIcon />, "Open"), download],
     [item("restore", <ArrowCounterClockwiseIcon />, "Restore"), admin && item("erase", <TrashIcon />, "Delete forever")],
   ] : [
-    [one && item("open", <EyeIcon />, "Open"), one && item("edit", <SlidersHorizontalIcon />, "Edit"), one && item("name", <PencilSimpleIcon />, "Rename", "F2")],
+    [one && item("open", <EyeIcon />, "Open"), one && (clips || kinds[0] === 1) && item("edit", <SlidersHorizontalIcon />, "Edit"), one && item("name", <PencilSimpleIcon />, "Rename", "F2")],
     [item("share", <LinkIcon />, "Share"), item("convert", <ArrowsClockwiseIcon />, "Convert"), admin && item("compress", <ArrowsInSimpleIcon />, "Compress"), download, joins && item("join", <ArrowsMergeIcon />, "Join"),
       studio && link("studio", <FilmStripIcon />, "Open in studio", `#/studio/new?media=${ids.join()}`, {}),
       studio && kinds.some((k) => k === 1) && link("design", <PaintBrushIcon />, "Use in a design", `#/design/new?media=${ids.filter((_, k) => kinds[k] === 1).join()}`, {}),

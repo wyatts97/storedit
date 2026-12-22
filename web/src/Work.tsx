@@ -10,7 +10,7 @@ const doing = { edit: "Editing", copy: "Copying", join: "Joining", convert: "Con
 const SHOWN = 4;
 
 /** What the server is making. Folded, it is a line that says how far it is. */
-export default function Work({ jobs, waiting, paused, made }: Queue) {
+export default function Work({ jobs, waiting, paused, made, admin }: Queue & { admin: boolean }) {
   const fold = useFold("work"), first = useRef(made); // what was made since this showed counts towards the whole
   const l = jobs.slice(0, SHOWN), more = waiting - l.filter((j) => !j.error).length;
   const title = !waiting ? "Problems" : paused ? "Paused" : waiting === 1 ? "Making 1 file" : `Making ${waiting.toLocaleString("en")} files`;
@@ -25,7 +25,7 @@ export default function Work({ jobs, waiting, paused, made }: Queue) {
       <div>
         <strong>{title}</strong>
         {waiting > 0 && <Button look="small icon" aria-label={paused ? "Go on" : "Pause"} title={paused ? "Go on" : "Pause"} onClick={() => void pause(!paused)}>{paused ? <PlayIcon /> : <PauseIcon />}</Button>}
-        {jobs.length > 1 && <Button look="small" onClick={() => void dropAll()}>{waiting ? "Cancel all" : "Clear"}</Button>}
+        {jobs.length > 1 && (admin || !waiting) && <Button look="small" onClick={() => { if (admin) void dropAll(); else for (const j of jobs) void drop(j.id); }}>{waiting ? "Cancel all" : "Clear"}</Button>}
         <FoldButton {...fold} />
       </div>
       <ul>

@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,9 +40,19 @@ type Maker struct {
 	sheet  chan struct{} // one at a time, as they read much of a video
 	mu     sync.Mutex
 	busy   map[string]*job
-	now    atomic.Int64    // requests from people waiting right now
-	failed map[string]bool // not worth trying again in the background
+	now    atomic.Int64       // requests from people waiting right now
+	failed map[string]failure // by the file it would have made
 }
+
+type failure struct {
+	err error
+	at  time.Time
+}
+
+// ErrBroken means that this picture could not be made a moment ago, so it was not tried again.
+var ErrBroken = errors.New("tried before")
+
+const tryAgain = time.Hour // someone may have added what was missing
 
 type job struct {
 	done chan struct{}
@@ -52,7 +63,7 @@ func New(dir, ffmpeg string) *Maker {
 	if heicFFmpeg == "" {
 		heicFFmpeg = ffmpeg
 	}
-	return &Maker{Dir: dir, FFmpeg: ffmpeg, slots: make(chan struct{}, runtime.NumCPU()), big: make(chan struct{}, 2), sheet: make(chan struct{}, 1), busy: map[string]*job{}, failed: map[string]bool{}}
+	return &Maker{Dir: dir, FFmpeg: ffmpeg, slots: make(chan struct{}, runtime.NumCPU()), big: make(chan struct{}, 2), sheet: make(chan struct{}, 1), busy: map[string]*job{}, failed: map[string]failure{}}
 }
 
 type Source struct {
@@ -138,6 +149,10 @@ func (m *Maker) get(ctx context.Context, s Source) (string, error) {
 		return out, nil
 	}
 	m.mu.Lock()
+	if f, ok := m.failed[s.file()]; ok && time.Since(f.at) < tryAgain {
+		m.mu.Unlock()
+		return "", fmt.Errorf("%w: %w", ErrBroken, f.err)
+	}
 	j, ok := m.busy[out]
 	if !ok {
 		j = &job{done: make(chan struct{})}
@@ -177,6 +192,14 @@ func (m *Maker) get(ctx context.Context, s Source) (string, error) {
 	defer func() { <-slots }()
 	// Finish even if this viewer scrolled past: the next one will want it.
 	j.err = m.make(context.WithoutCancel(ctx), s, out)
+	var place *fs.PathError
+	if j.err != nil && !errors.As(j.err, &place) { // it is the file, not the disk
+		if _, err := os.Stat(s.Path); err == nil {
+			m.mu.Lock()
+			m.failed[s.file()] = failure{j.err, time.Now()}
+			m.mu.Unlock()
+		}
+	}
 	return out, j.err
 }
 

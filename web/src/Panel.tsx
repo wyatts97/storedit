@@ -28,7 +28,7 @@ export interface PanelProps {
   /** Shows another version of this file, 0 for the original. */
   onVersion: (edit: number) => void;
   /** Asks whether to make the edit the only file. */
-  onFinal: (name: string) => void;
+  onFinal?: (name: string) => void;
   onEdit?: () => void;
   onDate: () => void;
   onRestore: () => void;
@@ -88,7 +88,7 @@ export function Details({ lib, i, studio, changes, trashed, copied, ...on }: Pan
       )}
       {!trashed && now && <Edits item={now} copied={copied} {...on} />}
       {!trashed && <div className="two go"><Button look="soft" onClick={on.onShare}><LinkIcon />Share</Button><Button look="soft" onClick={on.onConvert}><ArrowsClockwiseIcon />Convert</Button></div>}
-      {!trashed && on.onEdit && now?.editable && <Button look="solid go" onClick={on.onEdit}><SlidersHorizontalIcon />Edit</Button>}
+      {!trashed && on.onEdit && now?.editable && <Button look="solid go edit" onClick={on.onEdit}><SlidersHorizontalIcon />Edit</Button>}
       {trashed && now && now.until > 0 && <p className="hint">A newer file took its place. This one is deleted for good on {dayShort(now.until)}, unless you restore it.</p>}
       {trashed && <Button look="soft go" onClick={on.onRestore}><ArrowCounterClockwiseIcon />Restore</Button>}
       {studio && lib.k[i] !== 1 && <Button asChild look="soft go"><a href={`#/studio/new?media=${id}`}><FilmStripIcon />Open in studio</a></Button>}
@@ -108,7 +108,7 @@ function Edits({ item, copied, ...on }: Pick<PanelProps, "copied" | "onCopyLook"
       <h3>Edits</h3>
       <div>
         {item.edit > 0 && <Button look="small soft" onClick={() => on.onVersion(0)}><ArrowCounterClockwiseIcon />Back to original</Button>}
-        {item.edit > 0 && item.kind === 2 && <Button look="small soft" title="Make this edit the only file" onClick={() => on.onFinal(item.name)}><CheckIcon />Finalize</Button>}
+        {item.edit > 0 && item.kind === 2 && on.onFinal && <Button look="small soft" title="Make this edit the only file" onClick={() => on.onFinal!(item.name)}><CheckIcon />Finalize</Button>}
         {photo && any && <Button look="small soft" title="Copy light and colour" onClick={() => on.onCopyLook(look)}><CopyIcon />Copy edits</Button>}
         {photo && copied && <Button look="small soft" title="Paste light and colour" onClick={on.onPaste}><ClipboardTextIcon />Paste edits</Button>}
       </div>

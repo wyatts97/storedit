@@ -177,7 +177,11 @@ func (s *Server) sendZip(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "This download has ended. Start it again.", http.StatusNotFound)
 		return
 	}
-	l, _, err := s.packing(r.Context(), b.ids)
+	s.zipOut(w, r, b.ids, b.name)
+}
+
+func (s *Server) zipOut(w http.ResponseWriter, r *http.Request, ids []int64, name string) {
+	l, _, err := s.packing(r.Context(), ids)
 	if err != nil {
 		fail(w, err)
 		return
@@ -185,7 +189,7 @@ func (s *Server) sendZip(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Content-Type", "application/zip")
 	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": b.name}))
+	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 	h.Set("Cache-Control", "no-store")
 	if !slices.ContainsFunc(l, func(p packed) bool { return p.path == "" }) { // then the browser can say how far it is
 		var n length

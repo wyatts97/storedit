@@ -10,6 +10,7 @@
 - [Make pictures in designs](#make-pictures-in-designs)
 - [Where new files go](#where-new-files-go)
 - [Back up a phone](#back-up-a-phone)
+- [Accounts](#accounts)
 - [Coming from Immich](#coming-from-immich)
 
 ## Organise
@@ -19,13 +20,16 @@
 - **Select a whole day** with the circle beside its date. On a phone the circles show once you are selecting. **Select all**
   is in the bar under the pictures, and `Ctrl+A` does the same. It takes what is shown, so filter or search first to get
   only those.
+- **Make the pictures smaller or larger** with the magnifying glasses beside All, Photos and Videos, or `-` and `+`. On a
+  phone, pinch with two fingers, or use Picture size in Sort and filter. Each device remembers its own size.
 - **Back, Forward and reloading** keep your place: the album or folder, the filters, the search, how far you had scrolled
   and the file that was open. The address can be bookmarked too; it holds the album, tag or folder, not the filters.
 - **Empty trash** is beside the title of the trash, for admins. It deletes everything in it at once, whatever is filtered.
 - **Rest the mouse on a picture** to see its size, resolution, codec, bitrate, camera and folder. On a phone, hold a picture:
   its name and size show above the buttons, and **ⓘ** opens the rest.
+- **On a phone**, swipe an opened file to go to the next one, and tap a photo twice to bring it closer.
 - **Double-click a name** in the details to change it, or press `F2`. Files in your media folder keep their name on disk: the
-  new name is kept in Storedit, and downloads use it.
+  new name is kept in Storedit, and downloads use it. In live mode an admin renames the file on disk too.
 - **Download several files** as one zip: select them, open the menu and press **Download**. An album, a tag, a folder, your
   favourites or a search has **Download all** beside its name, for everything that is shown. It tells you how large the zip
   is before it starts. Edited files come as you see them.
@@ -95,12 +99,15 @@ and every saved version stays in the file's details, with the original.
   of step, the original stays. An edit from an older version is made again first, and the message tells you when.
 - **Edited videos take space.** Each version is a file of its own. Versions no longer shown are removed after a day, and
   made again if you go back to them.
-- **Finalize**, under Edits in a video's details, makes the edit you see the only file. It keeps the albums, tags,
+- **Finalize**, under Edits in a video's details, makes the edit you see the only file. Only an admin can. It keeps the albums, tags,
   favourites and share links, and you can then compress it with Replace. Other saved versions are deleted. The original
   goes to the trash for 30 days, and comes back without its edits if you restore it.
 
 Keys while cutting: space plays, `s` splits, `i` and `o` set the start and end, Delete removes a part, and the arrows
 move one frame, or a second with Shift.
+
+A video your browser cannot show, such as HEVC on some computers, gets a lighter copy to edit with the first time. What you
+save is still made from the original.
 
 ## Convert
 
@@ -114,7 +121,7 @@ move one frame, or a second with Shift.
 
 ### What is being made
 
-The list at the bottom shows what is being made. You can pause it, cancel one or cancel all.
+The list at the bottom shows what is being made. You can pause it or cancel one, and an admin can cancel all.
 
 - **Quick jobs go first**: edits, copies, joining, photos you convert, and getting videos ready for share links or the
   studio. A big job, such as compressing, converting a video or a studio export, waits where it is and then goes on.
@@ -158,7 +165,8 @@ select them, then choose More > Compress.
 
 **Share** makes a link for one file, several files or an album. Whoever has it needs no account. You can add a title, a
 password and an end date, allow downloads of the original files, and see how often it was opened. "Shared links" lists
-them all, and removing one stops it at once.
+them all, and removing one stops it at once. If you allow downloads, a link with several files has **Download all**, which
+gives one zip.
 
 Videos that browsers or phones may not play are shared as a lighter copy, up to 1080p. The details of your photos, such as
 the place, are not in shared pictures unless you allow the originals.
@@ -268,6 +276,18 @@ If the picker still seems stuck:
 - **Go through Files.** In Photos, share the files with **Save to Files**, then upload them in Storedit with **Choose
   Files** instead of Photo Library. Delete the copies in Files afterwards, above all if they came from your Hidden album:
   Files does not ask for your face.
+
+## Accounts
+
+Everyone with an account sees the same library. In **Settings > People**, an admin adds people, changes their name, makes them
+an admin or removes them.
+
+- **Only admins** can delete files for good, compress, finalize an edit, rename files on disk and cancel everything in the
+  list of what is being made.
+- **Albums, share links and projects** can be deleted by whoever made them and by admins. The same goes for changing a share
+  link. Storedit did not remember who made albums and projects before this version, so only admins can delete those.
+- **Devices** you are signed in on are in **Settings > Account**. Sign out one you lost or no longer use, or all the others
+  at once.
 
 ## Coming from Immich
 

@@ -108,6 +108,7 @@ type page struct {
 	Title, About  string
 	Files         []exhibit
 	Originals     bool
+	Size          string // of all files, when they can be downloaded together
 	Wrong         string
 }
 
@@ -191,6 +192,13 @@ func (s *Server) openShare(w http.ResponseWriter, r *http.Request) {
 	if p.Title == "" {
 		p.Title = p.About
 	}
+	if x.Originals && len(l) > 1 {
+		size := int64(0)
+		for _, i := range l {
+			size += s.sizeOf(i)
+		}
+		p.Size = human(size)
+	}
 	agent := strings.ToLower(r.UserAgent())
 	if _, member := s.signedIn(r); !member && !strings.Contains(agent, "bot") && !strings.Contains(agent, "externalhit") { // people, not previews
 		if _, err := s.Store.W.ExecContext(r.Context(), `UPDATE shares SET views = views + 1 WHERE id = ?`, x.ID); err != nil {
@@ -198,6 +206,19 @@ func (s *Server) openShare(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.page(w, r, http.StatusOK, "share.html", p)
+}
+
+// human writes a size as the app does.
+func human(n int64) string {
+	f, unit := float64(n), 0
+	units := []string{"B", "KB", "MB", "GB", "TB"}
+	for ; f >= 1000 && unit < len(units)-1; unit++ {
+		f /= 1000
+	}
+	if f < 10 && unit > 0 {
+		return fmt.Sprintf("%.1f %s", f, units[unit])
+	}
+	return fmt.Sprintf("%.0f %s", f, units[unit])
 }
 
 func about(photos, videos int) string {
@@ -281,6 +302,10 @@ func (s *Server) shareFile(w http.ResponseWriter, r *http.Request) {
 	if err == nil && !x.open(r) {
 		err = sql.ErrNoRows
 	}
+	if err == nil && r.PathValue("id") == "all" && r.PathValue("what") == "zip" && x.Originals {
+		s.shareZip(w, r, x)
+		return
+	}
 	var l []Item
 	if err == nil {
 		l, err = collect(r.Context(), s.Store.R, scanItem, items+` WHERE f.id = ?2 AND `+inShare, x.ID, number(r, "id"))
@@ -326,6 +351,25 @@ func (s *Server) shareFile(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "not found", http.StatusNotFound)
 	}
+}
+
+// shareZip sends all files of a link in one zip.
+func (s *Server) shareZip(w http.ResponseWriter, r *http.Request, x share) {
+	l, err := s.files(r.Context(), x)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	ids := make([]int64, len(l))
+	for n, i := range l {
+		ids[n] = i.ID
+	}
+	name := fileName(s.title(r.Context(), x, l))
+	if name == "" {
+		name = "Storedit"
+	}
+	w.Header().Set("X-Robots-Tag", "noindex")
+	s.zipOut(w, r, ids, name+".zip")
 }
 
 // send answers with a file, in parts if asked. A name makes it a download.

@@ -93,9 +93,11 @@ type group struct {
 	ID    int64  `json:"id"`
 	Name  string `json:"name"`
 	Count int    `json:"count"`
+	Mine  bool   `json:"mine"` // whether this person can delete it
 }
 
 func scanGroup(rows *sql.Rows) (g group, err error) {
+	g.Mine = true // anyone can delete a tag
 	err = rows.Scan(&g.ID, &g.Name, &g.Count)
 	return
 }
@@ -111,8 +113,9 @@ func label(name string) (string, error) {
 const shown = `f.gone = 0 AND f.trashed = 0 AND f.kind < 3 AND f.hidden = 0`
 
 func (s *Server) albums(w http.ResponseWriter, r *http.Request) {
-	list(w, r, s.Store.R, scanGroup, `SELECT a.id, a.name, count(f.id) FROM albums a LEFT JOIN album_files x ON x.album = a.id
-		LEFT JOIN files f ON f.id = x.file AND `+shown+` GROUP BY a.id ORDER BY a.name COLLATE NOCASE`)
+	u := who(r)
+	list(w, r, s.Store.R, func(rows *sql.Rows) (g group, err error) { err = rows.Scan(&g.ID, &g.Name, &g.Count, &g.Mine); return }, `SELECT a.id, a.name, count(f.id), ? OR a.owner = ? FROM albums a LEFT JOIN album_files x ON x.album = a.id
+		LEFT JOIN files f ON f.id = x.file AND `+shown+` GROUP BY a.id ORDER BY a.name COLLATE NOCASE`, u.Admin, u.ID)
 }
 
 func (s *Server) tags(w http.ResponseWriter, r *http.Request) {
@@ -144,12 +147,12 @@ func (s *Server) favourites(w http.ResponseWriter, r *http.Request) {
 
 // putAlbum and putTag add files to the one with this name, making it if needed.
 func (s *Server) putAlbum(w http.ResponseWriter, r *http.Request) {
-	s.put(w, r, `INSERT INTO albums (name, created) VALUES (?, unixepoch()) ON CONFLICT (name) DO UPDATE SET name = name RETURNING id, name`,
+	s.put(w, r, `INSERT INTO albums (name, owner, created) VALUES (?, ?, unixepoch()) ON CONFLICT (name) DO UPDATE SET name = name RETURNING id, name`,
 		`INSERT OR IGNORE INTO album_files (album, file) SELECT ?, f.id FROM json_each(?) j JOIN files f ON f.id = j.value`)
 }
 
 func (s *Server) putTag(w http.ResponseWriter, r *http.Request) {
-	s.put(w, r, `INSERT INTO tags (name) VALUES (?) ON CONFLICT (name) DO UPDATE SET name = name RETURNING id, name`,
+	s.put(w, r, `INSERT INTO tags (name) VALUES (?1) ON CONFLICT (name) DO UPDATE SET name = name RETURNING id, name`,
 		`INSERT OR IGNORE INTO tag_files (tag, file) SELECT ?, f.id FROM json_each(?) j JOIN files f ON f.id = j.value`)
 }
 
@@ -168,7 +171,7 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, find, add string) {
 	}
 	var g group
 	err = s.tx(r.Context(), func(tx *sql.Tx) error {
-		if err := tx.QueryRow(find, name).Scan(&g.ID, &g.Name); err != nil {
+		if err := tx.QueryRow(find, name, who(r).ID).Scan(&g.ID, &g.Name); err != nil {
 			return err
 		}
 		_, err := tx.Exec(add, g.ID, pack(in.IDs))
@@ -215,10 +218,30 @@ func (s *Server) rename(groups string) http.HandlerFunc {
 	}
 }
 
+// made says whether this person made the album, link or project the address names, or
+// is an admin. Otherwise it answers that they cannot do this.
+func (s *Server) made(w http.ResponseWriter, r *http.Request, table string) bool {
+	u := who(r)
+	if u.Admin {
+		return true
+	}
+	var owner int64
+	if err := s.Store.R.QueryRowContext(r.Context(), `SELECT owner FROM `+table+` WHERE id = ?`, r.PathValue("id")).Scan(&owner); err != nil {
+		fail(w, err)
+		return false
+	}
+	if owner != u.ID {
+		http.Error(w, "Only an admin or whoever made this can do that.", http.StatusForbidden)
+	}
+	return owner == u.ID
+}
+
 // remove deletes an album or tag. The files in it stay.
 func (s *Server) remove(groups string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		s.exec(w, r, `DELETE FROM `+groups+` WHERE id = ?`, number(r, "id"))
+		if groups == "tags" || s.made(w, r, groups) {
+			s.exec(w, r, `DELETE FROM `+groups+` WHERE id = ?`, number(r, "id"))
+		}
 	}
 }
 

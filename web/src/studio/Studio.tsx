@@ -28,7 +28,7 @@ const small = matchMedia("(max-width: 900px)");
 const watchSmall = (f: () => void) => { small.addEventListener("change", f); return () => small.removeEventListener("change", f); };
 const none: ReadonlySet<string> = new Set();
 
-interface Open { id: string; name: string; rev: number; p: Project; kept: boolean }
+interface Open { id: string; name: string; rev: number; p: Project; kept: boolean; mine: boolean }
 
 /** The frame that suits a file. */
 const suits = (m: Medium): [number, number] => { const r = m.w / (m.h || 1), s = shapes[!m.w || r > 1.15 ? 0 : r < 0.9 ? 1 : 2]; return [s[2], s[3]]; };
@@ -36,15 +36,15 @@ const suits = (m: Medium): [number, number] => { const r = m.w / (m.h || 1), s =
 async function begin(place: string): Promise<Open> {
   const [id, query] = place.split("?");
   if (id !== "new") {
-    const { name, rev, kind, body } = await api.project(id).catch((e: Error) => { throw e.message === "not found" ? new Error("It may have been deleted.") : e; });
+    const { name, rev, kind, mine, body } = await api.project(id).catch((e: Error) => { throw e.message === "not found" ? new Error("It may have been deleted.") : e; });
     if (kind === "design") { location.replace(`#/design/${id}`); throw new Error("This is a design."); }
-    return { id, name, rev, p: body, kept: true };
+    return { id, name, rev, p: body, kept: true, mine };
   }
   const ids = (new URLSearchParams(query).get("media") ?? "").split(",").map(Number).filter(Boolean);
   const l = ids.length ? (await api.studioMedia(ids)).filter((m) => !m.missing) : [];
   let p = empty(...(l[0] ? suits(l[0]) : []));
   for (const m of l) p = append(p, clipOf(m, p.fps), length(p));
-  return { id: newID(), name: l.length === 1 ? l[0].name.replace(/\.[^.]+$/, "") : "Untitled", rev: 0, p, kept: !l.length };
+  return { id: newID(), name: l.length === 1 ? l[0].name.replace(/\.[^.]+$/, "") : "Untitled", rev: 0, p, kept: !l.length, mine: true };
 }
 
 export default function Studio({ place }: { place: string }) {
@@ -67,9 +67,10 @@ export default function Studio({ place }: { place: string }) {
 
 const savedText = { saved: "Saved", saving: "Saving", failed: "Not saved yet, trying again" };
 
-function Editor({ id: begun, onCopy, name: first, rev, p: start, kept }: Open & { onCopy: (id: string) => void }) {
+function Editor({ id: begun, onCopy, name: first, rev, p: start, kept, mine }: Open & { onCopy: (id: string) => void }) {
   const h = useHistory(start), [draft, setDraft] = useState<Project | null>(null), p = draft ?? h.p;
-  const [id, setID] = useState(begun), [name, setName] = useState(first), saved = useSaving(begun, h.p, name, rev, kept, (id, name) => { onCopy(id); setID(id); setName(name); });
+  const [own, setOwn] = useState(mine); // a copy belongs to whoever has it open
+  const [id, setID] = useState(begun), [name, setName] = useState(first), saved = useSaving(begun, h.p, name, rev, kept, (id, name) => { onCopy(id); setID(id); setName(name); setOwn(true); });
   const { media, learn } = useMedia(h.p);
   const [picked, setPicked] = useState(none), [playing, setPlaying] = useState(false), [magnet, setMagnet] = useState(true), [z, setZ] = useState(4);
   const [making, setMaking] = useState(false), [deleting, setDeleting] = useState(false), [writing, setWriting] = useState(0);
@@ -193,7 +194,7 @@ function Editor({ id: begun, onCopy, name: first, rev, p: start, kept }: Open & 
       </header>
       <aside aria-label="Add"><Shelf fps={p.fps} onCarry={carry} onAdd={(c) => void insert(c, null)} /></aside>
       <Screen {...{ player, h, p, beat, media, playing }} picked={chosen} onPick={setPicked} onDraft={setDraft} onPlay={setPlaying} onWrite={() => setWriting((n) => n + 1)} />
-      <aside className="details" aria-label="Change"><Details {...{ h, p, media, writing }} picked={chosen} onShape={() => { chose.current = true; }} onDelete={() => setDeleting(true)} /></aside>
+      <aside className="details" aria-label="Change"><Details {...{ h, p, media, writing }} picked={chosen} onShape={() => { chose.current = true; }} onDelete={own ? () => setDeleting(true) : undefined} /></aside>
       <div className="bar">
         <div>
           <Button look="small" title="Split at the playhead (S)" disabled={!total} onClick={cut}><ScissorsIcon />Split</Button>

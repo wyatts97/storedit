@@ -12,6 +12,8 @@ export interface Layout {
   /** Library positions in the order shown. */
   order: Int32Array;
   width: number;
+  /** The row height it aims for. */
+  target: number;
 }
 
 export const GAP = 6;
@@ -44,7 +46,20 @@ export function layout(lib: Pick<Library, "t" | "r">, order: Int32Array, width: 
     }
     if (a < i) push(target, a, i); // a short last row keeps the normal height
   }
-  return { top, height, start, end, count: n, total: y, order, width };
+  return { top, height, start, end, count: n, total: y, order, width, target };
+}
+
+/** Where a spot in one layout is in another of the same files. x and y are its place in the first; the answer is its y in the second. */
+export function moved(lib: Pick<Library, "r">, from: Layout, to: Layout, x: number, y: number): number {
+  const r = rowAt(from, y), into = y - from.top[r];
+  let k = from.start[r];
+  if (k === from.end[r]) return to.top[rowOf(to, k) - 1] + into; // on a heading, which goes before its first row
+  for (let right = 0; k < from.end[r] - 1; k++) {
+    right += (lib.r[from.order[k]] / 1000) * from.height[r] + GAP;
+    if (x < right) break;
+  }
+  const n = rowOf(to, k);
+  return to.top[n] + Math.min(1, into / from.height[r]) * to.height[n];
 }
 
 /** Where the run under the heading in row r ends in the shown order. It starts at `start`. */

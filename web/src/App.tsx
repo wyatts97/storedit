@@ -1,6 +1,6 @@
 import { useAbout } from "./About.tsx";
 import { brief } from "./facts.ts";
-import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, DotsThreeIcon, DownloadSimpleIcon, FilmStripIcon, FolderIcon, FolderStarIcon, FunnelSimpleIcon, HeartStraightIcon, ImagesIcon, InfoIcon, LinkIcon, ListChecksIcon, ListIcon, MagnifyingGlassIcon, PlusIcon, SlidersHorizontalIcon, TagIcon, TrashIcon, UploadSimpleIcon, XIcon } from "./icons.tsx";
+import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, DotsThreeIcon, DownloadSimpleIcon, FilmStripIcon, FolderIcon, FolderStarIcon, FunnelSimpleIcon, HeartStraightIcon, ImagesIcon, InfoIcon, LinkIcon, ListChecksIcon, ListIcon, MagnifyingGlassIcon, MagnifyingGlassMinusIcon, MagnifyingGlassPlusIcon, PlusIcon, SlidersHorizontalIcon, TagIcon, TrashIcon, UploadSimpleIcon, XIcon } from "./icons.tsx";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api, bytes, files, placeOf, thumb, type Choice, type Automatic, type Details, type Failed, type Group, type Kind, type Library, type Project, type Share, type Status, type Twins, type User } from "./api.ts";
 import type { Act, MenuFor } from "./FileMenu.tsx";
@@ -16,6 +16,7 @@ import { Switch } from "./Switch.tsx";
 import { Chooser } from "./Chooser.tsx";
 import { Button, fail, Lost, Mark, Note, say } from "./ui.tsx";
 import { ACCEPT, add, dropped, onArrival, useUploads } from "./uploads.ts";
+import { keepZoom, SIZES, zoomKept } from "./zoom.ts";
 
 const Browse = part(() => import("./Browse.tsx"));
 const PhoneBrowse = part(() => import("./PhoneBrowse.tsx"));
@@ -80,6 +81,8 @@ export function App({ user }: { user: User }) {
   const [sort, setSort] = useState<Sort>(begin.sort);
   const [filters, setFilters] = useState<Filters>(begin.filters);
   const [query, setQuery] = useState(begin.query);
+  const [zoom, setZoom] = useState(zoomKept);
+  const toZoom = useCallback((n: number) => { if (n in SIZES) { setZoom(n); keepZoom(n); } }, []);
   const [hits, setHits] = useState<{ of: string; ids: Set<number> } | null>(null);
   const [start, setStart] = useState<Top | null>(begin.top); // where the list begins, going back to one
   const [current, setCurrent] = useState(begin.viewer); // a file id; 0 is none
@@ -463,6 +466,8 @@ export function App({ user }: { user: User }) {
       if (mod && e.key === "a" && shown) { e.preventDefault(); many(order, true); }
       else if (mod || e.altKey) return;
       else if (e.key === "/") { e.preventDefault(); search.current?.focus(); }
+      else if (e.key === "+" || e.key === "=") toZoom(zoom + 1);
+      else if (e.key === "-") toZoom(zoom - 1);
       else if (e.key === "Escape") clear();
       else if (e.key === "F2" && view.at !== "trash" && (picked.size === 1 || !picked.size && current)) { e.preventDefault(); rename(picked.size ? [...picked][0] : current); }
       else if (e.key === "Delete" && view.at !== "trash") void discard([...picked]);
@@ -470,7 +475,7 @@ export function App({ user }: { user: User }) {
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [viewing, ask, shown, order, picked, current, favourites, view, clear, discard, favourite, many]);
+  }, [viewing, ask, shown, order, picked, current, favourites, view, clear, discard, favourite, many, zoom, toZoom]);
 
   // Uploading
 
@@ -513,7 +518,7 @@ export function App({ user }: { user: User }) {
     copied, onCopyLook: (r: Recipe) => { setCopied(r); say("Copied. Open or select other photos to paste it."); }, onPaste: () => void paste([current]),
     onDate: () => setAsk({ do: "date", ids: [current] }),
     onVersion: (edit: number) => void choose([{ file: current, edit }]),
-    onFinal: (name: string) => setAsk({ do: "final", id: current, name }),
+    onFinal: user.admin ? (name: string) => setAsk({ do: "final", id: current, name }) : undefined,
     onTrash: () => { onward(); void discard([current]); },
     onRestore: () => { onward(); hide([current]); void restore([current]); },
     onShare: () => setAsk({ do: "share", ids: [current] }), onConvert: () => setAsk({ do: "convert", ids: [current] }),
@@ -561,7 +566,7 @@ export function App({ user }: { user: User }) {
     return (
       <Suspense>
         <FileMenu key={menuFor!.n} {...menuFor!} kinds={kinds} liked={ids.every((id) => favourites.has(id))} trashed={view.at === "trash"} admin={user.admin}
-          pastes={!!copied && kinds.includes(1)} joins={ids.length > 1 && ids.length <= AT_ONCE && kinds.every((k) => k === 2)} twin={ids.length === 1 && doubled.has(ids[0])} group={"id" in view ? view.name : ""}
+          pastes={!!copied && kinds.includes(1)} joins={ids.length > 1 && ids.length <= AT_ONCE && kinds.every((k) => k === 2)} twin={ids.length === 1 && doubled.has(ids[0])} group={"id" in view ? view.name : ""} clips={!!status?.convert}
           studio={studio && ids.length <= AT_ONCE} onAct={act} onClose={(n) => setMenuFor((m) => (m?.n === n ? null : m))} />
       </Suspense>
     );
@@ -572,6 +577,12 @@ export function App({ user }: { user: User }) {
 
   const searching = !!query.trim(), waste = trash && view.at === "trash" ? trash.id.filter((id) => !gone.has(id)) : [], bare = view.at === "all" && !searching && !narrowed;
   const name = searching ? `“${query.trim()}”` : "name" in view ? view.name : view.at === "folder" ? view.folder.split("/").pop() : view.at === "trash" ? "Trash" : view.at === "favourites" ? "Favourites" : "All files";
+  const zooms = (
+    <div className="zoom" role="group" aria-label="Picture size">
+      <Button look="icon" aria-label="Smaller pictures" title="Smaller pictures (-)" disabled={!zoom} onClick={() => toZoom(zoom - 1)}><MagnifyingGlassMinusIcon /></Button>
+      <Button look="icon" aria-label="Larger pictures" title="Larger pictures (+)" disabled={zoom === SIZES.length - 1} onClick={() => toZoom(zoom + 1)}><MagnifyingGlassPlusIcon /></Button>
+    </div>
+  );
   const title = (!!lib?.id.length || view.at === "trash") && (
     <div className={bare ? "title bare" : "title"}>
       {!bare && <><h1>{name}</h1><p>{files(order.length)}{total > 0 && `, ${bytes(total)}`}</p></>}
@@ -581,11 +592,12 @@ export function App({ user }: { user: User }) {
         {"id" in view && !searching && <>
           {view.at === "albums" && <Button look="small" onClick={() => setAsk({ do: "share", album: view.id, name: view.name })}>Share</Button>}
           <Button look="small" onClick={() => setAsk({ do: "rename", kind: view.at, id: view.id, name: view.name })}>Rename</Button>
-          <Button look="small" onClick={() => setAsk({ do: "remove", kind: view.at, id: view.id, name: view.name })}>Delete {view.at === "albums" ? "album" : "tag"}</Button>
+          {groups[view.at].find((g) => g.id === view.id)?.mine && <Button look="small" onClick={() => setAsk({ do: "remove", kind: view.at, id: view.id, name: view.name })}>Delete {view.at === "albums" ? "album" : "tag"}</Button>}
         </>}
       </div>}
       <div className="kinds">
         <Switch label="Show" value={kind} onChange={setKind} items={kinds} />
+        {!phone && zooms}
         <button id="rail-sort" className="btn sort" data-on={narrowed > 0 || undefined} aria-haspopup="dialog" aria-expanded={browse === "sort"} aria-label={`Sort and filter. ${ways[sort.by].name}, ${ways[sort.by].said[Number(sort.up)].toLowerCase()}${narrowed ? `, ${narrowed === 1 ? "1 filter" : `${narrowed} filters`}` : ""}`}
           onPointerDown={() => { was.current = browse; }} onClick={() => { if (was.current !== "sort") setBrowse("sort"); was.current = null; }}>
           <FunnelSimpleIcon /><span>{ways[sort.by].said[Number(sort.up)]}</span>{narrowed > 0 && <b>{narrowed}</b>}
@@ -636,7 +648,7 @@ export function App({ user }: { user: User }) {
       <div className={picking ? "app selecting" : "app"} {...drag}>
         <main>
           {lost ? <Lost title={view.at === "trash" ? "The trash did not load" : "The library did not load"} why={lost} onAgain={retry} />
-            : shown && <Grid lib={shown} order={order} heads={headings} current={at} picked={picked} favourites={favourites} twins={doubled} place={listOf(now.current)} start={start} ready={ready} where={where} onRest={note} onMany={many}
+            : shown && <Grid lib={shown} order={order} heads={headings} current={at} picked={picked} favourites={favourites} twins={doubled} zoom={zoom} onZoom={toZoom} place={listOf(now.current)} start={start} ready={ready} where={where} onRest={note} onMany={many}
                 onPress={press} onPick={pick} onTwin={compare} onOpen={open} onMove={move}
                 onMenu={(i, at, from) => { const id = shown.id[i]; showMenu(picked.has(id) ? chosen : [id], at, from); }} empty={empty} title={title} />}
         </main>
@@ -696,20 +708,20 @@ export function App({ user }: { user: User }) {
               {!phone && <Button aria-label="Convert" disabled={!picked.size} onClick={() => act("convert", chosen)}><ArrowsClockwiseIcon /><span>Convert</span></Button>}
               <Button aria-label="Trash" disabled={!picked.size} onClick={() => act("trash", chosen)}><TrashIcon /><span>Trash</span></Button>
               <Button look="icon" aria-label="More" aria-haspopup="menu" disabled={!picked.size} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); showMenu(chosen, r, e.currentTarget); }}><DotsThreeIcon /></Button>
-              {picked.size === 1 && !phone && <Button look="solid" onClick={() => act("edit", chosen)}><SlidersHorizontalIcon />Edit</Button>}
+              {picked.size === 1 && !phone && (status?.convert || shown!.k[placeOf(shown!, chosen[0])] === 1) && <Button look="solid" onClick={() => act("edit", chosen)}><SlidersHorizontalIcon />Edit</Button>}
               {studio && picked.size > 1 && picked.size <= AT_ONCE && <Button asChild look="solid"><a href={`#/studio/new?media=${chosen.join()}`}><FilmStripIcon />Studio</a></Button>}
             </>}
             <Button look="icon" aria-label="Stop selecting" onClick={clear}><XIcon /></Button>
           </div>
         )}
-        <div className={picking ? "trays up" : "trays"}><Working /><Uploads /></div>
+        <div className={picking ? "trays up" : "trays"}><Working admin={user.admin} /><Uploads /></div>
         {over && <div className="drop" aria-hidden>Drop to upload{into && ` to ${into}`}</div>}
       </div>
       {browse && (
         <Suspense>
           {phone && (browse === "lists" || browse === "more" || browse === "links")
             ? <PhoneBrowse key={browse} what={browse} {...lists} onClose={() => setBrowse((b) => (b === browse ? null : b))} more={{ onLinks: () => setBrowse("links"), trash: trash?.id.length ?? 0, onSelect: () => setSelecting(true), onSettings: () => setAsk({ do: "settings" }), onBackup: () => setAsk({ do: "backup" }) }} />
-            : browse === "sort" ? <Sorting sort={sort} onSort={setSort} filters={filters} onFilters={setFilters} extra={extra} count={order.length} phone={phone} onClose={() => setBrowse((b) => (b === "sort" ? null : b))} />
+            : browse === "sort" ? <Sorting sort={sort} onSort={setSort} filters={filters} onFilters={setFilters} extra={extra} count={order.length} phone={phone} zoom={zooms} onClose={() => setBrowse((b) => (b === "sort" ? null : b))} />
             : browse !== "lists" && browse !== "more" && <Browse key={browse} section={browse} {...lists} onClose={() => setBrowse((b) => (b === browse ? null : b))} />}
         </Suspense>
       )}
@@ -785,7 +797,7 @@ function Uploads() {
   return u && <Suspense>{u.open ? <UploadScreen u={u} /> : <Tray u={u} />}</Suspense>;
 }
 
-function Working() {
+function Working({ admin }: { admin: boolean }) {
   const q = useJobs();
-  return q.jobs.length > 0 && <Suspense><Work {...q} /></Suspense>;
+  return q.jobs.length > 0 && <Suspense><Work {...q} admin={admin} /></Suspense>;
 }

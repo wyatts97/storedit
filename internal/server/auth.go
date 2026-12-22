@@ -81,13 +81,14 @@ func (s *Server) signedIn(r *http.Request) (user, bool) {
 	}
 	var u user
 	var used int64
-	err = s.Store.R.QueryRowContext(r.Context(), `SELECT u.id, u.name, u.admin, s.used FROM sessions s JOIN users u ON u.id = s.user WHERE s.hash = ?`, h[:]).
-		Scan(&u.ID, &u.Name, &u.Admin, &used)
+	var on string
+	err = s.Store.R.QueryRowContext(r.Context(), `SELECT u.id, u.name, u.admin, s.used, s.device FROM sessions s JOIN users u ON u.id = s.user WHERE s.hash = ?`, h[:]).
+		Scan(&u.ID, &u.Name, &u.Admin, &used, &on)
 	if err != nil || now.Unix()-used > int64(staySigned.Seconds()) {
 		return user{}, false
 	}
-	if now.Unix()-used > 24*3600 {
-		if _, err := s.Store.W.ExecContext(r.Context(), `UPDATE sessions SET used = ? WHERE hash = ?`, now.Unix(), h[:]); err != nil {
+	if now.Unix()-used > 24*3600 || on == "" && device(r) != "" {
+		if _, err := s.Store.W.ExecContext(r.Context(), `UPDATE sessions SET used = ?, device = ? WHERE hash = ?`, now.Unix(), device(r), h[:]); err != nil {
 			log.Printf("session: %v", err)
 		}
 		s.copying.visits.Add(1)
@@ -228,7 +229,7 @@ func (s *Server) guess(w http.ResponseWriter, r *http.Request, message string, c
 func (s *Server) signIn(w http.ResponseWriter, r *http.Request, u user) {
 	token := rand.Text() + rand.Text()
 	h := sha256.Sum256([]byte(token))
-	if _, err := s.Store.W.ExecContext(r.Context(), `INSERT INTO sessions (hash, user, used) VALUES (?, ?, ?)`, h[:], u.ID, time.Now().Unix()); err != nil {
+	if _, err := s.Store.W.ExecContext(r.Context(), `INSERT INTO sessions (hash, user, used, device) VALUES (?, ?, ?, ?)`, h[:], u.ID, time.Now().Unix(), device(r)); err != nil {
 		fail(w, err)
 		return
 	}
@@ -362,21 +363,31 @@ func checkPassword(p string) error {
 	return nil
 }
 
-func addUser(ctx context.Context, st *store.Store, name, password string, admin, first bool) (user, error) {
+func userName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > 60 {
-		return user{}, problem("Enter a name of up to 60 characters.")
+		return "", problem("Enter a name of up to 60 characters.")
+	}
+	return name, nil
+}
+
+const nameTaken = problem("Someone already uses that name.")
+
+func addUser(ctx context.Context, st *store.Store, name, password string, admin, first bool) (user, error) {
+	name, err := userName(name)
+	if err != nil {
+		return user{}, err
 	}
 	if err := checkPassword(password); err != nil {
 		return user{}, err
 	}
 	u := user{Name: name, Admin: admin}
 	// One statement, so two first visitors cannot both become the owner.
-	err := st.W.QueryRowContext(ctx, `INSERT INTO users (name, pass, admin, created)
+	err = st.W.QueryRowContext(ctx, `INSERT INTO users (name, pass, admin, created)
 		SELECT ?, ?, ?, ? WHERE NOT ? OR NOT EXISTS (SELECT 1 FROM users) ON CONFLICT (name) DO NOTHING RETURNING id`,
 		name, newHash(password), admin, time.Now().Unix(), first).Scan(&u.ID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return user{}, problem("Someone already uses that name.")
+		return user{}, nameTaken
 	}
 	return u, err
 }
@@ -417,10 +428,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 
 // setPassword also signs the account out everywhere but here.
 func (s *Server) setPassword(w http.ResponseWriter, r *http.Request, id int64, password string) {
-	var here [32]byte
-	if c, err := r.Cookie(cookie); err == nil {
-		here = sha256.Sum256([]byte(c.Value))
-	}
+	here := thisOne(r)
 	err := s.tx(r.Context(), func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`UPDATE users SET pass = ? WHERE id = ?`, newHash(password), id); err != nil {
 			return err
@@ -463,7 +471,112 @@ func (s *Server) removePerson(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "You cannot remove your own account.", http.StatusUnprocessableEntity)
 		return
 	}
-	s.exec(w, r, `DELETE FROM users WHERE id = ?`, id)
+	s.exec(w, r, `DELETE FROM users WHERE id = ? AND `+adminLeft, id, id)
+	s.forget()
+}
+
+// adminLeft holds while there is an admin besides user ?. Two admins could take
+// each other out at the same moment.
+const adminLeft = `EXISTS (SELECT 1 FROM users WHERE admin AND id <> ?)`
+
+// changePerson gives someone another name, or makes them an admin or not.
+func (s *Server) changePerson(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name  string
+		Admin bool
+	}
+	if !read(w, r, &in) {
+		return
+	}
+	name, err := userName(in.Name)
+	if err != nil {
+		refuse(w, err)
+		return
+	}
+	id := number(r, "id")
+	if id == who(r).ID && !in.Admin {
+		refuse(w, problem("You cannot take the admin right from yourself. Another admin can."))
+		return
+	}
+	err = s.tx(r.Context(), func(tx *sql.Tx) error {
+		var was string
+		if err := tx.QueryRow(`SELECT name FROM users WHERE id = ?`, id).Scan(&was); err != nil {
+			return err
+		}
+		var taken bool
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM users WHERE name = ? AND id <> ?)`, name, id).Scan(&taken); err != nil {
+			return err
+		}
+		if taken {
+			return nameTaken
+		}
+		res, err := tx.Exec(`UPDATE users SET name = ?, admin = ? WHERE id = ? AND (? OR `+adminLeft+`)`, name, in.Admin, id, in.Admin, id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return problem("There has to be an admin.")
+		}
+		// What they made says who made it.
+		if _, err = tx.Exec(`UPDATE edits SET by = ? WHERE by = ?`, name, was); err == nil {
+			_, err = tx.Exec(`UPDATE shares SET by = ? WHERE owner = ?`, name, id)
+		}
+		return err
+	})
+	s.forget()
+	if err != nil {
+		refuse(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Devices
+
+// device says what someone is signed in on: Chrome on Windows.
+func device(r *http.Request) string {
+	agent := r.UserAgent()
+	first := func(l ...string) string { // of pairs: what to look for, and what it is called
+		for n := 0; n < len(l); n += 2 {
+			if strings.Contains(agent, l[n]) {
+				return l[n+1]
+			}
+		}
+		return ""
+	}
+	browser := first("Edg", "Edge", "OPR/", "Opera", "SamsungBrowser", "Samsung Internet", "Firefox/", "Firefox", "FxiOS", "Firefox", "CriOS", "Chrome", "Chrome/", "Chrome", "Safari/", "Safari")
+	on := first("iPhone", "iPhone", "iPad", "iPad", "Android", "Android", "Windows", "Windows", "Macintosh", "Mac", "CrOS", "Chromebook", "Linux", "Linux")
+	if browser == "" || on == "" {
+		return browser + on
+	}
+	return browser + " on " + on
+}
+
+// thisOne is the session of whoever asks.
+func thisOne(r *http.Request) (h [32]byte) {
+	if c, err := r.Cookie(cookie); err == nil {
+		h = sha256.Sum256([]byte(c.Value))
+	}
+	return
+}
+
+func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) {
+	type signed struct {
+		ID   string `json:"id"`
+		Name string `json:"name"` // empty if it is not known
+		Used int64  `json:"used"` // to the day
+		Here bool   `json:"here"`
+	}
+	here := thisOne(r)
+	list(w, r, s.Store.R, func(rows *sql.Rows) (x signed, err error) { err = rows.Scan(&x.ID, &x.Name, &x.Used, &x.Here); return },
+		`SELECT substr(hex(hash), 1, 16), device, used, hash = ?1 FROM sessions WHERE user = ?2 AND used > ?3 ORDER BY hash = ?1 DESC, used DESC`,
+		here[:], who(r).ID, time.Now().Add(-staySigned).Unix())
+}
+
+// removeDevice signs someone out on one of their devices, or on all but this one.
+func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) {
+	here := thisOne(r)
+	s.exec(w, r, `DELETE FROM sessions WHERE user = ?1 AND CASE WHEN ?2 = '' THEN hash <> ?3 ELSE substr(hex(hash), 1, 16) = ?2 END`, who(r).ID, r.PathValue("id"), here[:])
 	s.forget()
 }
 

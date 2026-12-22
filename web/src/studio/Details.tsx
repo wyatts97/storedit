@@ -7,7 +7,7 @@ import { Button } from "../ui.tsx";
 import { change, detach, end, find, length, pace, rate, trackOf, type Blend, type Clip, type Project, type Words } from "./project.ts";
 import { fonts, setWords, shapes, single, timecode, type History, type Medium } from "./state.ts";
 
-interface Props { h: History; p: Project; picked: ReadonlySet<string>; media: ReadonlyMap<number, Medium>; writing: number; onShape: () => void; onDelete: () => void }
+interface Props { h: History; p: Project; picked: ReadonlySet<string>; media: ReadonlyMap<number, Medium>; writing: number; onShape: () => void; onDelete?: () => void }
 
 /** What can be changed about the chosen clip, or about the project when there is none. */
 export function Details({ h, p, picked, media, writing, onShape, onDelete }: Props) {
@@ -25,7 +25,7 @@ export function Details({ h, p, picked, media, writing, onShape, onDelete }: Pro
       <dl className="keys">
         {[["Space", "Play or pause"], ["S", "Split"], ["Del", "Delete"], ["Shift Del", "Delete and close the gap"], ["← →", "One frame"], ["Ctrl D", "Duplicate"], ["Alt drag", "Copy a clip"], ["Ctrl wheel", "Zoom"]].map(([k, t]) => <div key={k}><dt>{k}</dt><dd>{t}</dd></div>)}
       </dl>
-      <Button look="small" className="last" onClick={onDelete}>Delete project</Button>
+      {onDelete && <Button look="small" className="last" onClick={onDelete}>Delete project</Button>}
     </>
   );
 }

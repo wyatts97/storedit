@@ -1,5 +1,5 @@
 /* The page a share link opens. The colours are the app's own, in web/src/style.css. */
-:root { --bg: #0b0b0c; --raise: #2a2a2d; --edge: #47474c; --text: #eeeeef; --dim: #a2a2a7; --accent: #d97757; --ink: #e58a6b; color-scheme: dark; }
+:root { --bg: #0b0b0c; --raise: #2a2a2d; --edge: #6d6d74; --text: #eeeeef; --dim: #a2a2a7; --accent: #d97757; --ink: #e58a6b; color-scheme: dark; }
 *, ::before, ::after { box-sizing: border-box; }
 * { margin: 0; }
 body { min-height: 100dvh; background: var(--bg); color: var(--text); font: 15px/1.45 "Hanken Grotesk", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
@@ -11,6 +11,8 @@ svg.line { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-w
 h1 { font-size: 21px; font-weight: 650; letter-spacing: -0.02em; overflow-wrap: anywhere; }
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: none; height: 44px; padding: 0 17px 0 14px; border-radius: 14px; background: var(--raise); color: var(--text); font-weight: 550; text-decoration: none; }
+.btn span { display: flex; align-items: baseline; gap: 7px; }
+.btn small { color: var(--dim); font-size: 13px; font-weight: 500; }
 .btn.solid { background: var(--accent); color: #190d07; font-weight: 650; }
 
 header { display: flex; align-items: center; gap: 11px; min-height: 72px; padding: 14px 20px; }
@@ -67,3 +69,4 @@ dialog nav button:disabled { visibility: hidden; }
   .wall a { flex-basis: calc(var(--r) * 130px); }
   dialog nav { display: none; }
 }
+@media (max-width: 350px) { header .btn small { display: none; } }

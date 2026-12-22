@@ -3,7 +3,7 @@ import { Dialog } from "@ark-ui/react/dialog";
 import { Progress } from "@ark-ui/react/progress";
 import { Switch as Toggle } from "@ark-ui/react/switch";
 import { useEffect, useRef, useState, type FC, type ReactNode, type SVGProps } from "react";
-import { api, bytes, dayShort, files, type Automatic, type Copies, type Importing, type Layout, type SaveTo, type Status, type Twins, type User } from "./api.ts";
+import { api, bytes, dayShort, files, type Automatic, type Copies, type Device, type Importing, type Layout, type SaveTo, type Status, type Twins, type User } from "./api.ts";
 import { Choice } from "./Choice.tsx";
 import { Rules } from "./Convert.tsx";
 import { DuplicateSettings } from "./Duplicates.tsx";
@@ -182,6 +182,10 @@ function DatabaseCopies() {
 }
 
 function Account({ user }: { user: User }) {
+  const [on, setOn] = useState<Device[]>([]);
+  const { run, error } = useAction();
+  useEffect(() => { void run(() => api.devices().then(setOn)); /* once */ }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const out = (id?: string) => void run(async () => { await api.removeDevice(id); setOn(await api.devices()); });
   return (
     <>
       <Card>
@@ -197,6 +201,16 @@ function Account({ user }: { user: User }) {
           </Form>
         </Fold>
       </Card>
+      <h3>Signed in on</h3>
+      {error}
+      {on.length > 0 && <Card>
+        {on.map((d) => (
+          <Row key={d.id} name={d.name || "Unknown device"} hint={d.here ? "This device" : `Last used ${dayShort(d.used)}`}>
+            {!d.here && <Button look="soft small" aria-label={`Sign out ${d.name || "unknown device"}, last used ${dayShort(d.used)}`} onClick={() => out(d.id)}>Sign out</Button>}
+          </Row>
+        ))}
+        {on.length > 2 && <Row name="All other devices"><Button look="soft small" aria-label="Sign out all other devices" onClick={() => out()}>Sign out</Button></Row>}
+      </Card>}
     </>
   );
 }
@@ -267,17 +281,17 @@ function Converting({ status }: { status: Status | null }) {
 }
 
 /** A form that empties itself when it has worked. */
-function Form({ button, act, children }: { button: string; act: (v: (k: string) => string) => Promise<unknown>; children: ReactNode }) {
+function Form({ button, keep, beside, act, children }: { button: string; /** Leaves what was typed. */ keep?: boolean; /** Goes next to the button. */ beside?: ReactNode; act: (v: (k: string) => string) => Promise<unknown>; children: ReactNode }) {
   const { busy, run, error } = useAction();
   return (
     <form className="stack" onSubmit={(e) => {
       e.preventDefault();
       const form = e.currentTarget, f = new FormData(form);
-      void run(() => act((k) => String(f.get(k) ?? ""))).then((ok) => { if (ok) form.reset(); });
+      void run(() => act((k) => String(f.get(k) ?? ""))).then((ok) => { if (ok && !keep) form.reset(); });
     }}>
       {children}
       {error}
-      <div><Button type="submit" look="soft" busy={busy}>{button}</Button></div>
+      <div className="row2"><Button type="submit" look="soft" busy={busy}>{button}</Button>{beside}</div>
     </form>
   );
 }
@@ -358,9 +372,17 @@ function FromImmich({ onDone }: { onDone: () => void }) {
   );
 }
 
+const Admin = ({ on }: { on?: boolean }) => (
+  <Checkbox.Root name="admin" defaultChecked={on}>
+    <Checkbox.Control><Checkbox.Indicator><CheckIcon /></Checkbox.Indicator></Checkbox.Control>
+    <Checkbox.Label>Admin: can manage people, delete for good and change what others made</Checkbox.Label>
+    <Checkbox.HiddenInput />
+  </Checkbox.Root>
+);
+
 function People({ user }: { user: User }) {
   const [people, setPeople] = useState<User[]>([]);
-  const [sure, setSure] = useState(0);
+  const [open, setOpen] = useState(0), [sure, setSure] = useState(false); // whose name and rights are being changed
   const { run, error } = useAction();
   const load = () => api.people().then(setPeople);
   useEffect(() => { void run(load); /* once */ }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -373,9 +395,20 @@ function People({ user }: { user: User }) {
           <li key={p.id}>
             <i className="face" aria-hidden>{p.name.slice(0, 1)}</i>
             <span><b>{p.name}</b>{p.admin && <small>Admin</small>}</span>
-            {p.id !== user.id && (sure === p.id
-              ? <Button look="danger small" onClick={() => void run(async () => { await api.removePerson(p.id); await load(); })}>Remove {p.name}</Button>
-              : <Button look="small" onClick={() => setSure(p.id)}>Remove</Button>)}
+            <Button look="small" aria-label={`Change ${p.name}`} aria-expanded={open === p.id} onClick={() => { setSure(false); setOpen(open === p.id ? 0 : p.id); }}>{open === p.id ? "Close" : "Change"}</Button>
+            {open === p.id && (
+              <Form button="Save" keep beside={p.id !== user.id && (sure
+                ? <Button look="danger" onClick={() => void run(async () => { await api.removePerson(p.id); await load(); setOpen(0); })}>Remove {p.name}</Button>
+                : <Button onClick={() => setSure(true)}>Remove person</Button>)} act={async (v) => {
+                await api.changePerson(p.id, v("name"), p.id === user.id ? p.admin : v("admin") === "on");
+                if (p.id === user.id) location.reload(); // the name is shown all over
+                await load();
+                setOpen(0);
+              }}>
+                <TextField label="Name" name="name" required maxLength={60} autoComplete="off" defaultValue={p.name} />
+                {p.id !== user.id && <Admin on={p.admin} />}
+              </Form>
+            )}
           </li>
         ))}
       </ul>
@@ -393,11 +426,7 @@ function People({ user }: { user: User }) {
         <Form button="Add person" act={async (v) => { await api.addPerson(v("name"), v("password"), v("admin") === "on"); say(`Added ${v("name")}`); await load(); }}>
           <TextField label="Name" name="name" required maxLength={60} autoComplete="off" />
           <PasswordField label="Password" help="At least 10 characters." name="password" required minLength={10} autoComplete="new-password" />
-          <Checkbox.Root name="admin">
-            <Checkbox.Control><Checkbox.Indicator><CheckIcon /></Checkbox.Indicator></Checkbox.Control>
-            <Checkbox.Label>Admin: can manage people and delete uploads forever</Checkbox.Label>
-            <Checkbox.HiddenInput />
-          </Checkbox.Root>
+          <Admin />
         </Form>
       </Fold>
       </Card>

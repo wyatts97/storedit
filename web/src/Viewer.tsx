@@ -3,11 +3,17 @@ import { Portal } from "@ark-ui/react/portal";
 import { ArrowLeftIcon, ArrowsOutIcon, CameraIcon, CaretLeftIcon, CaretRightIcon, DownloadSimpleIcon, HeartStraightIcon, InfoIcon, SidebarSimpleIcon, SlidersHorizontalIcon, TrashIcon, XIcon } from "./icons.tsx";
 import { memo, Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { api, dayName, dayShort, original, preview, sheet, thumb, type Library } from "./api.ts";
+import { useAbout } from "./About.tsx";
 import { Details, type PanelProps } from "./Panel.tsx";
 import { drop, useJobs } from "./jobs.ts";
 import { menuFirst, Player } from "./player/index.tsx";
 import { part } from "./parts.tsx";
 import { Button, fail, say } from "./ui.tsx";
+
+const TWICE = 300; // milliseconds between the two taps of a double tap
+const CLOSER = 2.5; // how much larger that makes a photo
+const GLIDE = 200; // milliseconds a swiped picture takes to get there, as in style.css
+const still = matchMedia("(prefers-reduced-motion: reduce)");
 
 const opening = () => import("./edit/Editor.tsx");
 const Editor = part(opening);
@@ -25,14 +31,16 @@ interface Props extends PanelProps {
   onSaved: () => Promise<unknown>;
 }
 
-/** One opened file. Arrow keys, a swipe or the strip below move on; clicking a photo shows its real pixels. */
+/** One opened file. Arrow keys, a swipe or the strip below move on; clicking a photo shows its real pixels, and tapping it twice brings it closer. */
 export default function Viewer({ order, phone, onMove, onClose, onInfo, editing, onEditing, leaving, onSaved, ...rest }: Props) {
   const edit = () => onEditing(true), details = { ...rest, onEdit: edit };
   const { lib, i, favourite, trashed, onFavourite, onTrash } = rest;
   const at = order.indexOf(i), id = lib.id[i], video = lib.k[i] === 2;
   const before = at > 0 ? order[at - 1] : -1, after = at >= 0 && at < order.length - 1 ? order[at + 1] : -1;
-  const [zoom, setZoom] = useState<{ id: number; x: number; y: number } | null>(null);
+  const [zoom, setZoom] = useState<{ id: number; x: number; y: number; /** Not its real pixels but this size, on a touch screen. */ size?: { width: number; height: number } } | null>(null);
   const close = zoom?.id === id ? zoom : null;
+  const { item } = useAbout(lib, phone ? i : -1, false, rest.changes); // elsewhere the details beside it know
+  const editable = !trashed && item?.editable !== false;
   const box = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false); // without the details
 
@@ -43,15 +51,36 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
 
   useEffect(() => { opening().catch(() => {}); }, []); // so Edit opens at once
 
-  const down = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  // A swipe takes the picture along, with the next one beside it.
+  const [touched, setTouched] = useState(false), going = useRef(0), tapped = useRef({ at: 0, x: 0, y: 0 });
+  const shift = (x: number, glide = false) => {
+    const b = box.current;
+    if (!b) return;
+    b.toggleAttribute("data-glide", glide);
+    if (x || glide) b.style.setProperty("--x", `${x}px`); else b.style.removeProperty("--x");
+  };
+  useLayoutEffect(() => { clearTimeout(going.current); going.current = 0; shift(0); }, [id]);
+  useEffect(() => () => clearTimeout(going.current), []);
+  const down = useRef<{ x: number; y: number; moved: boolean; across?: boolean } | null>(null);
   const swipe = {
     onPointerDown: (e: React.PointerEvent) => {
       const controls = (e.target as Element).closest(".player") && !(e.target as Element).matches("video, .media-container, .trouble, .trouble p");
-      down.current = controls ? null : { x: e.clientX, y: e.clientY, moved: false };
+      down.current = controls || going.current || !e.isPrimary ? null : { x: e.clientX, y: e.clientY, moved: false };
     },
     onPointerMove: (e: React.PointerEvent) => {
       const d = down.current;
-      if (!d || e.pointerType !== "mouse") return;
+      if (!d) return;
+      if (e.pointerType !== "mouse") {
+        const dx = e.clientX - d.x, dy = e.clientY - d.y;
+        if (close || (visualViewport?.scale ?? 1) > 1.05) return;
+        if (!d.across && Math.hypot(dx, dy) > 8) {
+          if (Math.abs(dx) < Math.abs(dy)) { down.current = null; return; }
+          d.across = true;
+          setTouched(true);
+        }
+        if (d.across) shift((dx < 0 ? after : before) < 0 ? dx / 4 : dx); // it gives way a little where there is nothing more
+        return;
+      }
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) d.moved = true;
       if (close && e.buttons) box.current!.scrollBy(-e.movementX, -e.movementY);
     },
@@ -59,23 +88,43 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
       const d = down.current;
       if (!d || e.pointerType === "mouse" || (visualViewport?.scale ?? 1) > 1.05) return;
       const dx = e.clientX - d.x, dy = e.clientY - d.y;
-      if (Math.abs(dx) < 60 || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
+      if (!d.across) {
+        if (!video && Math.hypot(dx, dy) < 10) tap(e);
+        return;
+      }
+      down.current = null;
       const to = dx < 0 ? after : before;
-      if (to >= 0) onMove(to);
+      if (Math.abs(dx) < 60 || to < 0) { shift(0, true); return; }
+      shift(Math.sign(dx) * box.current!.clientWidth, true);
+      going.current = window.setTimeout(onMove, still.matches ? 0 : GLIDE, to);
     },
+    onPointerCancel: () => { if (down.current?.across) shift(0, true); down.current = null; },
+  };
+  /** Where in the picture a spot on the screen is, from 0 to 1, and how large the picture is there. */
+  const spot = (e: { clientX: number; clientY: number }, r: DOMRect) => {
+    const shape = lib.r[i] / 1000, w = Math.min(r.width, r.height * shape), h = w / shape;
+    const part = (p: number) => Math.min(1, Math.max(0, p));
+    return { w, h, x: part((e.clientX - r.left - (r.width - w) / 2) / w), y: part((e.clientY - r.top - (r.height - h) / 2) / h) };
+  };
+  const tap = (e: React.PointerEvent) => {
+    const t = tapped.current, twice = e.timeStamp - t.at < TWICE && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 40;
+    tapped.current = { at: twice ? 0 : e.timeStamp, x: e.clientX, y: e.clientY };
+    if (!twice) return;
+    if (close) { setZoom(null); return; }
+    const { w, h, x, y } = spot(e, box.current!.getBoundingClientRect());
+    setZoom({ id, x, y, size: { width: w * CLOSER, height: h * CLOSER } });
   };
   const toggle = (e: React.MouseEvent<HTMLImageElement>) => {
-    if (down.current?.moved || (e.nativeEvent as PointerEvent).pointerType === "touch") return; // fingers pinch instead
+    if (down.current?.moved || (e.nativeEvent as PointerEvent).pointerType !== "mouse") return; // fingers tap twice instead
     if (close) { setZoom(null); return; }
     // Keep the spot that was clicked under the pointer.
-    const r = e.currentTarget.getBoundingClientRect(), shape = lib.r[i] / 1000;
-    const w = Math.min(r.width, r.height * shape), h = w / shape;
-    const part = (p: number) => Math.min(1, Math.max(0, p));
-    setZoom({ id, x: part((e.clientX - r.left - (r.width - w) / 2) / w), y: part((e.clientY - r.top - (r.height - h) / 2) / h) });
+    const { x, y } = spot(e, e.currentTarget.getBoundingClientRect());
+    setZoom({ id, x, y });
   };
   const place = () => {
     const b = box.current;
-    if (!b || !close) return;
+    if (!b) return;
+    if (!close) { b.scrollTo(0, 0); return; } // or the pictures beside it would show
     b.scrollLeft = close.x * (b.scrollWidth - b.clientWidth);
     b.scrollTop = close.y * (b.scrollHeight - b.clientHeight);
   };
@@ -86,7 +135,7 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
     if (e.key === "ArrowRight" && after >= 0) onMove(after);
     else if (e.key === "ArrowLeft" && before >= 0) onMove(before);
     else if (e.key === "f" && !trashed) onFavourite();
-    else if (e.key === "e" && !trashed) edit();
+    else if (e.key === "e" && !trashed) { if (!phone) document.querySelector<HTMLElement>(".side .edit")?.click(); else if (editable) edit(); }
     else if (e.key === "Delete" && !trashed) onTrash();
     else if (e.key === "F2" && !trashed) document.querySelector<HTMLElement>(".side [data-part=edit-trigger]")?.click();
     else if (e.key === "i") { if (phone) onInfo(); else setWide(!wide); }
@@ -125,7 +174,7 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
               <div className="top">
                 <Button look="icon" aria-label="Close" onClick={onClose}><XIcon /></Button>
                 <strong>{dayShort(lib.t[i])}</strong>
-                {!trashed && <Button look="icon" aria-label="Edit" onClick={edit}><SlidersHorizontalIcon /></Button>}
+                {editable && <Button look="icon" aria-label="Edit" onClick={edit}><SlidersHorizontalIcon /></Button>}
                 {like}{download}{bin}
                 <Button look="icon" aria-label="Details" onClick={onInfo}><InfoIcon /></Button>
               </div>
@@ -140,9 +189,11 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
               {video
                 ? <Player src={original(lib, i)} poster={thumb(lib, i)} sheet={sheet(lib, i)} download={`/api/file/${id}?download=1`} autoPlay />
                 : close
-                  ? <img key={`${id} close`} src={original(lib, i)} alt="" draggable={false} onLoad={place} onClick={toggle} />
+                  ? <img key={`${id} close`} src={original(lib, i)} alt="" draggable={false} onLoad={close.size ? undefined : place} onClick={toggle}
+                      style={close.size && { ...close.size, backgroundImage: `url(${preview(lib, i)})` }} onError={(e) => { const p = preview(lib, i); if (!e.currentTarget.src.endsWith(p)) e.currentTarget.src = p; }} />
                   : <img key={preview(lib, i)} src={preview(lib, i)} alt="" draggable={false} onClick={toggle} style={{ backgroundImage: `url(${thumb(lib, i)})` }}
                       onError={(e) => { const o = original(lib, i); if (!e.currentTarget.src.endsWith(o)) e.currentTarget.src = o; }} />}
+              {touched && !close && [before, after].map((n, k) => n >= 0 && <img key={`${lib.id[n]} beside`} className="beside" data-after={k || undefined} src={lib.k[n] === 1 ? preview(lib, n) : thumb(lib, n)} alt="" draggable={false} style={{ backgroundImage: `url(${thumb(lib, n)})` }} onError={(e) => { e.currentTarget.hidden = true; }} />)}
             </div>
             {!phone && <>
               <div className="tools">

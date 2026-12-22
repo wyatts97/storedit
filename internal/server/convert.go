@@ -30,6 +30,7 @@ type conversion struct {
 	Video *clip.Want `json:"video,omitempty"`
 	Photo *clip.Want `json:"photo,omitempty"`
 	Album string     `json:"album,omitempty"` // where copies go as well
+	Owner int64      `json:"owner,omitempty"` // who makes the album, if it is new
 }
 
 func (c conversion) check(ready bool) error {
@@ -62,6 +63,7 @@ func (s *Server) convert(w http.ResponseWriter, r *http.Request) {
 		refuse(w, err)
 		return
 	}
+	in.Owner = who(r).ID
 	body, _ := json.Marshal(in.conversion)
 	res, err := s.Store.W.ExecContext(context.WithoutCancel(r.Context()), `INSERT INTO jobs (kind, file, body, name)
 		SELECT 'convert', f.id, ?, coalesce(nullif(f.label, ''), f.name) FROM json_each(?) j JOIN files f ON f.id = j.value
@@ -113,7 +115,7 @@ func (s *Server) convertOne(ctx context.Context, i Item, in conversion, tmp func
 	if in.Album == "" {
 		return nil
 	}
-	_, err := s.Store.W.ExecContext(context.WithoutCancel(ctx), `INSERT INTO albums (name, created) VALUES (?, unixepoch()) ON CONFLICT (name) DO NOTHING`, in.Album)
+	_, err := s.Store.W.ExecContext(context.WithoutCancel(ctx), `INSERT INTO albums (name, owner, created) VALUES (?, ?, unixepoch()) ON CONFLICT (name) DO NOTHING`, in.Album, in.Owner)
 	if err == nil {
 		_, err = s.Store.W.ExecContext(context.WithoutCancel(ctx), `INSERT OR IGNORE INTO album_files (album, file) SELECT id, ? FROM albums WHERE name = ?`, id, in.Album)
 	}
@@ -318,7 +320,8 @@ func (s *Server) applyRules(ctx context.Context) (again time.Duration, err error
 }
 
 // renameFile gives a file another name. One in Storedit's own folder is renamed
-// on disk. One in the owner's media folder is only called something else here.
+// on disk by an admin. One in the owner's media folder is only called something else
+// here, and so is any file that someone else renames.
 func (s *Server) renameFile(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Name string }
 	if !read(w, r, &in) {
@@ -343,7 +346,7 @@ func (s *Server) renameFile(w http.ResponseWriter, r *http.Request) {
 	ctx := context.WithoutCancel(r.Context())
 	// Files in the media folder are renamed on disk only in live mode. While a scan
 	// runs it would take the file for another one, so then only the shown name changes.
-	if (i.Root == store.Uploads || s.Live) && s.scanMu.TryLock() {
+	if who(r).Admin && (i.Root == store.Uploads || s.Live) && s.scanMu.TryLock() {
 		defer s.scanMu.Unlock()
 		if disk, err = s.renameOnDisk(i, cleanName(name)); err != nil {
 			refuse(w, problem("The file cannot be renamed while it is in use. Try again in a moment."))

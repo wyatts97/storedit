@@ -26,7 +26,7 @@ export default function Editor(p: EditorProps) {
   const [item, setItem] = useState<Item | null>(null);
   useEffect(() => {
     const c = new AbortController();
-    api.item(id, c.signal).then(setItem, (e) => { if (!c.signal.aborted) { fail(e); p.onClose(); } });
+    api.item(id, c.signal).then((x) => { if (x.editable) setItem(x); else { say("This file cannot be edited"); p.onClose(); } }, (e) => { if (!c.signal.aborted) { fail(e); p.onClose(); } });
     return () => c.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);

@@ -42,6 +42,8 @@ type share struct {
 	Count     int     `json:"count"`
 	First     int64   `json:"first"`   // a file to show it by
 	Waiting   []int64 `json:"waiting"` // videos whose copy is not there yet
+	owner     int64
+	Mine      bool `json:"mine"` // whether this person can change it
 }
 
 const alive = `(s.ends = 0 OR s.ends > unixepoch())`
@@ -53,10 +55,10 @@ const inShare = `(f.id IN (SELECT file FROM share_files WHERE share = ?1)
 const visible = ` LEFT JOIN share_files p ON p.share = ?1 AND p.file = f.id WHERE ` + inShare + `
 	ORDER BY p.pos, f.taken DESC, f.id DESC LIMIT 2000`
 
-const shares = `SELECT s.id, s.token, s.name, coalesce(s.album, 0), s.pass, s.ends, s.originals, s.by, s.made, s.views FROM shares s`
+const shares = `SELECT s.id, s.token, s.name, coalesce(s.album, 0), s.pass, s.ends, s.originals, s.by, s.made, s.views, s.owner FROM shares s`
 
 func scanShare(rows *sql.Rows) (x share, err error) {
-	err = rows.Scan(&x.ID, &x.Token, &x.Name, &x.Album, &x.pass, &x.Ends, &x.Originals, &x.By, &x.Made, &x.Views)
+	err = rows.Scan(&x.ID, &x.Token, &x.Name, &x.Album, &x.pass, &x.Ends, &x.Originals, &x.By, &x.Made, &x.Views, &x.owner)
 	x.Locked = x.pass != ""
 	return
 }
@@ -140,8 +142,12 @@ func (s *Server) listShares(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	now := time.Now().Unix()
-	reply(w, slices.DeleteFunc(slices.Clone(l), func(x share) bool { return x.Ends > 0 && x.Ends <= now }))
+	now, u := time.Now().Unix(), who(r)
+	l = slices.DeleteFunc(slices.Clone(l), func(x share) bool { return x.Ends > 0 && x.Ends <= now }) // everyone gets the same list
+	for n := range l {
+		l[n].Mine = u.Admin || l[n].owner == u.ID
+	}
+	reply(w, l)
 }
 
 // terms are the parts of a link that can be changed later. Nil leaves one as it is.
@@ -198,8 +204,8 @@ func (s *Server) addShare(w http.ResponseWriter, r *http.Request) {
 		ends = *in.Ends
 	}
 	err = s.tx(ctx, func(tx *sql.Tx) error {
-		if err := tx.QueryRow(`INSERT INTO shares (token, name, album, pass, ends, originals, by, made) VALUES (?, ?, nullif(?, 0), ?, ?, ?, ?, unixepoch()) RETURNING id`,
-			token, name, in.Album, pass, ends, in.Originals != nil && *in.Originals, who(r).Name).Scan(&id); err != nil {
+		if err := tx.QueryRow(`INSERT INTO shares (token, name, album, pass, ends, originals, by, owner, made) VALUES (?, ?, nullif(?, 0), ?, ?, ?, ?, ?, unixepoch()) RETURNING id`,
+			token, name, in.Album, pass, ends, in.Originals != nil && *in.Originals, who(r).Name, who(r).ID).Scan(&id); err != nil {
 			return err
 		}
 		if in.Album != 0 {
@@ -219,24 +225,24 @@ func (s *Server) addShare(w http.ResponseWriter, r *http.Request) {
 		refuse(w, err)
 		return
 	}
-	s.answerShare(ctx, w, id)
+	s.answerShare(ctx, w, id, who(r))
 }
 
-func (s *Server) answerShare(ctx context.Context, w http.ResponseWriter, id int64) {
+func (s *Server) answerShare(ctx context.Context, w http.ResponseWriter, id int64, u user) {
 	err := s.lightCopies(ctx)
 	s.ring()
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	s.sendShare(ctx, w, id)
+	s.sendShare(ctx, w, id, u)
 }
 
 func (s *Server) oneShare(w http.ResponseWriter, r *http.Request) {
-	s.sendShare(r.Context(), w, number(r, "id"))
+	s.sendShare(r.Context(), w, number(r, "id"), who(r))
 }
 
-func (s *Server) sendShare(ctx context.Context, w http.ResponseWriter, id int64) {
+func (s *Server) sendShare(ctx context.Context, w http.ResponseWriter, id int64, u user) {
 	l, err := collect(ctx, s.Store.R, scanShare, shares+` WHERE s.id = ?`, id)
 	if err == nil && len(l) == 0 {
 		err = sql.ErrNoRows
@@ -248,12 +254,13 @@ func (s *Server) sendShare(ctx context.Context, w http.ResponseWriter, id int64)
 		fail(w, err)
 		return
 	}
+	l[0].Mine = u.Admin || l[0].owner == u.ID
 	reply(w, l[0])
 }
 
 func (s *Server) changeShare(w http.ResponseWriter, r *http.Request) {
 	var in terms
-	if !read(w, r, &in) {
+	if !s.made(w, r, "shares") || !read(w, r, &in) {
 		return
 	}
 	pass, err := in.check()
@@ -267,10 +274,13 @@ func (s *Server) changeShare(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	s.answerShare(ctx, w, number(r, "id"))
+	s.answerShare(ctx, w, number(r, "id"), who(r))
 }
 
 func (s *Server) removeShare(w http.ResponseWriter, r *http.Request) {
+	if !s.made(w, r, "shares") {
+		return
+	}
 	s.exec(w, r, `DELETE FROM shares WHERE id = ?`, number(r, "id"))
 	if err := s.lightCopies(context.WithoutCancel(r.Context())); err != nil { // none may be needed any more
 		log.Printf("copies for links: %v", err)

@@ -2,8 +2,10 @@ import { Checkbox } from "@ark-ui/react/checkbox";
 import { CheckIcon, PauseIcon, PlayIcon, ScissorsIcon, TrashIcon } from "../icons.tsx";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, clock } from "../api.ts";
+import { follow, useJobs } from "../jobs.ts";
+import { watch, type Trouble } from "../player/watch.ts";
 import { Switch } from "../Switch.tsx";
-import { Button } from "../ui.tsx";
+import { Button, say } from "../ui.tsx";
 import { Cropper, CropPanel } from "./Crop.tsx";
 import { within, type KindProps } from "./Editor.tsx";
 import { Frame, useEdits, useKeys, useRoom } from "./parts.tsx";
@@ -50,6 +52,8 @@ export function VideoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindP
       if (v?.paused && Math.abs(v.currentTime - from) < 0.05) seek(p[k][0]);
     } catch { /* the cut stays where it was put; the server moves it when saving */ }
   }, [item.id, set, seek]);
+
+  const show = useShown(video, item.id);
 
   // Play only what is kept.
   useEffect(() => {
@@ -171,12 +175,21 @@ export function VideoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindP
         <div className="look" ref={stage}>
           <div className="picture" style={{ width: cw, height: ch }}>
             <div className="clip">
-              <video ref={video} src={`/api/file/${item.id}?original`} poster={`/api/thumb/${item.id}?original`} playsInline preload="auto" style={{ width: w, height: h, transform: `matrix(${place(r, w, h, view, cw, ch).join()})` }}
-                onLoadedMetadata={(e) => { const v = e.currentTarget; setSize([v.videoWidth, v.videoHeight]); setLength(v.duration); if (parts[0][0] > 0) seek(parts[0][0]); }}
+              <video ref={video} poster={`/api/thumb/${item.id}?original`} playsInline preload="auto" style={{ width: w, height: h, transform: `matrix(${place(r, w, h, view, cw, ch).join()})` }}
+                onLoadedMetadata={(e) => {
+                  const v = e.currentTarget;
+                  if (!v.videoWidth) return; // it is opened in another way next
+                  if (!show.light || !item.original.w) setSize([v.videoWidth, v.videoHeight]);
+                  if (Number.isFinite(v.duration)) setLength(v.duration);
+                  v.playbackRate = r.speed || 1;
+                  if (parts[0][0] > 0 && v.currentTime < parts[0][0]) seek(parts[0][0]);
+                }}
                 onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onClick={cropping ? undefined : play} />
             </div>
             {cropping && <Cropper r={r} w={w} h={h} lock={lock} onChange={(x) => set(x, "crop")} />}
           </div>
+          {show.waiting && !show.trouble && <span className="spin" role="status" aria-label="Loading" />}
+          {show.trouble && <div className="trouble" role={show.again ? "alert" : "status"}><p>{show.trouble}</p>{show.again && <Button look="soft" onClick={show.again}>Try again</Button>}</div>}
         </div>
       }
       tools={<>
@@ -185,6 +198,33 @@ export function VideoEditor({ item, v, leaving, onClose, onSave, onCopy }: KindP
       </>}
       strip={length > 0 && <Cutting src={`/api/items/${item.id}/strip?original&v=${v}`} ratio={w / h} length={length} parts={parts} chosen={parts.indexOf(part)} at={at} onSeek={(t) => { video.current!.pause(); seek(t); }} onChoose={setChosen} onChange={(p) => change(p, "edge")} onSettle={settle} />} />
   );
+}
+
+/** Shows the original in the editor. When the browser cannot, a lighter copy from the server takes its place. */
+function useShown(video: React.RefObject<HTMLVideoElement | null>, id: number) {
+  const [light, setLight] = useState(false), [waiting, setWaiting] = useState(false), [trouble, setTrouble] = useState<Trouble | null>(null);
+  const [failed, setFailed] = useState(""), [go, setGo] = useState(0);
+  const job = useJobs().jobs.find((j) => j.kind === "standin" && j.file === id), never = !!trouble?.never && !light;
+  useEffect(() => watch(video.current!, light ? `/api/studio/file/${id}?original` : `/api/file/${id}?original`, 0, { onWait: setWaiting, onTrouble: setTrouble, onNote: say }), [video, id, light, go]);
+  useEffect(() => {
+    if (!never || failed) return;
+    let on = true, timer = 0;
+    const ask = (first: boolean) => void api.lighter(id, first).then((is) => {
+      if (!on) return;
+      if (is.ready) { setLight(true); return; }
+      if (is.error || !is.making) { setFailed(is.error || "It was cancelled."); return; }
+      if (first) follow();
+      timer = window.setTimeout(ask, 1500, false);
+    }, (e: Error) => { if (on) setFailed(e.message); });
+    ask(true);
+    return () => { on = false; clearTimeout(timer); };
+  }, [never, failed, id]);
+  return {
+    light, waiting,
+    trouble: !trouble ? "" : !never ? trouble.text : failed ? `This browser cannot show this video, and the lighter copy to edit with was not made. ${failed}`
+      : `This browser cannot show this video. Making a lighter copy to edit with${job && job.progress >= 0 ? `, ${Math.round(100 * job.progress)}%` : ""}. What you save is still made from the original.`,
+    again: failed ? () => setFailed("") : trouble?.again ? () => setGo(go + 1) : undefined,
+  };
 }
 
 /** Nothing is said about parts when everything is kept. */

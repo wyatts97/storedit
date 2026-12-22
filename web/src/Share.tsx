@@ -135,7 +135,8 @@ function Link({ x, fresh, onChange, onClose }: { x: Share; fresh: boolean; onCha
             <Progress.Track><Progress.Range /></Progress.Track>
           </Progress.Root>
         )}
-        <Fold title="Options">
+        {!x.mine && <p className="hint">{x.by ? `Made by ${x.by}. ` : ""}Only an admin or whoever made it can change it.</p>}
+        {x.mine && <Fold title="Options">
           <form className="stack" key={`${x.name}${x.locked}${x.ends}${x.originals}`} onSubmit={(e) => {
             e.preventDefault();
             const t = terms(new FormData(e.currentTarget));
@@ -144,11 +145,11 @@ function Link({ x, fresh, onChange, onClose }: { x: Share; fresh: boolean; onCha
             <Fields x={x} />
             <div><Button type="submit" look="soft" busy={busy}>Save</Button></div>
           </form>
-        </Fold>
+        </Fold>}
         {error}
         <div className="row2">
-          {sure ? <Button look="danger" onClick={() => void run(async () => { await api.removeShare(x.id); say("Link removed"); onClose(); })}>Remove it for everyone</Button>
-            : <Button onClick={() => setSure(true)}>Remove link</Button>}
+          {x.mine && (sure ? <Button look="danger" onClick={() => void run(async () => { await api.removeShare(x.id); say("Link removed"); onClose(); })}>Remove it for everyone</Button>
+            : <Button onClick={() => setSure(true)}>Remove link</Button>)}
           {"share" in navigator && matchMedia("(pointer: coarse)").matches && <Button look="soft" onClick={() => void navigator.share({ url }).catch(() => {})}><PaperPlaneRightIcon />Send</Button>}
           <Button asChild look="soft"><a href={url} target="_blank"><ArrowSquareOutIcon />Open</a></Button>
         </div>

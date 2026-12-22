@@ -37,6 +37,7 @@ type project struct {
 	Name    string `json:"name"`
 	Updated int64  `json:"updated"`
 	Kind    string `json:"kind"` // video or design
+	Mine    bool   `json:"mine"` // whether this person can delete it
 }
 
 // Kinds of project, as kept in the column studio. 0 was OpenReel's, which nothing opens any more.
@@ -50,27 +51,28 @@ func kindName(n int) string {
 }
 
 func (s *Server) projects(w http.ResponseWriter, r *http.Request) {
+	u := who(r)
 	list(w, r, s.Store.R, func(rows *sql.Rows) (x project, err error) {
 		var k int
-		err = rows.Scan(&x.ID, &x.Name, &x.Updated, &k)
+		err = rows.Scan(&x.ID, &x.Name, &x.Updated, &k, &x.Mine)
 		x.Kind = kindName(k)
 		return x, err
-	}, `SELECT id, name, updated, studio FROM projects WHERE studio > 0 ORDER BY updated DESC`)
+	}, `SELECT id, name, updated, studio, ? OR owner = ? FROM projects WHERE studio > 0 ORDER BY updated DESC`, u.Admin, u.ID)
 }
 
 func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 	var b []byte
 	var name string
-	var rev int64
+	var rev, owner int64
 	var kind int
-	if err := s.Store.R.QueryRowContext(r.Context(), `SELECT body, name, rev, studio FROM projects WHERE id = ? AND studio > 0`, r.PathValue("id")).Scan(&b, &name, &rev, &kind); err != nil {
+	if err := s.Store.R.QueryRowContext(r.Context(), `SELECT body, name, rev, studio, owner FROM projects WHERE id = ? AND studio > 0`, r.PathValue("id")).Scan(&b, &name, &rev, &kind, &owner); err != nil {
 		fail(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	if r.FormValue("with") == "name" {
-		reply(w, map[string]any{"name": name, "rev": rev, "kind": kindName(kind), "body": json.RawMessage(b)})
+		reply(w, map[string]any{"name": name, "rev": rev, "kind": kindName(kind), "mine": who(r).Admin || owner == who(r).ID, "body": json.RawMessage(b)})
 		return
 	}
 	w.Write(b)
@@ -95,9 +97,9 @@ func (s *Server) saveProject(w http.ResponseWriter, r *http.Request) {
 		kind = kinds["video"]
 	}
 	var rev int64
-	err = s.Store.W.QueryRowContext(context.WithoutCancel(r.Context()), `INSERT INTO projects (id, name, body, updated, studio, rev) VALUES (?1,?2,?3,?4,?6,1)
+	err = s.Store.W.QueryRowContext(context.WithoutCancel(r.Context()), `INSERT INTO projects (id, name, body, updated, studio, rev, owner) VALUES (?1,?2,?3,?4,?6,1,?7)
 		ON CONFLICT (id) DO UPDATE SET name=excluded.name, body=excluded.body, updated=excluded.updated, rev=rev+1
-		WHERE studio = ?6 AND rev = ?5 RETURNING rev`, id, name, b, time.Now().Unix(), from, kind).Scan(&rev)
+		WHERE studio = ?6 AND rev = ?5 RETURNING rev`, id, name, b, time.Now().Unix(), from, kind, who(r).ID).Scan(&rev)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		http.Error(w, "This project was changed in another window. Open it again to go on from there.", http.StatusConflict)
@@ -109,11 +111,9 @@ func (s *Server) saveProject(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) removeProject(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.Store.W.ExecContext(r.Context(), `DELETE FROM projects WHERE id = ?`, r.PathValue("id")); err != nil {
-		fail(w, err)
-		return
+	if s.made(w, r, "projects") {
+		s.exec(w, r, `DELETE FROM projects WHERE id = ?`, r.PathValue("id"))
 	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // medium is a file as the studio needs it.
@@ -211,13 +211,62 @@ func (s *Server) measure(ctx context.Context, i Item, m *medium) error {
 	}
 	m.Making = true
 	res, err := s.Store.W.ExecContext(ctx, `INSERT INTO jobs (kind, file, body, name, low) SELECT 'standin', ?1, '{}', ?2, -2
-		WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE kind = 'standin' AND file = ?1)`, i.ID, i.Name)
+		WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE kind = 'standin' AND file = ?1 AND body = '{}')`, i.ID, i.Name)
 	if err == nil {
 		if n, _ := res.RowsAffected(); n > 0 {
 			s.ring()
 		}
 	}
 	return err
+}
+
+// ofOriginal is the body of a standin job for the file as it was before its edits.
+const ofOriginal = `{"original":true}`
+
+// lighter tells about the lighter copy of a video as it was before its edits, for
+// an editor whose browser cannot show the file itself. A POST asks for one.
+func (s *Server) lighter(w http.ResponseWriter, r *http.Request) {
+	i, err := s.load(r)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if i.Kind != meta.Video || !s.Clips.Ready() {
+		refuse(w, problem("There is no lighter copy of this file."))
+		return
+	}
+	i.Edit = 0
+	var is struct {
+		Ready  bool   `json:"ready"`
+		Making bool   `json:"making"`
+		Error  string `json:"error"`
+	}
+	if p := s.standinPath(i); there(p) {
+		os.Chtimes(p, time.Time{}, time.Now()) // still in use, so it is kept
+		is.Ready = true
+		reply(w, is)
+		return
+	}
+	if r.Method == http.MethodPost {
+		if err := s.tx(r.Context(), func(tx *sql.Tx) error {
+			if _, err := tx.Exec(`DELETE FROM jobs WHERE kind = 'standin' AND file = ? AND body = ? AND error <> ''`, i.ID, ofOriginal); err != nil {
+				return err
+			}
+			_, err := tx.Exec(`INSERT INTO jobs (kind, file, body, name, low) SELECT 'standin', ?1, ?2, ?3, -2
+				WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE kind = 'standin' AND file = ?1 AND body = ?2)`, i.ID, ofOriginal, i.Name)
+			return err
+		}); err != nil {
+			fail(w, err)
+			return
+		}
+		s.ring()
+	}
+	err = s.Store.W.QueryRowContext(r.Context(), `SELECT error = '', error FROM jobs WHERE kind = 'standin' AND file = ? AND body = ?`, i.ID, ofOriginal).Scan(&is.Making, &is.Error)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		fail(w, err)
+		return
+	}
+	reply(w, is)
 }
 
 func there(p string) bool { _, err := os.Stat(p); return err == nil }

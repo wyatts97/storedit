@@ -221,7 +221,16 @@ const dating = `ALTER TABLE files ADD COLUMN own INTEGER;`
 // An orient of 0 makes the next scan read a file again, once.
 const matroska = `UPDATE files SET orient = 0 WHERE kind = 2 AND w = 0 AND (name LIKE '%.mkv' OR name LIKE '%.webm');`
 
-const version = 11
+// Version 12: who made an album, link or project, as only they and admins can delete it.
+// 0 if that is not known. device is what someone is signed in on.
+const owning = `
+ALTER TABLE albums ADD COLUMN owner INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE shares ADD COLUMN owner INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE projects ADD COLUMN owner INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sessions ADD COLUMN device TEXT NOT NULL DEFAULT '';
+UPDATE shares SET owner = coalesce((SELECT id FROM users WHERE name = shares.by), 0);`
+
+const version = 12
 
 // migrate brings an older database up to date, or fills a new one.
 func migrate(ctx context.Context, db *sql.DB, path string) error {
@@ -248,7 +257,7 @@ func migrate(ctx context.Context, db *sql.DB, path string) error {
 		return err
 	}
 	defer tx.Rollback()
-	later := []string{editing, sharing, studio, hiding, backup, alike, compressed, automatic, dating, matroska} // versions 2 to 11
+	later := []string{editing, sharing, studio, hiding, backup, alike, compressed, automatic, dating, matroska, owning} // versions 2 to 12
 	steps := append([]string{files, projects, rest}, later...)
 	if have > 0 {
 		steps = later[have-1:]

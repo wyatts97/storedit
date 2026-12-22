@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { GAP, layout, rowAt, rowOf } from "./layout.ts";
+import { GAP, layout, moved, rowAt, rowOf } from "./layout.ts";
 
 const DAY = 86400;
 function library(n: number, perDay: number) {
@@ -44,4 +44,19 @@ test("an empty library and a very narrow window are fine", () => {
   const { lib, order } = library(5, 5);
   assert.equal(layout(lib, new Int32Array(0), 800, 180).total, 0);
   assert.equal(layout(lib, order, 60, 180).count, 6);
+});
+
+test("another picture size keeps the spot between the fingers", () => {
+  const { lib, order } = library(800, 17);
+  const from = layout(lib, order, 900, 250);
+  for (const target of [100, 150, 325, 425]) {
+    const to = layout(lib, order, 900, target);
+    for (let y = 0; y < from.total; y += 53) {
+      const r = rowAt(from, y), there = moved(lib, from, to, 450, y), n = rowAt(to, there);
+      if (from.start[r] === from.end[r]) { assert.equal(to.start[n], from.start[r]); assert.ok(Math.abs(there - to.top[n] - y + from.top[r]) < 1e-6); continue; }
+      let x = 0, k = from.start[r];
+      while (k < from.end[r] - 1 && (x += (lib.r[k] / 1000) * from.height[r] + GAP) <= 450) k++;
+      assert.ok(to.start[n] <= k && k < to.end[n], `picture ${k} is not where it was`);
+    }
+  }
 });

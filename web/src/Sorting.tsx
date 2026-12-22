@@ -1,6 +1,6 @@
 import { Popover } from "@ark-ui/react/popover";
 import { Portal } from "@ark-ui/react/portal";
-import { useState, type ComponentProps } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { files } from "./api.ts";
 import { ArrowDownIcon, ArrowUpIcon } from "./icons.tsx";
 import { Sheet } from "./PhoneBrowse.tsx";
@@ -14,15 +14,17 @@ interface Props {
   /** How many files are shown. */
   count: number;
   phone: boolean; onClose: () => void;
+  /** The buttons that make the pictures larger and smaller. A phone has no other room for them. */
+  zoom: ReactNode;
 }
 
 /** Opens from the button above the pictures. Everything takes effect at once. */
-export default function Sorting({ phone, onClose, ...p }: Props) {
+export default function Sorting({ phone, onClose, zoom, ...p }: Props) {
   const [open, setOpen] = useState(true);
   const button = () => document.getElementById("rail-sort");
   if (phone) return (
     <Sheet open={open} onOpen={setOpen} onGone={onClose} label="Sort and filter">
-      <div className="list sorter"><Fields {...p} /></div>
+      <div className="list sorter"><Fields {...p} /><div className="sizes"><h3>Picture size</h3>{zoom}</div></div>
       <div className="row2 sorter-foot"><Clear {...p} /><Button look="solid" onClick={() => setOpen(false)}>Show {files(p.count)}</Button></div>
     </Sheet>
   );
@@ -41,7 +43,7 @@ export default function Sorting({ phone, onClose, ...p }: Props) {
   );
 }
 
-type Inside = Omit<Props, "phone" | "onClose">;
+type Inside = Omit<Props, "phone" | "onClose" | "zoom">;
 
 const Clear = ({ filters, onFilters }: Inside) => <Button look="soft" disabled={!filtering(filters)} onClick={() => onFilters(everything)}>Clear filters</Button>;
 

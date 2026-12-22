@@ -394,4 +394,12 @@ func (s *Server) tidy(ctx context.Context) {
 	if _, err := s.Store.W.ExecContext(ctx, `DELETE FROM sessions WHERE used < ?`, time.Now().Add(-staySigned).Unix()); err != nil {
 		log.Printf("old sessions: %v", err)
 	}
+	for _, left := range []string{"new-*", "design-*", "immich-*"} { // Storedit was stopped while making these
+		l, _ := filepath.Glob(filepath.Join(s.Uploads, ".partial", left))
+		for _, p := range l {
+			if fi, err := os.Stat(p); err == nil && time.Since(fi.ModTime()) > 24*time.Hour {
+				os.Remove(p)
+			}
+		}
+	}
 }

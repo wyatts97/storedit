@@ -127,7 +127,7 @@ function Pick({ ask, groups, onClose, onChanged }: Props & { ask: Extract<Ask, {
   const Icon = ask.kind === "albums" ? FolderStarIcon : TagIcon;
   const collection = useMemo(() => {
     const low = typed.toLowerCase(), found = groups[ask.kind].filter((g) => g.name.toLowerCase().includes(low));
-    const items: (Group & { fresh?: boolean })[] = typed && !found.some((g) => g.name.toLowerCase() === low) ? [...found, { id: 0, name: typed, count: 0, fresh: true }] : found;
+    const items: (Group & { fresh?: boolean })[] = typed && !found.some((g) => g.name.toLowerCase() === low) ? [...found, { id: 0, name: typed, count: 0, mine: true, fresh: true }] : found;
     return createListCollection({ items, itemToValue: (g) => g.name, itemToString: (g) => g.name });
   }, [groups, ask.kind, typed]);
   const put = async (to: string) => {

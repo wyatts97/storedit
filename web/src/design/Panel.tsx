@@ -64,7 +64,7 @@ export function Layers({ h, d, picked, media, onPick }: { h: H; d: Design; picke
   );
 }
 
-interface DetailsProps { h: H; d: Design; picked: ReadonlySet<string>; writing: number; onStep: (by: -1 | 1) => void; onTwin: () => void; onDrop: () => void; onDelete: () => void }
+interface DetailsProps { h: H; d: Design; picked: ReadonlySet<string>; writing: number; onStep: (by: -1 | 1) => void; onTwin: () => void; onDrop: () => void; onDelete?: () => void }
 
 /** What can be changed about the chosen layer, or about the design when there is none. */
 export function Details({ h, d, picked, writing, onStep, onTwin, onDrop, onDelete }: DetailsProps) {
@@ -82,7 +82,7 @@ export function Details({ h, d, picked, writing, onStep, onTwin, onDrop, onDelet
   return <Whole {...{ h, d, onDelete }} />;
 }
 
-function Whole({ h, d, onDelete }: { h: H; d: Design; onDelete: () => void }) {
+function Whole({ h, d, onDelete }: { h: H; d: Design; onDelete?: () => void }) {
   const known = sizes.find((s) => s[2] === d.w && s[3] === d.h), [w, setW] = useState(`${d.w}`), [hh, setH] = useState(`${d.h}`);
   const own = () => { const a = Number(w), b = Number(hh); if (a > 0 && b > 0 && (a !== d.w || b !== d.h)) h.set((q) => resize(q, a, b)); };
   return (
@@ -101,7 +101,7 @@ function Whole({ h, d, onDelete }: { h: H; d: Design; onDelete: () => void }) {
       <dl className="keys">
         {[["Drag a side", "Crop a photo"], ["Shift click", "Choose several"], ["Arrows", "Move a pixel"], ["Shift arrows", "Move ten"], ["[ ]", "Down or up a layer"], ["Ctrl D", "Duplicate"], ["Del", "Delete"]].map(([k, t]) => <div key={k}><dt>{k}</dt><dd>{t}</dd></div>)}
       </dl>
-      <Button look="small" className="last" onClick={onDelete}>Delete design</Button>
+      {onDelete && <Button look="small" className="last" onClick={onDelete}>Delete design</Button>}
     </>
   );
 }

@@ -373,6 +373,9 @@ func (s *Server) perform(ctx context.Context, j job, on *lane) error {
 		return s.performProject(ctx, j, tmp, done)
 
 	case "standin":
+		if j.Body == ofOriginal {
+			i.Edit = 0
+		}
 		if there(s.standinPath(i)) { // asked for twice
 			return nil
 		}

@@ -36,7 +36,8 @@ export interface Details {
   autos: string[];
 }
 
-export interface Group { id: number; name: string; count: number }
+/** Mine says whether this person may delete it. */
+export interface Group { id: number; name: string; count: number; mine: boolean }
 /** Tags the server works out by itself. Left is how many videos it still has to read for them. */
 export interface Automatic { on: boolean; left: number; tags: { name: string; count: number }[] }
 export interface Version { id: number; by: string; made: number; recipe: Recipe }
@@ -46,7 +47,7 @@ export interface Want { format: string; level?: number; side?: number; fit?: num
 export interface Conversion { video?: Want; photo?: Want; album?: string }
 export interface Rule { id: number; kind: 1 | 2; over: number; make: Conversion }
 /** A share link. Waiting lists the videos that are still being made ready. */
-export interface Share { id: number; url: string; name: string; title: string; album: number; locked: boolean; ends: number; originals: boolean; by: string; made: number; views: number; count: number; first: number; waiting: number[] }
+export interface Share { id: number; url: string; name: string; title: string; album: number; locked: boolean; ends: number; originals: boolean; by: string; made: number; views: number; count: number; first: number; waiting: number[]; /** Whether this person may change it. */ mine: boolean }
 export interface Terms { name?: string; password?: string; ends?: number; originals?: boolean }
 /** Something the server is making. Progress goes from 0 to 1 and is -1 while waiting. */
 export interface Job { id: number; kind: "edit" | "copy" | "join" | "convert" | "compress" | "share" | "standin" | "studio"; file: number; edit: number; name: string; error?: string; progress: number; /** quick: frozen while a quick job runs. same: waits until its own video is compressed. */ held?: "quick" | "same" }
@@ -73,12 +74,14 @@ export interface Item {
 export interface Facts { size: number; codec: string; fps: number; hdr: boolean; bits: number; camera: string; taken: number }
 /** Files that are the same, or look it. In each group the one most worth keeping comes first, and files with the same number in sets are the same file. */
 export interface Twins { checking: boolean; groups: { files: number[]; sets: number[]; sizes: number[] }[] }
-export interface Project { id: string; name: string; updated: number; kind: "video" | "design" }
+export interface Project { id: string; name: string; updated: number; kind: "video" | "design"; mine: boolean }
 export interface Status { layout: Layout; files: number; added: number; removed: number; unreadable: number; ms: number; /** When it last looked for files, in unix seconds, or 0. */ checked: number; convert: boolean; encoder: string; /** The codecs that the graphics card can make. */ cards: string[]; scanning: boolean; found: number; mode: "sandboxed" | "live"; readOnly: boolean; saveTo: SaveTo }
 /** A disk the server keeps files on, in bytes. The one new files go to comes first. */
 export interface Disk { used: number; free: number; total: number; media: boolean }
 export type SaveTo = "data" | "media";
 export interface User { id: number; name: string; admin: boolean }
+/** Where someone is signed in. Name is empty if it is not known. Here is the one that asks. */
+export interface Device { id: string; name: string; used: number; here: boolean }
 export interface Imported {
   version: string; listed: number; copied: number; already: number; before: number; bytes: number; albums: number; inAlbums: number;
   tags: number; tagged: number; favourites: number; trashed: number; archived: number; liveParts: number;
@@ -128,6 +131,10 @@ export const api = {
   people: () => get<User[]>("/api/people"),
   addPerson: (name: string, password: string, admin: boolean) => post<User>("/api/people", { name, password, admin }),
   removePerson: (id: number) => run("DELETE", `/api/people/${id}`),
+  changePerson: (id: number, name: string, admin: boolean) => run("PATCH", `/api/people/${id}`, { name, admin }),
+  devices: () => get<Device[]>("/api/devices"),
+  /** Signs out one device, or all but this one. */
+  removeDevice: (id?: string) => run("DELETE", id ? `/api/devices/${id}` : "/api/devices"),
   resetPerson: (id: number, password: string) => run("PUT", `/api/people/${id}/password`, { password }),
   importing: () => get<Importing>("/api/import/immich"),
   importImmich: (url: string, key: string) => run("POST", "/api/import/immich", { url, key }),
@@ -148,7 +155,7 @@ export const api = {
   copies: () => get<Copies>("/api/copies"),
   makeCopy: () => post<Copies>("/api/copies"),
   projects: () => get<Project[]>("/api/projects"),
-  project: <T = Timeline>(id: string) => get<{ name: string; rev: number; kind: Project["kind"]; body: T }>(`/api/projects/${id}?with=name`),
+  project: <T = Timeline>(id: string) => get<{ name: string; rev: number; kind: Project["kind"]; mine: boolean; body: T }>(`/api/projects/${id}?with=name`),
   saveProject: async (id: string, name: string, rev: number, body: string, kind: Project["kind"] = "video"): Promise<{ rev: number }> => (await call("PUT", `/api/projects/${id}?name=${encodeURIComponent(name)}&rev=${rev}&kind=${kind}`, body)).json(),
   /** Keeps a finished design in the library, in the folder Designs. */
   savePicture: async (name: string, picture: Blob): Promise<{ name: string; file: number }> => (await call("POST", `/api/studio/picture?name=${encodeURIComponent(name)}`, picture)).json(),
@@ -165,6 +172,8 @@ export const api = {
   edit: (id: number, r: Recipe) => post<{ edit: number; job?: number }>(`/api/items/${id}/edits`, r),
   copy: (id: number, r: Recipe) => post<{ file?: number; job?: number }>(`/api/items/${id}/copy`, r),
   frame: (id: number, at: number) => post<{ file: number }>(`/api/items/${id}/frame`, { at }),
+  /** A lighter copy of the original, for browsers that cannot show it. Asking for it has it made. */
+  lighter: (id: number, ask = false) => (ask ? post : get)<{ ready: boolean; making: boolean; error: string }>(`/api/items/${id}/light`),
   keyframe: (id: number, at: number) => get<{ at: number }>(`/api/items/${id}/key?at=${at}`),
   /** Makes the edited video the only file. The answer is the new file. */
   finalize: (id: number) => post<{ file: number }>(`/api/items/${id}/final`),

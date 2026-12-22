@@ -1,10 +1,11 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Card } from "./About.tsx";
-import { bytes, clock, dayHead, dayMark, dayName, files, monthName, original, placeOf, thumb, year, type Library } from "./api.ts";
+import { bytes, clock, dayHead, dayMark, dayName, files, monthName, original, placeOf, preview, thumb, year, type Library } from "./api.ts";
 import { CaretUpDownIcon, CopySimpleIcon, FileIcon, FolderIcon } from "./icons.tsx";
-import { GAP, HEADING, layout, rowAt, rowOf, runEnd, type Layout } from "./layout.ts";
+import { GAP, HEADING, layout, moved, rowAt, rowOf, runEnd, type Layout } from "./layout.ts";
 import type { Top } from "./place.ts";
 import type { Heads } from "./sorting.ts";
+import { SIZES } from "./zoom.ts";
 
 const AHEAD = 700; // pixels drawn above and below the window
 const CORNER = 44; // clicking this corner of a picture adds it to the selection
@@ -26,6 +27,9 @@ interface Props {
   favourites: ReadonlySet<number>;
   /** File ids that may be duplicates. */
   twins: ReadonlySet<number>;
+  /** How large the pictures are, as a place in SIZES. */
+  zoom: number;
+  onZoom: (n: number) => void;
   /** The list goes back to the top when this changes, or to start if that is another one. */
   place: string;
   start: Top | null;
@@ -51,10 +55,10 @@ interface Props {
   title: ReactNode;
 }
 
-export function Grid({ lib, order, heads, current, picked, favourites, twins, place, start, ready, where, onRest, onPress, onPick, onMany, onTwin, onOpen, onMove, onMenu, empty, title }: Props) {
+export function Grid({ lib, order, heads, current, picked, favourites, twins, zoom, onZoom, place, start, ready, where, onRest, onPress, onPick, onMany, onTwin, onOpen, onMove, onMenu, empty, title }: Props) {
   const box = useRef<HTMLDivElement>(null), body = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
-  const target = width < 600 ? 170 : 250;
+  const target = Math.round((width < 600 ? 170 : 250) * SIZES[zoom]);
   const l = useMemo(() => (width ? layout(lib, order, width, target, heads?.of) : null), [lib, order, heads, width, target]);
   const [range, setRange] = useState<[number, number]>([0, 0]);
   const [fast, setFast] = useState(false);
@@ -86,6 +90,8 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, pl
     box.current!.scrollTop = 0;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [place]);
+  const pinch = useRef<{ x: number; y: number } | null>(null); // between the fingers
+  const last = useRef({ y: 0, at: 0, timer: 0, hover: 0, rest: 0 });
   const put = useRef(-1), before = useRef<Layout | null>(null); // where show left the list, and how it was laid out
   const show = useRef((_: Top) => {});
   show.current = (t) => {
@@ -109,18 +115,25 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, pl
       show.current(t);
       // The title may get another height with its font.
       if (document.fonts.status === "loading") void document.fonts.ready.then(() => { if (box.current?.scrollTop === put.current) show.current(t); });
+    } else if (was && l && was.target !== l.target && was.order === l.order) { // what is under the fingers stays there, or else what is in the middle
+      const el = box.current!, top = body.current!.offsetTop, at = pinch.current ?? { x: l.width / 2, y: el.clientHeight / 2 };
+      if (pinch.current || el.scrollTop > 8) {
+        el.scrollTop = top + moved(lib, was, l, at.x, el.scrollTop - top + at.y) - at.y;
+        last.current.y = el.scrollTop; // or it would seem to fly past
+        update();
+      }
+      pinch.current = null;
     } else if (was && l && was.width !== l.width && was.order === l.order) { // another width gives every row above another height
       const t = seat.current(was);
       if (t) show.current(t);
     }
-  }, [lib, l, ready, place]);
+  }, [lib, l, ready, place, update]);
   useLayoutEffect(() => {
     where.current = () => due.current ?? seat.current(l);
     return () => { where.current = null; };
   }, [l, where]);
 
   // While the list flies past, draw empty frames and ask for no pictures nobody will see.
-  const last = useRef({ y: 0, at: 0, timer: 0, hover: 0, rest: 0 });
   const onScroll = () => {
     const s = last.current, y = box.current!.scrollTop, now = performance.now();
     if (Math.abs(y - s.y) > 5 * Math.max(8, now - s.at)) setFast(true);
@@ -194,6 +207,37 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, pl
   // Holding a finger on a picture selects it. Scrolling cancels that.
   const hold = useRef({ timer: 0, done: false });
   const release = () => clearTimeout(hold.current.timer);
+  // Two fingers make the pictures larger or smaller, a step at a time.
+  const step = useRef((_: number): boolean => false);
+  step.current = (by) => { if (!(zoom + by in SIZES)) return false; onZoom(zoom + by); return true; };
+  useEffect(() => {
+    const el = box.current!, c = new AbortController(), on = { signal: c.signal, passive: false };
+    let from = 0, going = new AbortController();
+    const apart = ([a, b]: TouchList) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    const stay = (e: Event) => { if (e.cancelable) e.preventDefault(); };
+    el.addEventListener("touchstart", (e) => {
+      going.abort();
+      if (e.touches.length !== 2) return;
+      from = apart(e.touches);
+      // The pictures touched may be drawn anew on the way. What they were still hears the fingers.
+      going = new AbortController();
+      for (const t of e.touches) t.target.addEventListener("touchmove", move as EventListener, { signal: going.signal, passive: false });
+      stay(e);
+      clearTimeout(hold.current.timer);
+      hold.current.done = true; // letting go opens nothing
+    }, on);
+    const move = (e: TouchEvent) => {
+      if (e.touches.length !== 2) return;
+      stay(e);
+      const now = apart(e.touches), by = now > from * 1.25 ? 1 : now < from / 1.25 ? -1 : 0;
+      if (!by) return;
+      from = now;
+      const [a, b] = e.touches, r = el.getBoundingClientRect();
+      if (step.current(by)) pinch.current = { x: (a.clientX + b.clientX) / 2 - body.current!.getBoundingClientRect().left, y: (a.clientY + b.clientY) / 2 - r.top };
+    };
+    el.addEventListener("gesturestart", stay, on); // the page itself stays as it is on an iPhone
+    return () => { c.abort(); going.abort(); };
+  }, []);
   const onDown = (e: React.PointerEvent) => {
     const x = tile(e);
     release();
@@ -244,19 +288,19 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, pl
 
 /** mark has one digit per picture: 1 when picked, plus 2 for a favourite and 4 for a duplicate. Of a heading it is 1 or nothing. */
 const Row = memo(function Row({ lib, l, heads, r, fast, mark, playing }: { lib: Library; l: Layout; heads: Heads | null; r: number; fast: boolean; mark: string; playing: number }) {
-  const [show, setShow] = useState(!fast);
+  const [show, setShow] = useState(!fast), sharp = l.target * devicePixelRatio > 700; // the small pictures would look soft
   if (!fast && !show) setShow(true); // once shown, stays shown
   const a = l.start[r], b = l.end[r], h = l.height[r];
   if (a === b) return <Heading lib={lib} l={l} heads={heads} r={r} on={mark === "1"} />;
   const tiles = [];
   for (let k = a, x = 0; k < b; k++) {
-    const i = l.order[k], w = (lib.r[i] / 1000) * h, video = lib.k[i] === 2, m = Number(mark[k - a]), size = heads?.size && bytes(heads.size[i] * 1000);
+    const i = l.order[k], w = (lib.r[i] / 1000) * h, video = lib.k[i] === 2, small = thumb(lib, i), m = Number(mark[k - a]), size = heads?.size && bytes(heads.size[i] * 1000);
     tiles.push(
-      <button key={lib.id[i]} data-i={i} data-video={video || undefined} className="tile" data-on={(m & 1) > 0 || undefined}
+      <button key={lib.id[i]} data-i={i} data-video={video || undefined} className={w < 76 ? "tile thin" : "tile"} data-on={(m & 1) > 0 || undefined}
         aria-label={`${video ? "Video" : "Photo"}, ${dayName(lib.t[i])}${size ? `, ${size}` : ""}${m & 2 ? ", favourite" : ""}${m & 4 ? ", may be a duplicate" : ""}${m & 1 ? ", selected" : ""}`} style={{ left: x, width: w }}>
-        {show && <img src={thumb(lib, i)} alt="" decoding="async" draggable={false} onError={(e) => { e.currentTarget.hidden = true; }} />}
+        {show && <img src={sharp && !video ? preview(lib, i) : small} style={sharp ? { background: `center / cover url(${small})` } : undefined} alt="" decoding="async" draggable={false} onError={(e) => { if (e.currentTarget.src.endsWith(small)) e.currentTarget.hidden = true; else e.currentTarget.src = small; }} />}
         {i === playing && <video src={original(lib, i)} autoPlay muted loop playsInline disablePictureInPicture onPlaying={(e) => { e.currentTarget.style.opacity = "1"; }} />}
-        {(video || size) && <span className={video ? "time video" : "time"}>{size || (lib.d[i] > 0 && clock(lib.d[i] / 10))}</span>}
+        {(video || size && w >= 60) && <span className={video ? "time video" : "time"}>{w < 60 ? "" : size || (lib.d[i] > 0 && clock(lib.d[i] / 10))}</span>}
         {(m & 4) > 0 && <span className="dupe" title="May be a duplicate. Click to compare."><CopySimpleIcon /></span>}
         {(m & 2) > 0 && <svg className="heart" viewBox="0 0 256 256" aria-hidden><path d="M240,98a57.63,57.63,0,0,1-17,41L133.7,229.62a8,8,0,0,1-11.4,0L33,139a58,58,0,0,1,82-82.1L128,69.05l13.09-12.19A58,58,0,0,1,240,98Z" /></svg>}
       </button>,
@@ -271,7 +315,7 @@ function Heading({ lib, l, heads, r, on }: { lib: Library; l: Layout; heads: Hea
   const from = l.start[r], to = runEnd(l, r), folder = lib.f[l.order[from]], name = heads ? heads.head(l.order[from]) : dayHead(lib.t[l.order[from]]);
   let shared = lib.dirs[folder].split("/").pop();
   for (let k = from; k < to && shared; k++) if (lib.f[l.order[k]] !== folder) shared = "";
-  return <div className="day" style={{ top: l.top[r] }}><button className="whole" role="checkbox" aria-checked={on} aria-label={`Select ${name}`} title={on ? "Unselect all of these" : "Select all of these"} data-run={r}><i /></button><h2>{name}</h2>{shared && <span className="meta"><FolderIcon aria-label="Folder" /><span>{shared}</span></span>}<span className="meta"><FileIcon aria-hidden />{files(to - from)}</span></div>;
+  return <div className="day" data-first={!r || undefined} style={{ top: l.top[r] }}><button className="whole" role="checkbox" aria-checked={on} aria-label={`Select ${name}`} title={on ? "Unselect all of these" : "Select all of these"} data-run={r}><i /></button><h2>{name}</h2>{shared && <span className="meta folder"><FolderIcon aria-label="Folder" /><span>{shared}</span></span>}<span className="meta"><FileIcon aria-hidden />{files(to - from)}</span></div>;
 }
 
 const APART = 24; // pixels between two dates

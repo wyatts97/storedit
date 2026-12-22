@@ -2,7 +2,7 @@ import type { Repack } from "./repack.ts";
 import { SIGNED_OUT } from "../api.ts";
 
 /** Why a video will not play, in words for the person watching. */
-export interface Trouble { text: string; again: boolean }
+export interface Trouble { text: string; again: boolean; /** This browser cannot show its kind of picture. */ never?: boolean }
 
 interface Told {
   onWait: (on: boolean) => void;
@@ -33,7 +33,7 @@ export function watch(v: HTMLVideoElement, url: string, at: number, told: Told):
 
   const explain = async (e: unknown) => {
     const { Unplayable } = await import("./repack.ts").catch(() => ({ Unplayable: null }));
-    if (Unplayable && e instanceof Unplayable) return { text: e.message, again: false };
+    if (Unplayable && e instanceof Unplayable) return { text: e.message, again: false, never: true };
     // Whether the file can be had at all tells the rest apart.
     const r = await fetch(url, { headers: { Range: "bytes=0-0" }, signal: c.signal, cache: "no-store" }).catch(() => null);
     void r?.body?.cancel();
