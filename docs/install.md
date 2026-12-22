@@ -76,7 +76,7 @@ Storedit prints a link in the terminal for creating your account. Open that.
 | `-addr` | Address to listen on. Default: only this computer, port 8420 |
 | `-url` | The address people open, if it is behind a proxy |
 | `-gpu` | What encodes videos: `auto` (default), `off`, `vaapi` (AMD and Intel on Linux), `qsv` (Intel), `nvenc` (NVIDIA, not tested yet) or `amf` (AMD on Windows, not tested yet) |
-| `-every` | How often to look for new files. Default: `1h` |
+| `-every` | How often to look for new files while Storedit is used. Default: `1h`. When nobody has used it for that long, it rests, and looks as soon as someone opens it. With a rule in **Settings > Converting** it never rests |
 | `-user` | User and group to run as when started by root, such as `1000:1000`. Not on Windows |
 | `-reset-password NAME` | Gives an account a new password, prints it and stops |
 | `-restore NAME` | Goes back to a copy of the database and stops. `-restore list` shows them. See [Go back to a copy](#go-back-to-a-copy) |
@@ -92,8 +92,8 @@ you choose that version.
 Edits, albums, tags, share links and accounts are in the database, `storedit.db` in the data folder. A backup of that file
 made while Storedit runs may not work, so Storedit makes its own copies in the `copies` folder beside it:
 
-- Once a day if something changed, after it looks for new files. The last 7 days with a copy are kept, one for each. With
-  `-every 0` it only does this when it starts.
+- Once a day if something changed, also when nobody has used it since. The last 7 days with a copy are kept, one for each.
+  With `-every 0` it only does this when it starts.
 - Before a new version of Storedit updates the database. If that copy cannot be made, nothing is updated.
 
 They are on the same disk as the database, so keep some elsewhere too: back up the `copies` folder, or download one in
@@ -146,7 +146,8 @@ bin/storedit -media /path/to/your/media -url https://media.example.com
 ```
 
 You can set `STOREDIT_URL` instead of `-url`. Separate several addresses with commas. With it set, saving works from
-that address whatever host name the proxy passes on.
+that address whatever host name the proxy passes on, and wrong passwords are counted for each visitor. Without it,
+one person's wrong guesses lock out everybody behind the proxy for ten minutes.
 
 - **Use a whole domain or subdomain**, not a folder such as `example.com/storedit`.
 - **With Docker**, set `STOREDIT_URL` in `compose.yaml`. If the proxy runs on the same computer, change the port to
@@ -156,7 +157,8 @@ that address whatever host name the proxy passes on.
   `-addr 0.0.0.0:8420`, and make sure only the proxy can reach that port.
 - **Allow large requests.** Uploads are sent in pieces of 16 MB, and Nginx refuses anything over 1 MB unless told otherwise.
 - **Pass on the visitor's address** in `X-Forwarded-For`, as Caddy and cloudflared do by themselves. Storedit slows down
-  password guessing by address; without it, one person's wrong guesses lock out everybody for ten minutes.
+  password guessing by address, and believes this one only when `STOREDIT_URL` or `-url` is set. Anyone who can go around
+  the proxy could make one up, so keep Storedit's own port closed to others.
 
 Caddy gets the certificate itself:
 

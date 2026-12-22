@@ -90,7 +90,7 @@ function Link({ x, fresh, onChange, onClose }: { x: Share; fresh: boolean; onCha
   const [copied, setCopied] = useState(false);
   const [sure, setSure] = useState(false);
   const { busy, run, error } = useAction();
-  const { jobs, paused } = useJobs();
+  const { jobs, paused, made } = useJobs();
 
   const copy = async () => {
     try { await navigator.clipboard.writeText(url); } catch { // browsers offer it on https only
@@ -110,9 +110,11 @@ function Link({ x, fresh, onChange, onClose }: { x: Share; fresh: boolean; onCha
   useEffect(() => {
     if (!left) return;
     for (const f of x.waiting) quiet.add(f);
-    const t = setInterval(() => void api.shares().then((l) => { const now = l.find((s) => s.id === x.id); if (now) onChange(now); }, () => {}), 1000);
-    return () => clearInterval(t);
+    follow();
   }, [left, x.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { // one more may be ready
+    if (left) void api.oneShare(x.id).then(onChange, () => {});
+  }, [made, x.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <>

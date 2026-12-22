@@ -19,6 +19,7 @@ import (
 
 	"storedit/internal/clip"
 	"storedit/internal/meta"
+	"storedit/internal/scan"
 	"storedit/internal/store"
 	"storedit/internal/thumb"
 )
@@ -251,7 +252,7 @@ func (s *Server) addRule(w http.ResponseWriter, r *http.Request) {
 	body, _ := json.Marshal(in.conversion)
 	s.exec(w, r, `INSERT INTO rules (kind, over, body, since) SELECT ?, ?, ?, CASE WHEN ? THEN 0 ELSE coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'files'), 0) END`,
 		int64(kind), in.Over, body, in.Existing)
-	if err := s.applyRules(context.WithoutCancel(r.Context())); err != nil { // now, so that the page sees it
+	if _, err := s.applyRules(context.WithoutCancel(r.Context())); err != nil { // now, so that the page sees it
 		log.Printf("rules: %v", err)
 	}
 	s.ring()
@@ -277,19 +278,28 @@ func (s *Server) removeRule(w http.ResponseWriter, r *http.Request) {
 }
 
 // applyRules queues what the rules ask for. A file that changed moments ago may
-// still be on its way into the folder, so it waits for the next look.
-func (s *Server) applyRules(ctx context.Context) error {
+// still be on its way into the folder, so it waits. again is how long, or 0.
+func (s *Server) applyRules(ctx context.Context) (again time.Duration, err error) {
 	l, err := collect(ctx, s.Store.R, scanRule, rules)
 	if err != nil {
-		return err
+		return 0, err
 	}
+	const settled = 2 * time.Minute
+	now := time.Now()
+	fits := `f.kind = ? AND f.size > ? AND f.id > ? AND f.source = 0
+		AND f.gone = 0 AND f.trashed = 0 AND f.hidden = 0 AND NOT (f.root = ? AND f.dir IN ('Edited', 'Converted', 'Studio'))
+		AND NOT EXISTS (SELECT 1 FROM rule_files x WHERE x.rule = ? AND x.file = f.id)`
 	for _, x := range l {
 		err := s.tx(ctx, func(tx *sql.Tx) error {
 			var files string
-			err := tx.QueryRow(`SELECT coalesce(json_group_array(f.id), '[]') FROM files f WHERE f.kind = ? AND f.size > ? AND f.id > ? AND f.source = 0
-				AND f.gone = 0 AND f.trashed = 0 AND f.hidden = 0 AND f.mtime < ? AND NOT (f.root = ? AND f.dir IN ('Edited', 'Converted', 'Studio'))
-				AND NOT EXISTS (SELECT 1 FROM rule_files x WHERE x.rule = ? AND x.file = f.id)`,
-				int64(x.Kind), x.Over, x.since, time.Now().Add(-2*time.Minute).UnixNano(), store.Uploads, x.ID).Scan(&files)
+			var next int64
+			err := tx.QueryRow(`SELECT coalesce(json_group_array(f.id) FILTER (WHERE f.mtime < ?), '[]'), coalesce(min(f.mtime) FILTER (WHERE f.mtime BETWEEN ? AND ?), 0) FROM files f WHERE `+fits,
+				now.Add(-settled).UnixNano(), now.Add(-settled).UnixNano(), now.UnixNano(), int64(x.Kind), x.Over, x.since, store.Uploads, x.ID).Scan(&files, &next)
+			if next > 0 {
+				if wait := time.Unix(0, next).Add(settled + time.Second).Sub(now); again == 0 || wait < again {
+					again = wait
+				}
+			}
 			if err != nil || files == "[]" {
 				return err
 			}
@@ -301,10 +311,10 @@ func (s *Server) applyRules(ctx context.Context) error {
 			return err
 		})
 		if err != nil {
-			return err
+			return 0, err
 		}
 	}
-	return nil
+	return again, nil
 }
 
 // renameFile gives a file another name. One in Storedit's own folder is renamed
@@ -338,6 +348,9 @@ func (s *Server) renameFile(w http.ResponseWriter, r *http.Request) {
 		if disk, err = s.renameOnDisk(i, cleanName(name)); err != nil {
 			refuse(w, problem("The file cannot be renamed while it is in use. Try again in a moment."))
 			return
+		}
+		if err := scan.Free(ctx, s.Store, i.Root, i.Dir, disk); err != nil {
+			log.Printf("renaming %s: %v", i.disk, err)
 		}
 	}
 	if shown == disk {

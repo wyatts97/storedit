@@ -1,5 +1,6 @@
 import { EyeIcon, EyeSlashIcon, SpeakerHighIcon, SpeakerXIcon } from "../icons.tsx";
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as Press, type RefObject } from "react";
+import { thumbOf } from "../api.ts";
 import { end, find, free, id as newID, inside, length, put, shift, snap, trim, type Clip, type Project, type Track } from "./project.ts";
 import { timecode, type Beat, type History, type Medium } from "./state.ts";
 
@@ -274,7 +275,7 @@ const Film = memo(function Film({ c, m, z, fps, seen, tall }: Shown & { m: Mediu
     const n = Math.min(15, Math.max(0, Math.floor((16 * inside(c, c.at + ((k + 0.5) * wide) / z, fps)) / (c.source || 1))));
     l.push(<i key={k} style={{ left: k * wide, width: wide, ...(moving
       ? { backgroundImage: `url(/api/items/${m.id}/strip?v=${m.v})`, backgroundSize: "1600% 100%", backgroundPosition: `${(n / 15) * 100}% 0` }
-      : { backgroundImage: `url(/api/thumb/${m.id}?v=${m.v})`, backgroundSize: "cover", backgroundPosition: "center" }) }} />);
+      : { backgroundImage: `url(${thumbOf(m.id, m.v)})`, backgroundSize: "cover", backgroundPosition: "center" }) }} />);
   }
   return <div className="film">{l}</div>;
 });

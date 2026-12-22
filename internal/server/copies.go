@@ -53,12 +53,13 @@ func (s *Server) copyNow(ctx context.Context) error {
 
 // CopyDaily makes a copy if the last one is a day old and something was written
 // since. It is called after each look for new files, so it needs no clock of its own.
-func (s *Server) CopyDaily(ctx context.Context) {
+// It says whether everything is copied now, so that nothing is left to come back for.
+func (s *Server) CopyDaily(ctx context.Context) bool {
 	c := &s.copying
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if ctx.Err() != nil || c.known && c.at == s.changes(ctx) {
-		return
+		return true
 	}
 	l, err := store.Copies(s.Store.Path)
 	if err != nil {
@@ -66,10 +67,10 @@ func (s *Server) CopyDaily(ctx context.Context) {
 	}
 	for _, x := range l {
 		if x.Why == "" && time.Since(time.Unix(x.Made, 0)) < 24*time.Hour-10*time.Minute { // the looks are not to the minute
-			return
+			return false
 		}
 	}
-	s.copyNow(ctx)
+	return s.copyNow(ctx) == nil
 }
 
 func (s *Server) listCopies(w http.ResponseWriter, r *http.Request) {

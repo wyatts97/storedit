@@ -2,7 +2,7 @@ import { Checkbox } from "@ark-ui/react/checkbox";
 import { Dialog } from "@ark-ui/react/dialog";
 import { CheckIcon, XIcon } from "./icons.tsx";
 import { useEffect, useState } from "react";
-import { api, bytes, files, type Conversion, type Item, type Library, type Rule, type Status, type Want } from "./api.ts";
+import { api, bytes, files, placeOf, type Conversion, type Item, type Library, type Rule, type Status, type Want } from "./api.ts";
 import { Choice } from "./Choice.tsx";
 import { TextField } from "./fields.tsx";
 import { useAction } from "./forms.tsx";
@@ -69,7 +69,7 @@ function PhotoWish({ value, onChange, long }: { value: Want; onChange: (w: Want)
 }
 
 export default function Convert({ ids, lib, status, onClose }: { ids: number[]; lib: Library; status: Status | null; onClose: () => void }) {
-  const kinds = ids.map((id) => lib.k[lib.id.indexOf(id)]), videos = kinds.filter((k) => k === 2).length, photos = ids.length - videos;
+  const kinds = ids.map((id) => lib.k[placeOf(lib, id)]), videos = kinds.filter((k) => k === 2).length, photos = ids.length - videos;
   const can = status?.convert ?? true, one = ids.length === 1;
   const [video, setVideo] = useState<Want>({ format: "h264", fit: 20 * MB });
   const [photo, setPhoto] = useState<Want>({ format: "jpeg", level: 2 });

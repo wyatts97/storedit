@@ -1,9 +1,8 @@
 package server
 
 import (
-	"compress/gzip"
+	"context"
 	"database/sql"
-	"encoding/json"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -33,11 +32,20 @@ type initial struct {
 }
 
 func (s *Server) details(w http.ResponseWriter, r *http.Request) {
+	b, err := s.allDetails.get(r.Context(), s.Store, s.makeDetails)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	b.send(w, r)
+}
+
+func (s *Server) makeDetails(ctx context.Context) (out pressed, err error) {
 	type row struct {
 		id, size  int64
 		name, ext string
 	}
-	l, err := collect(r.Context(), s.Store.R, func(rows *sql.Rows) (x row, err error) {
+	l, err := collect(ctx, s.Store.R, func(rows *sql.Rows) (x row, err error) {
 		var disk string
 		var i Item
 		err = rows.Scan(&x.id, &x.size, &disk, &x.name, &i.Kind, &i.Edit, &i.ext)
@@ -50,23 +58,22 @@ func (s *Server) details(w http.ResponseWriter, r *http.Request) {
 	}, `SELECT f.id, f.size, f.name, coalesce(nullif(f.label, ''), f.name), f.kind, f.edit, coalesce(e.ext, '') FROM files f LEFT JOIN edits e ON e.id = f.edit
 		WHERE f.gone = 0 AND f.kind < 3 AND f.hidden = 0 ORDER BY f.id`)
 	if err != nil {
-		fail(w, err)
-		return
+		return out, err
 	}
-	auto, err := s.automatics(r.Context(), `f.gone = 0 AND f.kind < 3 AND f.hidden = 0`)
+	auto, err := s.everyAutomatic(ctx)
 	if err != nil {
-		fail(w, err)
-		return
-	}
-	tags := make(map[int64]int, len(auto))
-	for _, t := range auto {
-		tags[t.id] = t.tags
+		return out, err
 	}
 	d := Details{ID: make([]int64, len(l)), Size: make([]int64, len(l)), Type: make([]int, len(l)), Name: make([]int, len(l)), Types: []string{}, Starts: []initial{}, Auto: []int{}, Autos: []string{}}
-	if s.automaticOn(r.Context()) {
-		d.Autos = automatic
-		for _, x := range l {
-			d.Auto = append(d.Auto, tags[x.id])
+	if s.automaticOn(ctx) {
+		d.Autos, d.Auto = automatic, make([]int, len(l))
+		for n, x := range l { // both are in order of id
+			for len(auto) > 0 && auto[0].id < x.id {
+				auto = auto[1:]
+			}
+			if len(auto) > 0 && auto[0].id == x.id {
+				d.Auto[n] = auto[0].tags
+			}
 		}
 	}
 	seen := map[string]int{}
@@ -91,12 +98,7 @@ func (s *Server) details(w http.ResponseWriter, r *http.Request) {
 			d.Starts = append(d.Starts, initial{c, at})
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Content-Encoding", "gzip")
-	w.Header().Set("Cache-Control", "no-store")
-	z := gzip.NewWriter(w)
-	json.NewEncoder(z).Encode(d)
-	z.Close()
+	return press(d)
 }
 
 // typeName is what people call this kind of file.

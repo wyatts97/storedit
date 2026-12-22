@@ -24,6 +24,8 @@ export interface Job {
   got?: number;
   /** The library had it, so it was not sent. */
   already?: boolean;
+  /** It arrived, but is not in its album. */
+  stray?: boolean;
   /** When it ended, among the others. */
   end?: number;
   /** See sums.ts. */
@@ -39,7 +41,7 @@ export interface Extra {
   quiet?: boolean;
 }
 export interface Progress {
-  total: number; done: number; already: number; failed: { name: string; error: string }[]; again: boolean; bytes: number; sent: number;
+  total: number; done: number; already: number; failed: { name: string; error: string }[]; /** Arrived, but not in their album. */ stray: number; again: boolean; bytes: number; sent: number;
   active: boolean; waiting: boolean; checking: number; sending: number;
   /** Seconds, once that can be told. */
   left: number | null;
@@ -72,9 +74,10 @@ function changed() {
 function publish() {
   if (!jobs.length) { view = null; open = false; }
   else {
-    const v: Progress = { total: jobs.length, done: 0, already: 0, failed: [], again: false, bytes: 0, sent: 0, active: false, waiting: offline, checking: 0, sending: 0, left: null, open };
+    const v: Progress = { total: jobs.length, done: 0, already: 0, failed: [], stray: 0, again: false, bytes: 0, sent: 0, active: false, waiting: offline, checking: 0, sending: 0, left: null, open };
     for (const j of jobs) {
       if (j.state === "failed") { v.failed.push({ name: j.file.name, error: j.error }); v.again ||= known.test(j.file.name); continue; }
+      if (j.stray) { v.stray++; v.again = true; }
       if (j.state === "done") v.done++;
       else v.active = true;
       if (j.state === "checking") v.checking++;
@@ -102,9 +105,25 @@ function turn(j: Job, state: Job["state"]) {
   ordered = null;
 }
 
-let finished: () => void = () => {};
-/** What to do when files have arrived. */
-export const onArrival = (f: () => void) => { finished = f; };
+let finished: (all: boolean) => void = () => {};
+/** What to do when files have arrived: now and then while there are more, and once at the end. */
+export const onArrival = (f: (all: boolean) => void) => { finished = f; };
+const PAUSE = 3000;
+let fresh = false, due = 0; // whether something arrived since the end was last told
+function tell() {
+  if (!fresh) return;
+  if (jobs.some(active)) {
+    due ||= window.setTimeout(() => {
+      due = 0;
+      if (document.hidden && jobs.some(active)) tell(); else if (jobs.some(active)) finished(false); else tell();
+    }, PAUSE);
+    return;
+  }
+  clearTimeout(due);
+  due = 0;
+  fresh = false;
+  finished(true);
+}
 
 const active = (j: Job) => j.state === "checking" || j.state === "waiting" || j.state === "sending";
 
@@ -142,7 +161,7 @@ async function check(list: Job[], backup: boolean) {
       if (have.size && !backup) await api.restore([...have.values()]);
       const album = list[0].album;
       if (have.size && album) await api.put("albums", album, [...have.values()]);
-      if (have.size && (album || !backup)) finished();
+      if (have.size && (album || !backup)) fresh = true;
     } catch { have = new Map(); } // sending finds out as well, only later
     jobs = jobs.filter((j) => !twice.has(j));
     for (const j of part) {
@@ -155,9 +174,29 @@ async function check(list: Job[], backup: boolean) {
     ordered = null;
     changed();
     next();
+    tell();
   }
 }
+/** Puts a file that has arrived in its album. A server that is just starting again gets another try. */
+async function shelve(j: Job) {
+  for (let left = 2; ; left--) {
+    try {
+      await api.put("albums", j.album, [j.got!]);
+      j.stray = false;
+      j.error = "";
+      return;
+    } catch (e) {
+      j.error = (e as Error).message;
+      if (left === 0) break;
+      await sleep(2000, j.stop.signal);
+      if (j.stop.signal.aborted) return;
+    }
+  }
+  j.stray = true;
+}
+
 export function retry() {
+  for (const j of jobs) if (j.stray) { j.stray = false; void shelve(j).then(() => { fresh = true; changed(); tell(); }); }
   for (const j of jobs) if (j.state === "failed" && known.test(j.file.name)) { turn(j, "waiting"); j.error = ""; j.sent = 0; j.stop = new AbortController(); }
   changed();
   next();
@@ -168,6 +207,7 @@ export function cancel() {
   ordered = null;
   offline = false;
   changed();
+  tell();
   void stayAwake(false);
 }
 export const clear = cancel;
@@ -182,7 +222,6 @@ function next() {
 }
 
 async function work(j: Job) {
-  let arrived = false;
   try {
     const got = await send(j);
     turn(j, "done");
@@ -190,8 +229,8 @@ async function work(j: Job) {
     j.got = got.file;
     j.already = got.duplicate;
     j.then?.(got);
-    if (j.album) await api.put("albums", j.album, [got.file]);
-    arrived = true;
+    fresh = true;
+    if (j.album) await shelve(j);
   } catch (e) {
     if (j.stop.signal.aborted) return;
     if (j.state !== "done") { turn(j, "failed"); j.then?.({ error: (e as Error).message }); }
@@ -199,7 +238,7 @@ async function work(j: Job) {
   }
   changed();
   next();
-  if (arrived) finished();
+  tell();
 }
 
 const sleep = (ms: number, s: AbortSignal) => new Promise<void>((ok) => { const t = setTimeout(ok, ms); s.addEventListener("abort", () => { clearTimeout(t); ok(); }, { once: true }); });

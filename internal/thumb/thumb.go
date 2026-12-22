@@ -88,7 +88,20 @@ func (s Source) file() string {
 	if s.Edit > 0 {
 		name += fmt.Sprintf("-e%d", s.Edit)
 	}
+	if s.whole() {
+		name += "-c" // those made before they were shrunk well have another name, so they are made again
+	}
 	return filepath.Join(fmt.Sprintf("%02x", s.ID&0xff), name+[]string{"", "-p", "-f", "-s", "-t"}[s.Size]+s.Ext())
+}
+
+// whole says whether a photo is read at full size and then shrunk, by its name. A JPEG
+// or HEIC is made smaller while it is read.
+func (s Source) whole() bool {
+	switch strings.ToLower(filepath.Ext(s.Path)) {
+	case ".png", ".webp", ".gif":
+		return s.Kind != meta.Video
+	}
+	return false
 }
 
 // Full asks for every pixel.
@@ -263,6 +276,9 @@ func photo(s Source) ([]byte, error) {
 	if _, err := f.Seek(0, 0); err != nil {
 		return nil, err
 	}
+	if format != "jpeg" && format != "heic" {
+		defer unpacked.take(needs(c))()
+	}
 	if s.Recipe != nil || s.Size == Full {
 		return edited(s, f, c, format, hf)
 	}
@@ -289,8 +305,13 @@ func photo(s Source) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	dst := image.NewRGBA(image.Rect(0, 0, w, h))
-	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
+	var dst *image.RGBA
+	if format == "jpeg" || format == "heic" { // nearly the right size already
+		dst = image.NewRGBA(image.Rect(0, 0, w, h))
+		draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Src, nil)
+	} else { // every pixel counts, or small text and thin lines fall apart
+		dst = shrink(src, w, h, 2)
+	}
 	var b bytes.Buffer
 	err = jpeg.Encode(&b, turn(dst, s.Orient), &jpeg.Options{Quality: 78})
 	return b.Bytes(), err
@@ -321,7 +342,9 @@ func edited(s Source, f *os.File, c image.Config, format string, hf meta.HEIF) (
 	case "heic":
 		src, err = decodeHEIC(s.Path, hf, max(1, int(float64(c.Width)*k)), max(1, int(float64(c.Height)*k)))
 	default:
-		src, _, err = image.Decode(f)
+		if src, _, err = image.Decode(f); err == nil && k < 1 {
+			src = shrink(src, max(1, int(float64(c.Width)*k)), max(1, int(float64(c.Height)*k)), 2)
+		}
 	}
 	if err != nil {
 		return nil, err

@@ -1,7 +1,7 @@
 import { Tabs } from "@ark-ui/react/tabs";
 import { ImagesIcon, MagnifyingGlassIcon, MusicNoteIcon, PauseIcon, PlayIcon, PlusIcon, TextTIcon, TrashIcon, UploadSimpleIcon } from "../icons.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as Press } from "react";
-import { api, clock, type Group, type Library } from "../api.ts";
+import { api, clock, thumb, type Group, type Library } from "../api.ts";
 import { Choice } from "../Choice.tsx";
 import { useRoom } from "../edit/parts.tsx";
 import { onReady } from "../jobs.ts";
@@ -94,7 +94,7 @@ export function Files({ lib, onCarry, onAdd, photos }: FilesProps) {
       <div className="files" ref={box} onScroll={(e) => { const t = e.currentTarget.scrollTop; if (Math.abs(t - top) > row) setTop(t); }}>
         <div style={{ height: Math.ceil(order.length / ACROSS) * row }}>
           {lib && w > 0 && order.slice(first * ACROSS, last * ACROSS).map((i, n) => {
-            const k = n + first * ACROSS, file = lib.id[i], video = lib.k[i] === 2, image = `/api/thumb/${file}?v=${lib.v[i]}`, r = lib.r[i] / 1000;
+            const k = n + first * ACROSS, file = lib.id[i], video = lib.k[i] === 2, image = thumb(lib, i), r = lib.r[i] / 1000;
             const make = (): Found => ({ file, image, video, ratio: r, seconds: lib.d[i] / 10 });
             return (
               <div key={file} className="asset" style={{ left: (k % ACROSS) * (tile + SPACE), top: Math.floor(k / ACROSS) * row, width: tile, height: tile }} onPointerDown={(e) => onCarry(e, make())} onDoubleClick={() => onAdd(make())}>

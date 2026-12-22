@@ -117,11 +117,12 @@ func TestAccounts(t *testing.T) {
 }
 
 func TestGuessingIsSlowedDown(t *testing.T) {
-	h, _, _ := start(t)
+	h, s, _ := start(t)
 	try := func(password, from string) int {
 		c, _, _ := do(t, "POST", h.URL+"/api/session", `{"name":"owner","password":"`+password+`"}`, "Cookie", "", "X-Forwarded-For", from)
 		return c
 	}
+	s.URLs = []string{"https://media.example.com"} // behind a proxy
 	for i := range tries {
 		// Only the last address is the proxy's word; the rest can be made up.
 		if c := try("wrong", fmt.Sprintf("10.0.0.%d, 203.0.113.9", i)); c != 403 {
@@ -133,6 +134,16 @@ func TestGuessingIsSlowedDown(t *testing.T) {
 	}
 	if c := try(ownerPassword, "203.0.113.10"); c != 200 {
 		t.Fatalf("someone else is blocked too: %d", c)
+	}
+
+	// Without a proxy nobody can be believed about their address.
+	h, _, _ = start(t)
+	last := 0
+	for i := range tries { // starting took one
+		last = try("wrong", fmt.Sprintf("203.0.113.%d", i))
+	}
+	if last != 429 {
+		t.Fatalf("made-up addresses got past the limit: %d", last)
 	}
 }
 

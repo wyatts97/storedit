@@ -36,6 +36,7 @@ type known struct {
 type found struct {
 	dir, name string
 	id        int64 // 0 for a new file
+	instead   bool  // another file had this name, and is gone
 	size      int64
 	mtime     int64
 	kind      meta.Kind
@@ -133,7 +134,11 @@ func Run(ctx context.Context, st *store.Store, place int, root string, files *at
 				same = append(same, k.id)
 				continue
 			}
-			todo <- found{dir: rel, name: name, id: k.id, size: fi.Size(), mtime: fi.ModTime().UnixNano(), kind: kind}
+			f := found{dir: rel, name: name, id: k.id, size: fi.Size(), mtime: fi.ModTime().UnixNano(), kind: kind}
+			if k.gone != 0 && k.size != f.size { // not the file that went, only its name
+				f.id, f.instead = 0, true
+			}
+			todo <- f
 		}
 		if len(same) > 0 {
 			keep <- same
@@ -305,8 +310,29 @@ const forget = 90 * 24 * 3600
 // Add puts one file in the index, or updates it, and returns its id.
 func Add(ctx context.Context, st *store.Store, place int, dir, name string, size, mtime int64, info meta.Info) (id int64, err error) {
 	f := found{dir: dir, name: name, size: size, mtime: mtime, kind: meta.KindOf(name), info: info}
+	if err := f.setAside(ctx, st.W, place); err != nil {
+		return 0, err
+	}
 	err = st.W.QueryRowContext(ctx, upsert(1)+` RETURNING id`, f.row(place)...).Scan(&id)
 	return id, err
+}
+
+// setAside takes the name from a file that is gone, so that a different one does not get
+// its tags, edits and date. The old one keeps them, under a name no file has, and gets
+// them back if it turns up somewhere else.
+func (f found) setAside(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, place int) error {
+	_, err := db.ExecContext(ctx, aside+` AND size <> ?`, place, f.dir, f.name, f.size)
+	return err
+}
+
+const aside = `UPDATE files SET dir = '.gone', name = id || ' ' || name WHERE gone > 0 AND root = ? AND dir = ? AND name = ?`
+
+// Free makes sure no file that is gone still holds a name another is about to get.
+func Free(ctx context.Context, st *store.Store, place int, dir, name string) error {
+	_, err := st.W.ExecContext(ctx, aside, place, dir, name)
+	return err
 }
 
 func (f found) row(place int) []any {
@@ -370,6 +396,11 @@ func writeTx(ctx context.Context, tx *sql.Tx, place int, in <-chan found, touche
 				_, err = tx.ExecContext(ctx, upsert(len(args)/perRow), args...)
 			}
 			return false, err
+		}
+		if f.instead {
+			if err := f.setAside(ctx, tx, place); err != nil {
+				return false, err
+			}
 		}
 		args = append(args, f.row(place)...)
 		if f.id == 0 {

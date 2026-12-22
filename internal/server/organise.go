@@ -121,11 +121,21 @@ func (s *Server) tags(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) albumFiles(w http.ResponseWriter, r *http.Request) {
-	list(w, r, s.Store.R, one[int64], `SELECT file FROM album_files WHERE album = ?`, number(r, "id"))
+	s.listGroup(w, r, "albums", `SELECT file FROM album_files WHERE album = ?`)
 }
 
 func (s *Server) tagFiles(w http.ResponseWriter, r *http.Request) {
-	list(w, r, s.Store.R, one[int64], `SELECT file FROM tag_files WHERE tag = ?`, number(r, "id"))
+	s.listGroup(w, r, "tags", `SELECT file FROM tag_files WHERE tag = ?`)
+}
+
+// listGroup tells an album or tag that was deleted from an empty one, as an old address may lead to it.
+func (s *Server) listGroup(w http.ResponseWriter, r *http.Request, groups, q string) {
+	id := number(r, "id")
+	if err := s.Store.R.QueryRowContext(r.Context(), `SELECT id FROM `+groups+` WHERE id = ?`, id).Scan(&id); err != nil {
+		fail(w, err)
+		return
+	}
+	list(w, r, s.Store.R, one[int64], q, id)
 }
 
 func (s *Server) favourites(w http.ResponseWriter, r *http.Request) {

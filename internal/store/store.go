@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"runtime"
+	"sync"
 
 	_ "modernc.org/sqlite"
 )
@@ -17,6 +18,32 @@ import (
 type Store struct {
 	W, R *sql.DB
 	Path string
+
+	mu   sync.Mutex
+	eye  *sql.Conn // only looks whether something changed
+	eyes int64     // how many there were
+}
+
+// Version is another one after every change to the database.
+type Version [2]int64
+
+// Version does not wait for whoever is writing.
+func (s *Store) Version() (v Version, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.eye == nil {
+		if s.eye, err = s.R.Conn(context.Background()); err != nil {
+			s.eye = nil
+			return v, err
+		}
+		s.eyes++ // what two connections say cannot be compared
+	}
+	v[0] = s.eyes
+	if err = s.eye.QueryRowContext(context.Background(), `PRAGMA data_version`).Scan(&v[1]); err != nil {
+		s.eye.Close()
+		s.eye = nil
+	}
+	return v, err
 }
 
 // Where a file lives.
@@ -259,9 +286,18 @@ func Open(path string) (*Store, error) {
 		w.Close()
 		return nil, err
 	}
-	r.SetMaxOpenConns(runtime.NumCPU())
+	r.SetMaxOpenConns(runtime.NumCPU() + 1) // one is the eye
 	r.SetMaxIdleConns(runtime.NumCPU())
 	return &Store{W: w, R: r, Path: path}, nil
 }
 
-func (s *Store) Close() { s.R.Close(); s.W.Close() }
+func (s *Store) Close() {
+	s.mu.Lock()
+	if s.eye != nil {
+		s.eye.Close()
+		s.eye = nil
+	}
+	s.mu.Unlock()
+	s.R.Close()
+	s.W.Close()
+}

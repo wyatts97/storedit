@@ -88,6 +88,9 @@ export interface Importing { running: boolean; step: string; done: number; total
 export type Layout = "month" | "year" | "day" | "none";
 export interface Session { user: User | null; setup?: boolean }
 
+/** What a request ends with when it fails. status is missing if there was no answer. */
+export type Failed = Error & { status?: number };
+
 /** Fired when the server no longer knows this visitor. */
 export const SIGNED_OUT = "storedit-signed-out";
 
@@ -101,7 +104,7 @@ async function call(method: string, url: string, body?: unknown, signal?: AbortS
   }
   if (r.ok) return r;
   if (r.status === 401) dispatchEvent(new Event(SIGNED_OUT));
-  throw new Error((await r.text()).trim() || `The server answered ${r.status}.`);
+  throw Object.assign(new Error((await r.text()).trim() || `The server answered ${r.status}.`), { status: r.status });
 }
 const get = async <T>(url: string, signal?: AbortSignal): Promise<T> => (await call("GET", url, undefined, signal)).json();
 const post = async <T>(url: string, body: unknown = {}): Promise<T> => (await call("POST", url, body)).json();
@@ -180,6 +183,7 @@ export const api = {
   addRule: (r: Conversion & { over: number; existing: boolean }) => run("POST", "/api/rules", r),
   removeRule: (id: number) => run("DELETE", `/api/rules/${id}`),
   shares: () => get<Share[]>("/api/shares"),
+  oneShare: (id: number) => get<Share>(`/api/shares/${id}`),
   share: (s: Terms & { ids?: number[]; album?: number }) => post<Share>("/api/shares", s),
   changeShare: (id: number, t: Terms) => call("PATCH", `/api/shares/${id}`, t).then((r) => r.json() as Promise<Share>),
   removeShare: (id: number) => run("DELETE", `/api/shares/${id}`),
@@ -212,8 +216,19 @@ export const api = {
   erase: (ids: number[]) => post<{ deleted: number[]; removed: number[] }>("/api/trash/delete", { ids }),
 };
 
-export const thumb = (lib: Library, i: number) => `/api/thumb/${lib.id[i]}?v=${lib.v[i]}`;
-export const preview = (lib: Library, i: number) => `/api/preview/${lib.id[i]}?v=${lib.v[i]}`;
+const places = new WeakMap<Library, Map<number, number>>();
+/** Where a file is in the library, or -1. Quick, also for thousands in a row. */
+export function placeOf(lib: Library, id: number) {
+  let m = places.get(lib);
+  if (!m) places.set(lib, m = new Map(lib.id.map((x, i) => [x, i])));
+  return m.get(id) ?? -1;
+}
+
+// Browsers keep these for a year. made goes up when Storedit makes them in another way.
+const made = "&made=2";
+export const thumbOf = (id: number, v: number) => `/api/thumb/${id}?v=${v}${made}`;
+export const thumb = (lib: Library, i: number) => thumbOf(lib.id[i], lib.v[i]);
+export const preview = (lib: Library, i: number) => `/api/preview/${lib.id[i]}?v=${lib.v[i]}${made}`;
 export const original = (lib: Library, i: number) => `/api/file/${lib.id[i]}?v=${lib.v[i]}`;
 /** Frames of a video in rows, for its seekbar. */
 export const sheet = (lib: Library, i: number) => `/api/items/${lib.id[i]}/sheet?v=${lib.v[i]}`;

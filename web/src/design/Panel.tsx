@@ -3,6 +3,7 @@ import { useState, type PointerEvent as Press } from "react";
 import { Choice } from "../Choice.tsx";
 import { Slide } from "../edit/parts.tsx";
 import { Colour, Part, percent, Writing } from "../studio/Details.tsx";
+import { thumbOf } from "../api.ts";
 import { measure, type Medium, type Steps } from "../studio/state.ts";
 import { ready } from "../studio/words.ts";
 import type { Words } from "../studio/project.ts";
@@ -51,7 +52,7 @@ export function Layers({ h, d, picked, media, onPick }: { h: H; d: Design; picke
         return (
           <li key={i.id} aria-selected={picked.has(i.id)} data-moving={drag?.id === i.id ? "" : undefined} data-hidden={i.hidden ? "" : undefined} style={{ top: at * ROW }} onPointerDown={(e) => hold(e, i, n)}>
             <span className="look">
-              {i.kind === "photo" ? (m && !m.missing ? <img src={`/api/thumb/${m.id}?v=${m.v}`} alt="" draggable={false} /> : null)
+              {i.kind === "photo" ? (m && !m.missing ? <img src={thumbOf(m.id, m.v)} alt="" draggable={false} /> : null)
                 : i.kind === "text" ? <TextTIcon /> : <i style={{ background: i.fill || "transparent", borderColor: i.line || "transparent", borderRadius: i.mask?.shape === "ellipse" ? "50%" : i.mask?.shape === "round" ? 5 : 1 }}></i>}
             </span>
             <span className="name">{i.kind === "text" ? i.words!.text.split("\n")[0] || "Text" : m?.missing ? `Missing: ${i.name}` : i.name}</span>

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -49,6 +50,9 @@ const alive = `(s.ends = 0 OR s.ends > unixepoch())`
 const inShare = `(f.id IN (SELECT file FROM share_files WHERE share = ?1)
 	OR f.id IN (SELECT x.file FROM album_files x JOIN shares s ON s.album = x.album WHERE s.id = ?1)) AND f.gone = 0 AND f.trashed = 0 AND f.hidden = 0`
 
+const visible = ` LEFT JOIN share_files p ON p.share = ?1 AND p.file = f.id WHERE ` + inShare + `
+	ORDER BY p.pos, f.taken DESC, f.id DESC LIMIT 2000`
+
 const shares = `SELECT s.id, s.token, s.name, coalesce(s.album, 0), s.pass, s.ends, s.originals, s.by, s.made, s.views FROM shares s`
 
 func scanShare(rows *sql.Rows) (x share, err error) {
@@ -59,27 +63,38 @@ func scanShare(rows *sql.Rows) (x share, err error) {
 
 // files gives what a share shows, in order.
 func (s *Server) files(ctx context.Context, x share) ([]Item, error) {
-	return collect(ctx, s.Store.R, scanItem, items+` LEFT JOIN share_files p ON p.share = ?1 AND p.file = f.id WHERE `+inShare+`
-		ORDER BY p.pos, f.taken DESC, f.id DESC LIMIT 2000`, x.ID)
+	return collect(ctx, s.Store.R, scanItem, items+visible, x.ID)
 }
 
-// describe fills in what the person who made the link wants to know.
-func (s *Server) describe(ctx context.Context, x share) (share, error) {
-	l, err := s.files(ctx, x)
+// describe fills in what the person who made the link wants to know. ready is from lights.
+func (s *Server) describe(ctx context.Context, x share, ready func(Item) bool) (share, error) {
+	// The same files as visitors get, but only what is needed of them: an album can be large.
+	l, err := collect(ctx, s.Store.R, func(rows *sql.Rows) (i Item, err error) {
+		err = rows.Scan(&i.ID, &i.Kind, &i.Edit, &i.MTime)
+		return
+	}, `SELECT f.id, f.kind, f.edit, f.mtime FROM files f`+visible, x.ID)
 	x.Count, x.Waiting = len(l), []int64{}
 	for n, i := range l {
 		if n == 0 {
 			x.First = i.ID
 		}
-		if i.Kind == meta.Video && !s.lightReady(i) {
+		if i.Kind == meta.Video && !ready(i) {
 			x.Waiting = append(x.Waiting, i.ID)
 		}
 	}
+	if err == nil && len(l) == 1 { // its name can be the title
+		l, err = s.files(ctx, x)
+	}
+	return s.named(ctx, x, l), err
+}
+
+// named gives a link its title and address.
+func (s *Server) named(ctx context.Context, x share, l []Item) share {
 	x.Title = s.title(ctx, x, l)
 	if x.URL = "/s/" + x.Token; len(s.URLs) > 0 {
 		x.URL = s.publicURL() + x.URL
 	}
-	return x, err
+	return x
 }
 
 // title is what a link is called when nobody gave it a name. It can be empty.
@@ -104,17 +119,29 @@ func (s *Server) publicURL() string {
 }
 
 func (s *Server) listShares(w http.ResponseWriter, r *http.Request) {
-	l, err := collect(r.Context(), s.Store.R, scanShare, shares+` WHERE `+alive+` ORDER BY s.id DESC`)
-	for n := range l {
-		if err == nil {
-			l[n], err = s.describe(r.Context(), l[n])
+	l, err := s.allShares.get(r.Context(), s.Store, func(ctx context.Context) ([]share, error) {
+		l, err := collect(ctx, s.Store.R, scanShare, shares+` WHERE `+alive+` ORDER BY s.id DESC`)
+		ready, albums := s.lights(), map[int64]share{}
+		for n, x := range l {
+			if err != nil {
+				break
+			}
+			if same, ok := albums[x.Album]; ok && x.Album > 0 { // a large album takes a while
+				x.Count, x.First, x.Waiting = same.Count, same.First, same.Waiting
+				l[n] = s.named(ctx, x, nil)
+				continue
+			}
+			l[n], err = s.describe(ctx, x, ready)
+			albums[x.Album] = l[n]
 		}
-	}
+		return l, err
+	})
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	reply(w, l)
+	now := time.Now().Unix()
+	reply(w, slices.DeleteFunc(slices.Clone(l), func(x share) bool { return x.Ends > 0 && x.Ends <= now }))
 }
 
 // terms are the parts of a link that can be changed later. Nil leaves one as it is.
@@ -198,15 +225,24 @@ func (s *Server) addShare(w http.ResponseWriter, r *http.Request) {
 func (s *Server) answerShare(ctx context.Context, w http.ResponseWriter, id int64) {
 	err := s.lightCopies(ctx)
 	s.ring()
-	var l []share
-	if err == nil {
-		l, err = collect(ctx, s.Store.R, scanShare, shares+` WHERE s.id = ?`, id)
+	if err != nil {
+		fail(w, err)
+		return
 	}
+	s.sendShare(ctx, w, id)
+}
+
+func (s *Server) oneShare(w http.ResponseWriter, r *http.Request) {
+	s.sendShare(r.Context(), w, number(r, "id"))
+}
+
+func (s *Server) sendShare(ctx context.Context, w http.ResponseWriter, id int64) {
+	l, err := collect(ctx, s.Store.R, scanShare, shares+` WHERE s.id = ?`, id)
 	if err == nil && len(l) == 0 {
 		err = sql.ErrNoRows
 	}
 	if err == nil {
-		l[0], err = s.describe(ctx, l[0])
+		l[0], err = s.describe(ctx, l[0], s.lights())
 	}
 	if err != nil {
 		fail(w, err)
@@ -257,6 +293,19 @@ func (s *Server) lightReady(i Item) bool {
 	return err == nil
 }
 
+// lights is lightReady for many videos: it looks in the folder once.
+func (s *Server) lights() func(Item) bool {
+	if !s.Clips.Ready() {
+		return func(Item) bool { return true }
+	}
+	l, _ := os.ReadDir(filepath.Join(s.Uploads, ".shared"))
+	have := make(map[string]bool, len(l))
+	for _, f := range l {
+		have[f.Name()] = true
+	}
+	return func(i Item) bool { return have[filepath.Base(s.lightPath(i))] }
+}
+
 // shared lists the videos that some link shows.
 func (s *Server) shared(ctx context.Context) ([]Item, error) {
 	return collect(ctx, s.Store.R, scanItem, items+` WHERE f.kind = 2 AND f.gone = 0 AND f.trashed = 0 AND f.id IN (
@@ -272,8 +321,9 @@ func (s *Server) lightCopies(ctx context.Context) error {
 		return err
 	}
 	var ids []int64
+	ready := s.lights()
 	for _, i := range l {
-		if !s.lightReady(i) {
+		if !ready(i) {
 			ids = append(ids, i.ID)
 		}
 	}

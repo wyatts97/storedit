@@ -2,6 +2,7 @@ package thumb
 
 import (
 	"image"
+	"image/draw"
 	"math"
 	"runtime"
 	"sync"
@@ -47,15 +48,26 @@ const band = 48 // rows of the result made in one go
 
 // resize gives src another size, sharply, on every core. Only the rows at work
 // are held in between, as a photo can be very large.
-func resize(src *image.RGBA, w, h int) *image.RGBA {
-	across, down := shares(w, src.Rect.Dx()), shares(h, src.Rect.Dy())
+func resize(src image.Image, w, h int) *image.RGBA {
+	return shrink(src, w, h, runtime.GOMAXPROCS(0))
+}
+
+// shrink is resize on so many cores.
+func shrink(src image.Image, w, h, cores int) *image.RGBA {
+	from := src.Bounds()
+	plain, _ := src.(*image.RGBA)
+	across, down := shares(w, from.Dx()), shares(h, from.Dy())
 	dst := image.NewRGBA(image.Rect(0, 0, w, h))
 	var all sync.WaitGroup
 	var next atomic.Int64
-	for range runtime.GOMAXPROCS(0) {
+	for range cores {
 		all.Go(func() {
 			var mid []float32
 			sum := make([]float32, w*4)
+			var line *image.RGBA // a row of a picture that is stored in another way
+			if plain == nil {
+				line = image.NewRGBA(image.Rect(0, 0, from.Dx(), 1))
+			}
 			for {
 				b := int(next.Add(band))
 				a := b - band
@@ -69,7 +81,14 @@ func resize(src *image.RGBA, w, h int) *image.RGBA {
 					mid = make([]float32, rows*w*4)
 				}
 				for y := range rows {
-					squeeze(src.Pix[(first+y)*src.Stride:], mid[y*w*4:][:w*4], across)
+					var row []byte
+					if plain != nil {
+						row = plain.Pix[(first+y)*plain.Stride:]
+					} else {
+						draw.Draw(line, line.Rect, src, image.Pt(from.Min.X, from.Min.Y+first+y), draw.Src)
+						row = line.Pix
+					}
+					squeeze(row, mid[y*w*4:][:w*4], across)
 				}
 				for y := a; y < b; y++ {
 					clear(sum)

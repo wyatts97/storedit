@@ -1,8 +1,9 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Card } from "./About.tsx";
-import { bytes, clock, dayHead, dayMark, dayName, files, monthName, original, thumb, year, type Library } from "./api.ts";
+import { bytes, clock, dayHead, dayMark, dayName, files, monthName, original, placeOf, thumb, year, type Library } from "./api.ts";
 import { CaretUpDownIcon, CopySimpleIcon, FileIcon, FolderIcon } from "./icons.tsx";
-import { GAP, HEADING, layout, rowAt, rowOf, type Layout } from "./layout.ts";
+import { GAP, HEADING, layout, rowAt, rowOf, runEnd, type Layout } from "./layout.ts";
+import type { Top } from "./place.ts";
 import type { Heads } from "./sorting.ts";
 
 const AHEAD = 700; // pixels drawn above and below the window
@@ -25,11 +26,20 @@ interface Props {
   favourites: ReadonlySet<number>;
   /** File ids that may be duplicates. */
   twins: ReadonlySet<number>;
-  /** The list goes back to the top when this changes. */
+  /** The list goes back to the top when this changes, or to start if that is another one. */
   place: string;
+  start: Top | null;
+  /** Whether order is complete, and not waiting for an answer. */
+  ready: boolean;
+  /** Tells where the list is now. */
+  where: RefObject<(() => Top | null) | null>;
+  /** The list came to rest after scrolling. */
+  onRest: () => void;
   /** A plain click on a picture. */
   onPress: (i: number) => void;
   onPick: (i: number, how: How) => void;
+  /** Library positions that are picked together, such as a day. */
+  onMany: (l: Int32Array, on: boolean) => void;
   /** A click on the badge of a duplicate. */
   onTwin: (i: number) => void;
   onOpen: (i: number) => void;
@@ -41,7 +51,7 @@ interface Props {
   title: ReactNode;
 }
 
-export function Grid({ lib, order, heads, current, picked, favourites, twins, place, onPress, onPick, onTwin, onOpen, onMove, onMenu, empty, title }: Props) {
+export function Grid({ lib, order, heads, current, picked, favourites, twins, place, start, ready, where, onRest, onPress, onPick, onMany, onTwin, onOpen, onMove, onMenu, empty, title }: Props) {
   const box = useRef<HTMLDivElement>(null), body = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const target = width < 600 ? 170 : 250;
@@ -69,7 +79,45 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, pl
   useLayoutEffect(update, [update]);
 
   // Another folder or search starts from the top; new or deleted files do not move you.
-  useLayoutEffect(() => { box.current!.scrollTop = 0; }, [place]);
+  const seen = useRef<Top | null>(null), due = useRef<Top | null>(null); // due: where to go once the list is complete
+  useLayoutEffect(() => {
+    due.current = start !== seen.current ? start : null;
+    seen.current = start;
+    box.current!.scrollTop = 0;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [place]);
+  const put = useRef(-1), before = useRef<Layout | null>(null); // where show left the list, and how it was laid out
+  const show = useRef((_: Top) => {});
+  show.current = (t) => {
+    const el = box.current, at = l ? l.order.indexOf(placeOf(lib, t.id)) : -1;
+    if (!el) return;
+    el.scrollTop = at < 0 ? t.y : body.current!.offsetTop + l!.top[rowOf(l!, at)] + t.off;
+    put.current = el.scrollTop;
+  };
+  const seat = useRef((_: Layout | null): Top | null => null);
+  seat.current = (l) => {
+    const el = box.current;
+    if (!el || !l?.count || el.scrollTop < 8) return null;
+    const y = el.scrollTop - body.current!.offsetTop, first = l.start[rowAt(l, y)];
+    return { id: lib.id[l.order[first]], off: y - l.top[rowOf(l, first)], y: el.scrollTop };
+  };
+  useLayoutEffect(() => {
+    const was = before.current, t = due.current;
+    before.current = l;
+    if (t && l && ready) {
+      due.current = null;
+      show.current(t);
+      // The title may get another height with its font.
+      if (document.fonts.status === "loading") void document.fonts.ready.then(() => { if (box.current?.scrollTop === put.current) show.current(t); });
+    } else if (was && l && was.width !== l.width && was.order === l.order) { // another width gives every row above another height
+      const t = seat.current(was);
+      if (t) show.current(t);
+    }
+  }, [lib, l, ready, place]);
+  useLayoutEffect(() => {
+    where.current = () => due.current ?? seat.current(l);
+    return () => { where.current = null; };
+  }, [l, where]);
 
   // While the list flies past, draw empty frames and ask for no pictures nobody will see.
   const last = useRef({ y: 0, at: 0, timer: 0, hover: 0, rest: 0 });
@@ -79,7 +127,8 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, pl
     s.y = y;
     s.at = now;
     clearTimeout(s.timer);
-    s.timer = window.setTimeout(() => setFast(false), 90);
+    s.timer = window.setTimeout(() => { setFast(false); onRest(); }, 90);
+    if (y > 8) due.current = null; // someone went on by themselves
     stop();
     update();
   };
@@ -120,6 +169,8 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, pl
   const onClick = (e: React.MouseEvent) => {
     const x = tile(e), s = space.current, held = hold.current.done;
     space.current = hold.current.done = false;
+    const day = (e.target as Element).closest<HTMLElement>("[data-run]");
+    if (day && l) { const r = Number(day.dataset.run); onMany(l.order.subarray(l.start[r], runEnd(l, r)), day.ariaChecked !== "true"); return; }
     if (!x || held) return;
     clicked.current = performance.now();
     const r = x.t.getBoundingClientRect();
@@ -164,6 +215,12 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, pl
   const rows = [];
   if (l) for (let r = range[0]; r < Math.min(range[1], l.count); r++) {
     let mark = "", here = -1;
+    if (l.start[r] === l.end[r] && picked.size) { // a heading is marked when all under it is picked
+      const end = runEnd(l, r);
+      let k = l.start[r];
+      while (k < end && picked.has(lib.id[l.order[k]])) k++;
+      if (k === end) mark = "1";
+    }
     for (let k = l.start[r]; k < l.end[r]; k++) {
       const id = lib.id[l.order[k]];
       mark += (picked.has(id) ? 1 : 0) + (favourites.has(id) ? 2 : 0) + (twins.has(id) ? 4 : 0);
@@ -185,12 +242,12 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, pl
   );
 }
 
-/** mark has one digit per picture: 1 when picked, plus 2 for a favourite and 4 for a duplicate. */
+/** mark has one digit per picture: 1 when picked, plus 2 for a favourite and 4 for a duplicate. Of a heading it is 1 or nothing. */
 const Row = memo(function Row({ lib, l, heads, r, fast, mark, playing }: { lib: Library; l: Layout; heads: Heads | null; r: number; fast: boolean; mark: string; playing: number }) {
   const [show, setShow] = useState(!fast);
   if (!fast && !show) setShow(true); // once shown, stays shown
   const a = l.start[r], b = l.end[r], h = l.height[r];
-  if (a === b) return <Heading lib={lib} l={l} heads={heads} r={r} />;
+  if (a === b) return <Heading lib={lib} l={l} heads={heads} r={r} on={mark === "1"} />;
   const tiles = [];
   for (let k = a, x = 0; k < b; k++) {
     const i = l.order[k], w = (lib.r[i] / 1000) * h, video = lib.k[i] === 2, m = Number(mark[k - a]), size = heads?.size && bytes(heads.size[i] * 1000);
@@ -209,15 +266,12 @@ const Row = memo(function Row({ lib, l, heads, r, fast, mark, playing }: { lib: 
   return <div className="row" style={{ top: l.top[r], height: h }}>{tiles}</div>;
 });
 
-/** A day or what else they have in common, how many files there are, and their folder when they share one. */
-function Heading({ lib, l, heads, r }: { lib: Library; l: Layout; heads: Heads | null; r: number }) {
-  const from = l.start[r];
-  let next = r + 1;
-  while (next < l.count && l.start[next] !== l.end[next]) next++;
-  const to = l.end[next - 1], folder = lib.f[l.order[from]];
+/** A day or what else they have in common, how many files there are, and their folder when they share one. Its circle picks them all. */
+function Heading({ lib, l, heads, r, on }: { lib: Library; l: Layout; heads: Heads | null; r: number; on: boolean }) {
+  const from = l.start[r], to = runEnd(l, r), folder = lib.f[l.order[from]], name = heads ? heads.head(l.order[from]) : dayHead(lib.t[l.order[from]]);
   let shared = lib.dirs[folder].split("/").pop();
   for (let k = from; k < to && shared; k++) if (lib.f[l.order[k]] !== folder) shared = "";
-  return <div className="day" style={{ top: l.top[r] }}><h2>{heads ? heads.head(l.order[from]) : dayHead(lib.t[l.order[from]])}</h2>{shared && <span className="meta"><FolderIcon aria-label="Folder" /><span>{shared}</span></span>}<span className="meta"><FileIcon aria-hidden />{files(to - from)}</span></div>;
+  return <div className="day" style={{ top: l.top[r] }}><button className="whole" role="checkbox" aria-checked={on} aria-label={`Select ${name}`} title={on ? "Unselect all of these" : "Select all of these"} data-run={r}><i /></button><h2>{name}</h2>{shared && <span className="meta"><FolderIcon aria-label="Folder" /><span>{shared}</span></span>}<span className="meta"><FileIcon aria-hidden />{files(to - from)}</span></div>;
 }
 
 const APART = 24; // pixels between two dates

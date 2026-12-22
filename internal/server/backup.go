@@ -122,7 +122,8 @@ func (s *Server) haveUploads(w http.ResponseWriter, r *http.Request) {
 }
 
 // sampled finds the samples of every file of these sizes, reading those not
-// read since they last changed. The answer goes from size and sample to file.
+// read since they last changed. The answer goes from size and sample to file. Files
+// deleted for good are left out, even if the media folder still has them.
 func (s *Server) sampled(ctx context.Context, sizes map[int64]bool) (map[string]int64, error) {
 	type candidate struct {
 		Item
@@ -137,7 +138,7 @@ func (s *Server) sampled(ctx context.Context, sizes map[int64]bool) (map[string]
 		err = rows.Scan(&c.ID, &c.Root, &c.Dir, &c.disk, &c.size, &c.mtime, &c.sample, &c.sampled)
 		return
 	}, `SELECT id, root, dir, name, size, mtime, sample, sampled FROM files
-		WHERE gone = 0 AND size IN (SELECT value FROM json_each(?)) ORDER BY id`, pack(list))
+		WHERE gone = 0 AND NOT (`+erased+`) AND size IN (SELECT value FROM json_each(?)) ORDER BY id`, pack(list))
 	if err != nil {
 		return nil, err
 	}

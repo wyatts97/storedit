@@ -1,14 +1,15 @@
 import "@fontsource-variable/hanken-grotesk";
-import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { api, SIGNED_OUT, type Session } from "./api.ts";
 import { App } from "./App.tsx";
+import { Missing, part, Safe } from "./parts.tsx";
 import { Note, setTheme, theme } from "./ui.tsx";
 import "./style.css";
 
-const Studio = lazy(() => import("./studio/Studio.tsx"));
-const Design = lazy(() => import("./design/Design.tsx"));
-const SignIn = lazy(() => import("./SignIn.tsx"));
+const Studio = part(() => import("./studio/Studio.tsx"));
+const Design = part(() => import("./design/Design.tsx"));
+const SignIn = part(() => import("./SignIn.tsx"));
 setTheme(theme());
 
 const watchHash = (f: () => void) => { addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); };
@@ -31,7 +32,7 @@ function Root() {
   return error ? <Note title="Storedit did not load">{error}</Note> : null;
 }
 
-createRoot(document.getElementById("root")!).render(<Root />);
+createRoot(document.getElementById("root")!).render(<><Safe><Root /></Safe><Missing /></>);
 
 // Keeps the app's own files and takes photos shared from a phone. Browsers offer it only over https.
 if (import.meta.env.PROD && "serviceWorker" in navigator) addEventListener("load", () => void navigator.serviceWorker.register("/sw.js").catch(() => {}));

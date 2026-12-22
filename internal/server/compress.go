@@ -17,6 +17,7 @@ import (
 
 	"storedit/internal/clip"
 	"storedit/internal/meta"
+	"storedit/internal/scan"
 	"storedit/internal/store"
 	"storedit/internal/thumb"
 )
@@ -354,6 +355,9 @@ func (s *Server) expire(ctx context.Context) {
 			continue
 		}
 		name, err := s.renameOnDisk(i, i.Name)
+		if err == nil {
+			err = scan.Free(ctx, s.Store, i.Root, i.Dir, name)
+		}
 		if err == nil {
 			_, err = s.Store.W.ExecContext(ctx, `UPDATE files SET name = ?1, label = CASE WHEN label = ?1 THEN '' ELSE label END WHERE id = ?2`, name, i.ID)
 		}

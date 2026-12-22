@@ -1,30 +1,32 @@
 import { useAbout } from "./About.tsx";
 import { brief } from "./facts.ts";
-import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, DotsThreeIcon, DownloadSimpleIcon, FolderIcon, FolderStarIcon, FunnelSimpleIcon, HeartStraightIcon, ImagesIcon, InfoIcon, LinkIcon, ListIcon, MagnifyingGlassIcon, PaletteIcon, PlusIcon, SlidersHorizontalIcon, TagIcon, TrashIcon, UploadSimpleIcon, XIcon } from "./icons.tsx";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { api, bytes, files, thumb, type Choice, type Automatic, type Details, type Group, type Kind, type Library, type Project, type Share, type Status, type Twins, type User } from "./api.ts";
+import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, DotsThreeIcon, DownloadSimpleIcon, FilmStripIcon, FolderIcon, FolderStarIcon, FunnelSimpleIcon, HeartStraightIcon, ImagesIcon, InfoIcon, LinkIcon, ListChecksIcon, ListIcon, MagnifyingGlassIcon, PlusIcon, SlidersHorizontalIcon, TagIcon, TrashIcon, UploadSimpleIcon, XIcon } from "./icons.tsx";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { api, bytes, files, placeOf, thumb, type Choice, type Automatic, type Details, type Failed, type Group, type Kind, type Library, type Project, type Share, type Status, type Twins, type User } from "./api.ts";
 import type { Act, MenuFor } from "./FileMenu.tsx";
 import { Grid, type How } from "./Grid.tsx";
 import type { Section } from "./Lists.tsx";
 import type { Recipe } from "./edit/recipe.ts";
 import { follow as makes, onReady, useJobs } from "./jobs.ts";
-import { align, arrange, everything, filtering, heads, needsDetails, newest, passes, ways, type Filters, type Sort } from "./sorting.ts";
+import { align, arrange, everything, filtering, heads, needsDetails, passes, ways, type Filters, type Sort } from "./sorting.ts";
+import { part } from "./parts.tsx";
+import { elsewhere, here, keep, listOf, type Place, type Top } from "./place.ts";
 import { StorageRing } from "./Storage.tsx";
 import { Switch } from "./Switch.tsx";
 import { Chooser } from "./Chooser.tsx";
-import { Button, fail, Mark, Note, say } from "./ui.tsx";
+import { Button, fail, Lost, Mark, Note, say } from "./ui.tsx";
 import { ACCEPT, add, dropped, onArrival, useUploads } from "./uploads.ts";
 
-const Browse = lazy(() => import("./Browse.tsx"));
-const PhoneBrowse = lazy(() => import("./PhoneBrowse.tsx"));
-const PhonePanel = lazy(() => import("./PhonePanel.tsx"));
-const FileMenu = lazy(() => import("./FileMenu.tsx"));
-const Viewer = lazy(() => import("./Viewer.tsx"));
-const Dialogs = lazy(() => import("./Dialogs.tsx"));
-const Sorting = lazy(() => import("./Sorting.tsx"));
-const Tray = lazy(() => import("./Tray.tsx"));
-const UploadScreen = lazy(() => import("./UploadScreen.tsx"));
-const Work = lazy(() => import("./Work.tsx"));
+const Browse = part(() => import("./Browse.tsx"));
+const PhoneBrowse = part(() => import("./PhoneBrowse.tsx"));
+const PhonePanel = part(() => import("./PhonePanel.tsx"));
+const FileMenu = part(() => import("./FileMenu.tsx"));
+const Viewer = part(() => import("./Viewer.tsx"));
+const Dialogs = part(() => import("./Dialogs.tsx"));
+const Sorting = part(() => import("./Sorting.tsx"));
+const Tray = part(() => import("./Tray.tsx"));
+const UploadScreen = part(() => import("./UploadScreen.tsx"));
+const Work = part(() => import("./Work.tsx"));
 const narrow = matchMedia("(max-width: 800px)"); // the same width as in style.css
 const watchNarrow = (f: () => void) => { narrow.addEventListener("change", f); return () => narrow.removeEventListener("change", f); };
 
@@ -38,7 +40,7 @@ export type Ask =
   | { do: "pick"; kind: Kind; ids: number[] }
   | { do: "rename"; kind: Kind; id: number; name: string }
   | { do: "remove"; kind: Kind; id: number; name: string }
-  | { do: "erase"; ids: number[] }
+  | { do: "erase"; ids: number[]; /** The whole trash. */ all?: boolean }
   | { do: "join"; ids: number[] }
   | { do: "convert"; ids: number[] }
   | { do: "compress"; ids: number[] }
@@ -52,32 +54,38 @@ export type Ask =
   | { do: "twins"; id?: number };
 
 const none: ReadonlySet<number> = new Set();
+const unread: Record<Kind, Group[]> = { albums: [], tags: [] };
 const kinds: [string, string][] = [["0", "All"], ["1", "Photos"], ["2", "Videos"]];
 const AT_ONCE = 50; // files the studio is asked to open together
 
 export function App({ user }: { user: User }) {
+  const [begin] = useState(() => here(user.id)); // where a reload, a link or the studio brings you
   const [lib, setLib] = useState<Library | null>(null);
   const [trash, setTrash] = useState<Library | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
-  const [groups, setGroups] = useState<Record<Kind, Group[]>>({ albums: [], tags: [] });
+  const [groups, setGroups] = useState<Record<Kind, Group[]>>(unread);
   const [automatic, setAutomatic] = useState<Automatic | null>(null);
-  const [favourites, setFavourites] = useState<ReadonlySet<number>>(none);
+  const [hearts, setHearts] = useState<ReadonlySet<number> | null>(null), favourites = hearts ?? none;
   const [members, setMembers] = useState<{ of: string; ids: Set<number> } | null>(null);
   const [gone, setGone] = useState<ReadonlySet<number>>(none); // hidden at once, before the server has answered
   const [twins, setTwins] = useState<Twins>({ checking: true, groups: [] });
   const [changes, setChanges] = useState(0); // counts edits to albums and tags
   const [error, setError] = useState("");
-  const [view, setView] = useState<View>({ at: "all" });
-  const [kind, setKind] = useState("0"); // as in Library.k; 0 is both
-  const [sort, setSort] = useState<Sort>(newest);
-  const [filters, setFilters] = useState<Filters>(everything);
-  const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<Set<number> | null>(null);
-  const [current, setCurrent] = useState(0); // a file id; 0 is none
+  const [trouble, setTrouble] = useState<Record<string, string>>({}); // why something is not there: the trash, favourites, a search or a group
+  const [goal, setView] = useState<View>(begin.view);
+  const named = "id" in goal ? groups[goal.at].find((g) => g.id === goal.id)?.name ?? goal.name : "";
+  const view = useMemo<View>(() => ("id" in goal && goal.name !== named ? { ...goal, name: named } : goal), [goal, named]);
+  const [kind, setKind] = useState(begin.kind); // as in Library.k; 0 is both
+  const [sort, setSort] = useState<Sort>(begin.sort);
+  const [filters, setFilters] = useState<Filters>(begin.filters);
+  const [query, setQuery] = useState(begin.query);
+  const [hits, setHits] = useState<{ of: string; ids: Set<number> } | null>(null);
+  const [start, setStart] = useState<Top | null>(begin.top); // where the list begins, going back to one
+  const [current, setCurrent] = useState(begin.viewer); // a file id; 0 is none
   const [picked, setPicked] = useState<ReadonlySet<number>>(none);
   const [selecting, setSelecting] = useState(false);
-  const [viewing, setViewing] = useState(false);
+  const [viewing, setViewing] = useState(begin.viewer > 0);
   const [editing, setEditing] = useState(false);
   const leaving = useRef<(() => boolean) | null>(null);
   const [copied, setCopied] = useState<Recipe | null>(null); // light and colour, to paste on other photos
@@ -93,14 +101,24 @@ export function App({ user }: { user: User }) {
 
   // Loading
 
+  const again = useRef(() => {}), warned = useRef(-Infinity);
+  /** What is shown may be old now. Said once in a while, as much can fail together. */
+  const missed = useCallback((title: string, e: Failed) => {
+    if (e.status === 401 || performance.now() - warned.current < 60_000) return;
+    warned.current = performance.now();
+    say({ type: "error", title, description: e.message, action: { label: "Try again", onClick: () => { warned.current = -Infinity; again.current(); } } });
+  }, []);
+  const lose = useCallback((what: string, why = "") => setTrouble((t) => ((t[what] ?? "") === why ? t : { ...t, [what]: why })), []);
+  const loaded = useRef(false);
   const loadLibrary = useCallback(() => Promise.all([
-    api.library().then((l) => { setLib(l); setGone(none); setError(""); }, (e) => setError(e.message)),
-    api.trashed().then(setTrash, () => {}),
-  ]), []);
+    api.library().then((l) => { loaded.current = true; setLib(l); setGone(none); setError(""); }, (e) => { setError(e.message); if (loaded.current) missed("The library was not refreshed", e); }),
+    api.trashed().then((l) => { setTrash(l); lose("trash"); }, (e) => lose("trash", e.message)),
+  ]), [missed, lose]);
+  const loadFavourites = useCallback(() => void api.favourites().then((l) => { setHearts(new Set(l)); lose("favourites"); }, (e) => { lose("favourites", e.message); missed("Your favourites did not load", e); }), [missed, lose]);
   const loadGroups = useCallback(() => {
     setChanges((n) => n + 1);
-    void Promise.all([api.groups("albums"), api.groups("tags")]).then(([albums, tags]) => setGroups({ albums, tags }), () => {});
-  }, []);
+    void Promise.all([api.groups("albums"), api.groups("tags")]).then(([albums, tags]) => setGroups({ albums, tags }), (e) => missed("Albums and tags did not load", e));
+  }, [missed]);
   const reading = useRef(0), told = useRef("");
   const loadAutomatic = useCallback(() => {
     clearTimeout(reading.current);
@@ -116,7 +134,7 @@ export function App({ user }: { user: User }) {
         setFilters((f) => (f.autos.length ? { ...f, autos: [] } : f));
         setView((v) => (v.at === "automatic" ? { at: "all" } : v));
       }
-      if (a.left) reading.current = window.setTimeout(loadAutomatic, 3000); // it goes on in the server
+      if (a.left) reading.current = window.setTimeout(loadAutomatic, 10_000); // it goes on in the server
     }, () => {});
   }, []);
   const later = useRef(0);
@@ -129,31 +147,38 @@ export function App({ user }: { user: User }) {
   }, []);
   const refresh = useCallback(() => { void loadLibrary(); loadGroups(); loadTwins(); loadAutomatic(); }, [loadLibrary, loadGroups, loadTwins, loadAutomatic]);
 
+  again.current = () => { refresh(); loadFavourites(); };
+
   useEffect(() => {
     refresh();
-    void api.favourites().then((l) => setFavourites(new Set(l)), () => {});
+    loadFavourites();
     // The last known library shows at once; a scan that is still running is followed to its end.
-    let timer = 0, was = false;
-    const follow = () => void api.status().then((s) => {
-      setStatus(s);
-      if (s.scanning) timer = window.setTimeout(follow, 500);
-      else if (was) refresh();
-      was = s.scanning;
-    }, () => {});
+    let timer = 0, was = false, checked = -1;
+    const follow = () => {
+      clearTimeout(timer);
+      void api.status().then((s) => {
+        setStatus(s);
+        clearTimeout(timer);
+        if (s.scanning) timer = window.setTimeout(follow, 500);
+        else if (was || checked >= 0 && checked !== s.checked) refresh(); // it looked for new files
+        was = s.scanning;
+        checked = s.checked;
+      }, () => {});
+    };
     follow();
     const load = () => void api.projects().then(setProjects, () => {});
     load();
-    const back = () => { load(); makes(); }; // from the studio, or while rules were at work
+    const back = () => { load(); makes(); follow(); }; // from the studio, or after a while
     makes();
     addEventListener("focus", back);
-    // Many files can land in a second; the library is fetched at most every two.
+    // Many jobs can end in a second; the library is fetched at most every two.
     let due = 0;
     const soon = () => { due ||= window.setTimeout(() => { due = 0; refresh(); }, 2000); };
     let last = 0;
     onReady(() => { if (Date.now() - last > 2000) { last = Date.now(); refresh(); } else soon(); });
-    onArrival(() => { soon(); makes(); });
+    onArrival((all) => { if (all) { refresh(); makes(); } else void api.library().then(setLib, () => {}); });
     return () => { clearTimeout(timer); clearTimeout(due); clearTimeout(later.current); clearTimeout(reading.current); removeEventListener("focus", back); };
-  }, [refresh]);
+  }, [refresh, loadFavourites]);
 
   // Photos shared from a phone's gallery wait in the browser for the app. See sw.js.
   useEffect(() => {
@@ -171,26 +196,40 @@ export function App({ user }: { user: User }) {
 
   useEffect(() => {
     const q = query.trim();
-    if (!q) { setHits(null); return; }
+    if (!q) { setHits(null); lose("search"); return; }
     const c = new AbortController();
     const t = setTimeout(() => {
-      api.search(q, c.signal).then((ids) => setHits(new Set(ids)), () => {});
+      api.search(q, c.signal).then((ids) => { setHits({ of: q, ids: new Set(ids) }); lose("search"); }, (e) => { if (!c.signal.aborted) { setHits({ of: q, ids: new Set() }); lose("search", e.message); } });
     }, 80);
     return () => { clearTimeout(t); c.abort(); };
-  }, [query, changes]);
+  }, [query, changes, lose]);
 
   const group = view.at === "albums" || view.at === "tags" ? `${view.at}/${view.id}` : view.at === "automatic" ? `${view.at}/${view.name}` : "";
   useEffect(() => {
     if (!group) return;
     const c = new AbortController(), [kind, id] = group.split("/");
-    (kind === "automatic" ? api.automaticFiles(id, c.signal) : api.members(kind as Kind, Number(id), c.signal)).then((ids) => setMembers({ of: group, ids: new Set(ids) }), () => {});
+    (kind === "automatic" ? api.automaticFiles(id, c.signal) : api.members(kind as Kind, Number(id), c.signal)).then((ids) => { setMembers({ of: group, ids: new Set(ids) }); lose(group); }, (e: Failed) => {
+      if (c.signal.aborted) return;
+      if (e.status !== 404) { lose(group, e.message); return; }
+      go({ at: "all" }, true);
+      say(`That ${kind === "albums" ? "album" : "tag"} is no longer there`);
+    });
     return () => c.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [group, changes]);
+
+  // One made on another device since the list was read: its address is known here, but not its name.
+  const sought = useRef("");
+  useEffect(() => {
+    if (!("id" in view) || view.name || groups === unread || sought.current === group) return;
+    sought.current = group;
+    loadGroups();
+  }, [view, groups, group, loadGroups]);
 
   // What is shown
 
   const shown = view.at === "trash" ? trash : lib;
-  const within = group ? (members?.of === group ? members.ids : undefined) : view.at === "favourites" ? favourites : null;
+  const within = group ? (members?.of === group ? members.ids : undefined) : view.at === "favourites" ? hearts ?? undefined : null;
   // Sizes, types and names are only fetched to sort or filter by them, and again when the library has changed since.
   const [known, setKnown] = useState<{ of: Library | null; d: Details } | null>(null);
   const need = browse === "sort" || needsDetails(sort, filters), weigh = phone && picked.size > 1;
@@ -215,45 +254,109 @@ export function App({ user }: { user: User }) {
       if (only && shown.k[i] !== only) continue;
       if (inFolder && !inFolder[shown.f[i]]) continue;
       if (within && !within.has(id)) continue;
-      if (hits && !hits.has(id)) continue;
+      if (hits && !hits.ids.has(id)) continue;
       if (gone.has(id)) continue;
       if (passing && !passing(i)) continue;
       out[n++] = i;
     }
     return arrange(shown, out.slice(0, n), sort, extra);
   }, [shown, view, kind, within, hits, gone, sort, filters, extra]);
+  const ready = within !== undefined && !(need && !extra) && (!query.trim() || hits?.of === query.trim());
   const narrowed = filtering(filters);
   const total = useMemo(() => (extra ? order.reduce((n, i) => n + extra.size[i], 0) * 1000 : 0), [order, extra]);
 
   const doubled = useMemo(() => (view.at === "trash" ? none : new Set(twins.groups.flatMap((g) => g.files))), [twins, view.at]);
-  const at = useMemo(() => (shown && current ? shown.id.indexOf(current) : -1), [shown, current]);
+  const at = useMemo(() => (shown && current ? placeOf(shown, current) : -1), [shown, current]);
 
-  const go = useCallback((v: View) => { setView(v); setPicked(none); setCurrent(0); setSelecting(false); }, []);
+  // Going places. See place.ts.
+
+  const where = useRef<(() => Top | null) | null>(null);
+  const now = useRef<Place>(begin);
+  now.current = { view, kind, sort, filters, query, viewer: viewing ? current : 0, top: start };
+  const place = () => ({ ...now.current, top: where.current ? where.current() : now.current.top });
+  const writing = useRef(0);
+  const note = useCallback(() => {
+    clearTimeout(writing.current);
+    writing.current = window.setTimeout(() => keep(user.id, place()), 300);
+  }, [user.id]);
+  useEffect(note, [note, view, kind, sort, filters, query, viewing, current]);
+  useEffect(() => () => clearTimeout(writing.current), []);
+  /** Puts a new entry in the history. The one before remembers how far the list was scrolled. */
+  const step = useCallback((p: Partial<Place>) => {
+    clearTimeout(writing.current);
+    const was = place();
+    keep(user.id, was);
+    keep(user.id, { ...was, ...p }, true);
+  }, [user.id]);
+
+  /** Shows something else. Back returns, unless it goes in place of what is shown now. */
+  const go = useCallback((v: View, instead = false) => {
+    const p = now.current, next = { ...p, view: v, query: "" };
+    if (p.viewer) {
+      if (leaving.current && !leaving.current()) return; // unsaved changes: ask first
+      setViewing(false);
+      setInfo(false);
+      setEditing(false);
+    } else if (!instead && listOf(next) !== listOf(p)) step({ view: v, query: "", top: null });
+    setView(v);
+    setQuery("");
+    setHits(null);
+    setStart(null);
+    setPicked(none);
+    setCurrent(0);
+    setSelecting(false);
+  }, [step]);
 
   // Picking and opening
 
   const open = useCallback((i: number) => {
     if (!shown) return;
-    setCurrent(shown.id[i]);
-    setViewing((was) => { if (!was) history.pushState({ viewer: true }, ""); return true; }); // so Back closes it
-  }, [shown]);
+    const id = shown.id[i];
+    if (!now.current.viewer) { step({ viewer: id }); now.current.viewer = id; } // so Back closes it
+    setCurrent(id);
+    setViewing(true);
+  }, [shown, step]);
   const close = useCallback(() => history.back(), []);
   useEffect(() => {
     const back = () => {
-      if (leaving.current && !leaving.current()) { history.pushState({ viewer: true }, ""); return; } // unsaved changes: ask first
-      setViewing(false);
+      clearTimeout(writing.current);
+      if (elsewhere()) return;
+      if (leaving.current && !leaving.current()) { keep(user.id, place(), true); return; } // unsaved changes: ask first
+      const p = here(user.id);
+      if (listOf(p) !== listOf(now.current)) {
+        setView(p.view);
+        setKind(p.kind);
+        setSort(p.sort);
+        setFilters(p.filters);
+        setQuery(p.query);
+        setHits(null);
+        setStart(p.top);
+        setPicked(none);
+        setSelecting(false);
+        setCurrent(p.viewer);
+      } else if (p.viewer) setCurrent(p.viewer);
+      looking.current = p.viewer > 0;
+      setViewing(p.viewer > 0);
       setInfo(false);
       setEditing(false);
+      note();
     };
     addEventListener("popstate", back);
     return () => removeEventListener("popstate", back);
-  }, []);
+  }, [user.id, note]);
+  // The file that was open here before may be gone by now.
+  const looking = useRef(begin.viewer > 0);
+  useEffect(() => {
+    if (!looking.current || !shown) return;
+    looking.current = false;
+    if (viewing && at < 0) { setViewing(false); setCurrent(0); }
+  }, [shown, viewing, at]);
 
   const picking = selecting || picked.size > 0;
   const pick = useCallback((i: number, how: How) => {
     if (!shown) return;
     const id = shown.id[i];
-    const a = how === "range" && anchor.current ? order.indexOf(shown.id.indexOf(anchor.current)) : -1, b = order.indexOf(i);
+    const a = how === "range" && anchor.current ? order.indexOf(placeOf(shown, anchor.current)) : -1, b = order.indexOf(i);
     setCurrent(id);
     if (a >= 0) {
       setPicked((p) => { const n = new Set(p); for (const k of order.subarray(Math.min(a, b), Math.max(a, b) + 1)) n.add(shown.id[k]); return n; });
@@ -262,6 +365,11 @@ export function App({ user }: { user: User }) {
     anchor.current = id;
     setPicked((p) => { const n = new Set(p); if (!n.delete(id)) n.add(id); return n; });
   }, [shown, order]);
+  const many = useCallback((l: Iterable<number>, on: boolean) => {
+    if (!shown) return;
+    setPicked((p) => { const n = new Set(p); for (const i of l) if (on) n.add(shown.id[i]); else n.delete(shown.id[i]); return n; });
+  }, [shown]);
+  const all = useMemo(() => picking && !!shown && order.length > 0 && picked.size >= order.length && order.every((i) => picked.has(shown.id[i])), [picking, shown, order, picked]);
   const press = useCallback((i: number) => { if (picking) pick(i, "toggle"); else open(i); }, [picking, pick, open]);
   const compare = useCallback((i: number) => { if (picking) pick(i, "toggle"); else if (shown) setAsk({ do: "twins", id: shown.id[i] }); }, [picking, pick, shown]);
   const move = useCallback((i: number) => { if (shown) setCurrent(shown.id[i]); }, [shown]);
@@ -271,7 +379,7 @@ export function App({ user }: { user: User }) {
   // Changing things
 
   const favourite = useCallback((ids: number[], on: boolean) => {
-    const change = (on: boolean) => setFavourites((f) => { const n = new Set(f); for (const id of ids) if (on) n.add(id); else n.delete(id); return n; });
+    const change = (on: boolean) => setHearts((f) => { const n = new Set(f); for (const id of ids) if (on) n.add(id); else n.delete(id); return n; });
     change(on);
     api.favourite(ids, on).catch((e) => { change(!on); fail(e); });
   }, []);
@@ -298,7 +406,8 @@ export function App({ user }: { user: User }) {
     const kept = left ? `${files(left)} stayed: edited, or not quite the same` : undefined;
     if (!ids.length) { if (kept) say({ title: "Nothing was moved to the trash", description: kept }); return; }
     hide(ids);
-    setPicked((p) => new Set([...p].filter((id) => !ids.includes(id))));
+    const away = new Set(ids);
+    setPicked((p) => new Set([...p].filter((id) => !away.has(id))));
     say({ title: `Moved ${files(ids.length)} to the trash`, description: kept, duration: 10_000, action: { label: "Undo", onClick: () => void restore(ids) } });
     refresh();
   };
@@ -351,7 +460,7 @@ export function App({ user }: { user: User }) {
       const t = e.target as HTMLElement;
       if (viewing || ask || t.closest("input:not([type=radio]), textarea, video, [role=dialog], [role=menu], [data-scope=popover]")) return;
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key === "a" && shown) { e.preventDefault(); setPicked(new Set(Array.from(order, (i) => shown.id[i]))); }
+      if (mod && e.key === "a" && shown) { e.preventDefault(); many(order, true); }
       else if (mod || e.altKey) return;
       else if (e.key === "/") { e.preventDefault(); search.current?.focus(); }
       else if (e.key === "Escape") clear();
@@ -361,11 +470,15 @@ export function App({ user }: { user: User }) {
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [viewing, ask, shown, order, picked, current, favourites, view, clear, discard, favourite]);
+  }, [viewing, ask, shown, order, picked, current, favourites, view, clear, discard, favourite, many]);
 
   // Uploading
 
   const into = view.at === "albums" ? view.name : "";
+  const upload = (l: File[]) => {
+    if (view.at === "albums" && !into) say("This album is still loading. Try again in a moment."); // or they would not get into it
+    else add(l, into);
+  };
   const depth = useRef(0);
   const drag = {
     onDragEnter: (e: React.DragEvent) => { if (e.dataTransfer.types.includes("Files")) { depth.current++; setOver(true); } },
@@ -376,7 +489,7 @@ export function App({ user }: { user: User }) {
       e.preventDefault();
       depth.current = 0;
       setOver(false);
-      void dropped(e.dataTransfer).then((l) => { if (l.length) add(l, into); else say("There were no photos or videos in that"); }, fail);
+      void dropped(e.dataTransfer).then((l) => { if (l.length) upload(l); else say("There were no photos or videos in that"); }, fail);
     },
   };
 
@@ -405,26 +518,32 @@ export function App({ user }: { user: User }) {
     onRestore: () => { onward(); hide([current]); void restore([current]); },
     onShare: () => setAsk({ do: "share", ids: [current] }), onConvert: () => setAsk({ do: "convert", ids: [current] }),
     onFile: (id: number) => {
-      const i = lib!.id.indexOf(id);
+      const i = placeOf(lib!, id);
       if (i < 0) { say("That file is no longer in the library"); refresh(); return; }
-      if (!order.includes(i)) { setView({ at: "all" }); setKind("0"); setFilters(everything); setQuery(""); setPicked(none); } // leave what hides it
+      if (!order.includes(i)) { // leave what hides it
+        if (viewing) { setView({ at: "all" }); setQuery(""); } else go({ at: "all" });
+        setKind("0");
+        setFilters(everything);
+        setPicked(none);
+      }
       setCurrent(id);
       if (!viewing) setPicked(new Set([id]));
     },
   });
-  const details = shown && at >= 0 && detailsOf(at, current, close, onward);
-  const one = phone && !viewing && shown && picked.size === 1 ? shown.id.indexOf(chosen[0]) : -1;
+  const details = shown && at >= 0 && detailsOf(at, current, () => {}, onward);
+  const one = phone && !viewing && shown && picked.size === 1 ? placeOf(shown, chosen[0]) : -1;
   const shut = () => setInfo(false);
   if (info && !viewing && one < 0) setInfo(false); // the file went away
 
+  const inOrder = (ids: number[]) => { const s = new Set(ids); return ids.length > 1 ? Array.from(order, (i) => shown!.id[i]).filter((id) => s.has(id)) : ids; };
   const act = (what: Act, ids: number[]) => {
-    const i = shown!.id.indexOf(ids[0]);
+    const i = placeOf(shown!, ids[0]);
     if (what === "open") open(i);
     else if (what === "edit") { clear(); open(i); setEditing(true); }
-    else if (what === "share" || what === "convert" || what === "compress") setAsk({ do: what, ids: ids.length > 1 ? Array.from(order, (i) => shown!.id[i]).filter((id) => ids.includes(id)) : ids });
+    else if (what === "share" || what === "convert" || what === "compress") setAsk({ do: what, ids: inOrder(ids) });
     else if (what === "name") rename(ids[0]);
     else if (what === "date") setAsk({ do: "date", ids });
-    else if (what === "zip") void zip(Array.from(order, (i) => shown!.id[i]).filter((id) => ids.includes(id)));
+    else if (what === "zip") void zip(inOrder(ids));
     else if (what === "favourite") favourite(ids, !ids.every((id) => favourites.has(id)));
     else if (what === "album" || what === "tag") setAsk({ do: "pick", kind: `${what}s`, ids });
     else if (what === "select") { anchor.current = ids[0]; setPicked(new Set(ids)); }
@@ -438,7 +557,7 @@ export function App({ user }: { user: User }) {
   const showMenu = (ids: number[], at: { x: number; y: number; width?: number; height?: number }, from: HTMLElement) =>
     setMenuFor((m) => ({ n: (m?.n ?? 0) + 1, ids, at: { x: at.x, y: at.y, width: at.width ?? 0, height: at.height ?? 0 }, from })); // a DOMRect cannot be spread
   const fileMenu = () => {
-    const { ids } = menuFor!, kinds = ids.slice(0, 500).map((id) => shown!.k[shown!.id.indexOf(id)]); // enough to know what fits
+    const { ids } = menuFor!, kinds = ids.slice(0, 500).map((id) => shown!.k[placeOf(shown!, id)]); // enough to know what fits
     return (
       <Suspense>
         <FileMenu key={menuFor!.n} {...menuFor!} kinds={kinds} liked={ids.every((id) => favourites.has(id))} trashed={view.at === "trash"} admin={user.admin}
@@ -451,13 +570,14 @@ export function App({ user }: { user: User }) {
   // Pressing the button of an open menu closes it on the way down. It must not open again on the way up.
   const was = useRef<typeof browse>(null);
 
-  const searching = !!query.trim(), bare = view.at === "all" && !searching && !narrowed;
+  const searching = !!query.trim(), waste = trash && view.at === "trash" ? trash.id.filter((id) => !gone.has(id)) : [], bare = view.at === "all" && !searching && !narrowed;
   const name = searching ? `“${query.trim()}”` : "name" in view ? view.name : view.at === "folder" ? view.folder.split("/").pop() : view.at === "trash" ? "Trash" : view.at === "favourites" ? "Favourites" : "All files";
-  const title = !!lib?.id.length && (
+  const title = (!!lib?.id.length || view.at === "trash") && (
     <div className={bare ? "title bare" : "title"}>
       {!bare && <><h1>{name}</h1><p>{files(order.length)}{total > 0 && `, ${bytes(total)}`}</p></>}
       {!bare && <div className="does">
         {view.at !== "trash" && order.length > 0 && <Button look="small soft" onClick={() => setAsk({ do: "zip", ids: Array.from(order, (i) => shown!.id[i]), name: searching ? query.trim() : name! })}><DownloadSimpleIcon />Download all</Button>}
+        {view.at === "trash" && user.admin && waste.length > 0 && <Button look="small soft" onClick={() => setAsk({ do: "erase", ids: waste, all: true })}><TrashIcon />Empty trash</Button>}
         {"id" in view && !searching && <>
           {view.at === "albums" && <Button look="small" onClick={() => setAsk({ do: "share", album: view.id, name: view.name })}>Share</Button>}
           <Button look="small" onClick={() => setAsk({ do: "rename", kind: view.at, id: view.id, name: view.name })}>Rename</Button>
@@ -474,7 +594,10 @@ export function App({ user }: { user: User }) {
     </div>
   );
 
-  const empty = within === undefined || !shown ? null
+  const retry = () => again.current();
+  const empty = !shown ? null
+    : searching && trouble.search ? <Lost title="The search did not work" why={trouble.search} onAgain={retry} />
+    : within === undefined ? trouble[group || view.at] ? <Lost title="This did not load" why={trouble[group || view.at]} onAgain={retry} /> : null
     : searching ? <Note title="Nothing matches">Try part of a file name, a folder or a tag.</Note>
     : lib?.id.length === 0 && status?.scanning ? <Note title="Scanning your folder">{status.found.toLocaleString("en")} files so far</Note>
     : view.at === "trash" && !trash?.id.length ? <Note title="The trash is empty" />
@@ -500,17 +623,20 @@ export function App({ user }: { user: User }) {
         phone={phone} all={lib ?? shown!} twins={twins} onReview={() => setAsk({ do: "twins" })} onLook={loadTwins} onAutomatic={loadAutomatic} onTrashed={doubles} onCompressed={clear} onFinal={finalized} onDated={() => { loadGroups(); return loadLibrary(); }}
         onChanged={loadGroups} onScanned={(s) => { setStatus(s); refresh(); }}
         onRenamed={(name) => { setView((v) => ("id" in v ? { ...v, name } : v)); loadGroups(); }}
-        onRemoved={() => { go({ at: "all" }); loadGroups(); }}
+        onRemoved={() => { go({ at: "all" }, true); loadGroups(); }}
         onErased={(ids) => { hide(ids); setPicked(none); setCurrent(0); refresh(); }} />
     </Suspense>
   );
+
+  const lost = !shown && (view.at === "trash" ? trouble.trash : error);
+  const selectAll = picking && order.length > 0 && <Button className="every" look="small" aria-label={all ? "Unselect all" : "Select all"} title={all ? "Unselect all" : "Select all"} onClick={() => many(order, !all)}><ListChecksIcon /><span>{all ? "Unselect all" : "Select all"}</span></Button>;
 
   return (
     <>
       <div className={picking ? "app selecting" : "app"} {...drag}>
         <main>
-          {error && !lib ? <Note title="The library did not load">{error}</Note>
-            : shown && <Grid lib={shown} order={order} heads={headings} current={at} picked={picked} favourites={favourites} twins={doubled} place={JSON.stringify([view, sort, filters]) + query + kind}
+          {lost ? <Lost title={view.at === "trash" ? "The trash did not load" : "The library did not load"} why={lost} onAgain={retry} />
+            : shown && <Grid lib={shown} order={order} heads={headings} current={at} picked={picked} favourites={favourites} twins={doubled} place={listOf(now.current)} start={start} ready={ready} where={where} onRest={note} onMany={many}
                 onPress={press} onPick={pick} onTwin={compare} onOpen={open} onMove={move}
                 onMenu={(i, at, from) => { const id = shown.id[i]; showMenu(picked.has(id) ? chosen : [id], at, from); }} empty={empty} title={title} />}
         </main>
@@ -526,7 +652,7 @@ export function App({ user }: { user: User }) {
             <Button look="solid" onClick={() => chooser.current?.click()}><UploadSimpleIcon />Upload</Button>
             <Button className="me" aria-label="Settings" title="Settings" onClick={() => setAsk({ do: "settings" })}>{user.name.slice(0, 1)}</Button>
           </div>
-          <Chooser input={chooser} accept={ACCEPT} onFiles={(l) => add(l, into)} />
+          <Chooser input={chooser} accept={ACCEPT} onFiles={upload} />
         </header>
         {!phone && (
           <nav className="rail float" aria-label="Library">
@@ -536,7 +662,7 @@ export function App({ user }: { user: User }) {
             {menu("Folders", <FolderIcon />, "folders", view.at === "folder")}
             {menu("Tags", <TagIcon />, "tags", view.at === "tags" || view.at === "automatic")}
             {menu("Shared links", <LinkIcon />, "links")}
-            {studio && menu("Studio", <PaletteIcon />, "studio")}
+            {studio && menu("Studio", <FilmStripIcon />, "studio")}
             <hr />
             {tab("Trash", <TrashIcon />, "trash")}
             <StorageRing fresh={lib} />
@@ -555,10 +681,11 @@ export function App({ user }: { user: User }) {
         )}
         {picking && (
           <div className="actions float" role="toolbar" aria-label="Selected files">
-            {phone ? <Chosen lib={shown!} one={one} picked={picked} sizes={known?.d ?? null} onInfo={() => setInfo(true)} /> : <strong>
-              <span className="pile">{chosen.slice(-3).map((id) => { const i = shown!.id.indexOf(id); return i >= 0 && <img key={id} src={thumb(shown!, i)} alt="" />; })}</span>
+            {phone ? <Chosen lib={shown!} one={one} picked={picked} sizes={known?.d ?? null} onInfo={() => setInfo(true)} all={selectAll} /> : <strong>
+              <span className="pile">{chosen.slice(-3).map((id) => { const i = placeOf(shown!, id); return i >= 0 && <img key={id} src={thumb(shown!, i)} alt="" />; })}</span>
               {picked.size.toLocaleString("en")} selected
             </strong>}
+            {!phone && selectAll}
             {view.at === "trash" ? <>
               <Button aria-label="Restore" disabled={!picked.size} onClick={() => { hide(chosen); setPicked(none); void restore(chosen); }}><ArrowCounterClockwiseIcon /><span>Restore</span></Button>
               {user.admin && <Button aria-label="Delete forever" disabled={!picked.size} onClick={() => setAsk({ do: "erase", ids: chosen })}><TrashIcon /><span>Delete forever</span></Button>}
@@ -570,7 +697,7 @@ export function App({ user }: { user: User }) {
               <Button aria-label="Trash" disabled={!picked.size} onClick={() => act("trash", chosen)}><TrashIcon /><span>Trash</span></Button>
               <Button look="icon" aria-label="More" aria-haspopup="menu" disabled={!picked.size} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); showMenu(chosen, r, e.currentTarget); }}><DotsThreeIcon /></Button>
               {picked.size === 1 && !phone && <Button look="solid" onClick={() => act("edit", chosen)}><SlidersHorizontalIcon />Edit</Button>}
-              {studio && picked.size > 1 && picked.size <= AT_ONCE && <Button asChild look="solid"><a href={`#/studio/new?media=${chosen.join()}`}><PaletteIcon />Studio</a></Button>}
+              {studio && picked.size > 1 && picked.size <= AT_ONCE && <Button asChild look="solid"><a href={`#/studio/new?media=${chosen.join()}`}><FilmStripIcon />Studio</a></Button>}
             </>}
             <Button look="icon" aria-label="Stop selecting" onClick={clear}><XIcon /></Button>
           </div>
@@ -601,7 +728,7 @@ export function App({ user }: { user: User }) {
 }
 
 /** What is selected on a phone, above the buttons: the file and its size, or how many and their size together. */
-function Chosen({ lib, one, picked, sizes, onInfo }: { lib: Library; one: number; picked: ReadonlySet<number>; sizes: Details | null; onInfo: () => void }) {
+function Chosen({ lib, one, picked, sizes, onInfo, all }: { lib: Library; one: number; picked: ReadonlySet<number>; sizes: Details | null; onInfo: () => void; all: ReactNode }) {
   const { item } = useAbout(lib, one, false);
   const sum = useMemo(() => {
     if (!sizes || picked.size < 2) return 0;
@@ -613,6 +740,7 @@ function Chosen({ lib, one, picked, sizes, onInfo }: { lib: Library; one: number
     <div className="chosen">
       <div role="status"><strong>{one >= 0 ? item?.name ?? "\u00a0" : `${picked.size.toLocaleString("en")} selected`}</strong><small>{one >= 0 ? item && brief(item) : picked.size ? sum > 0 && bytes(sum) : "Tap files to add them"}{"\u00a0"}</small></div>
       {one >= 0 && <Button look="icon" aria-label="Details" aria-haspopup="dialog" onClick={onInfo}><InfoIcon /></Button>}
+      {all}
     </div>
   );
 }

@@ -54,6 +54,26 @@ func TestSandboxedLeavesTheMediaFolder(t *testing.T) {
 			t.Fatalf("the removed file is back in the %s: %s", at, b)
 		}
 	}
+
+	// Sent again, it comes back, and before that a phone is told it is not there. The
+	// second time it is as older versions left it, out of the trash but still hidden.
+	for n := range 2 {
+		ask := fmt.Sprintf(`[{"size":%d,"sample":%q}]`, len(original), sampleOf(original))
+		if c, b, _ := do(t, "POST", api+"uploads/have", ask); c != 200 || !strings.Contains(b, `"file":[0]`) {
+			t.Fatalf("time %d: a deleted file counts as there: %d %s", n, c, b)
+		}
+		m := must(t, "POST", api+"uploads", fmt.Sprintf(`{"name":"again.jpg","size":%d,"modified":1700000000000}`, len(original)))
+		m = must(t, "PATCH", api+fmt.Sprintf("uploads/%v?at=0", m["id"]), string(original))
+		if m["file"] != 1.0 || m["duplicate"] != true {
+			t.Fatalf("time %d: sending it again gave %v", n, m)
+		}
+		if _, b, _ := do(t, "GET", api+"library", ""); !strings.Contains(b, `"id":[1`) && !strings.Contains(b, `,1]`) {
+			t.Fatalf("time %d: it is not in the library: %s", n, b)
+		}
+		if _, err := s.Store.W.Exec(`UPDATE files SET hidden = 1 WHERE id = 1`); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // Live, Storedit changes the media folder: renaming and deleting reach the

@@ -3,7 +3,7 @@ import { createListCollection, Listbox } from "@ark-ui/react/listbox";
 import { Portal } from "@ark-ui/react/portal";
 import { ArrowDownIcon, ArrowUpIcon, DownloadSimpleIcon, FolderStarIcon, PlusIcon, TagIcon, XIcon } from "./icons.tsx";
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
-import { api, bytes, clock, dayShort, files, thumb, type Group, type Kind, type Library, type Status, type Twins, type User } from "./api.ts";
+import { api, bytes, clock, dayShort, files, placeOf, thumb, type Group, type Kind, type Library, type Status, type Twins, type User } from "./api.ts";
 import type { Ask } from "./App.tsx";
 import Compress from "./Compress.tsx";
 import Dates from "./Dates.tsx";
@@ -95,7 +95,7 @@ function Zip({ ask, onClose }: Props & { ask: Extract<Ask, { do: "zip" }> }) {
 
 /** Puts videos in order and joins them. They start from oldest to newest. */
 function Join({ ask, lib, onClose }: Props & { ask: Extract<Ask, { do: "join" }> }) {
-  const [l, setL] = useState(() => ask.ids.map((id) => lib.id.indexOf(id)).filter((i) => i >= 0).sort((a, b) => lib.t[a] - lib.t[b] || lib.id[a] - lib.id[b]));
+  const [l, setL] = useState(() => ask.ids.map((id) => placeOf(lib, id)).filter((i) => i >= 0).sort((a, b) => lib.t[a] - lib.t[b] || lib.id[a] - lib.id[b]));
   const { busy, run, error } = useAction();
   const swap = (k: number, to: number) => setL((l) => { const n = [...l]; [n[k], n[to]] = [n[to], n[k]]; return n; });
   return (
@@ -175,8 +175,9 @@ function Sure({ ask, status, onClose, onChanged, onRenamed, onRemoved, onErased,
         await onFinal(ask.id, (await api.finalize(ask.id)).file);
         say({ title: "The edit is now the only file", description: "The original is in the trash for 30 days" });
       } else {
-        const { deleted, removed } = await api.erase(ask.ids);
-        say(deleted.length ? { title: `Deleted ${files(deleted.length)}`, description: removed.length ? `${files(removed.length)} removed from Storedit, still in the media folder` : undefined }
+        const { deleted, removed } = await api.erase(ask.ids), left = ask.ids.length - deleted.length - removed.length;
+        if (left > 0) say({ type: "error", title: `${files(left)} could not be deleted`, description: "The server log says why", duration: 10_000 });
+        if (deleted.length || removed.length) say(deleted.length ? { title: `Deleted ${files(deleted.length)}`, description: removed.length ? `${files(removed.length)} removed from Storedit, still in the media folder` : undefined }
           : { title: `Removed ${files(removed.length)} from Storedit`, description: "Still in the media folder" });
         onErased([...deleted, ...removed]);
       }
@@ -186,8 +187,8 @@ function Sure({ ask, status, onClose, onChanged, onRenamed, onRemoved, onErased,
   const text = ask.do === "name" ? { title: "Rename file", yes: "Rename" } : ask.do === "rename" ? { title: `Rename ${word[ask.kind]}`, yes: "Rename" }
     : ask.do === "remove" ? { title: `Delete “${ask.name}”?`, about: "The files in it stay in your library.", yes: `Delete ${word[ask.kind]}` }
     : ask.do === "final" ? { title: "Finalize this edit?", about: `The edit you see becomes ${ask.name}. Other saved versions are deleted, and the original is deleted after 30 days in the trash.`, yes: "Finalize" }
-    : { title: `Delete ${files(ask.ids.length)} forever?`, about: status?.mode === "live" ? "This cannot be undone. Files in your media folder are deleted there too."
-      : "This cannot be undone. Files in your media folder are only removed from Storedit.", yes: "Delete forever" };
+    : { title: ask.all ? `Empty the trash?` : `Delete ${files(ask.ids.length)} forever?`, about: (ask.all ? `${ask.ids.length === 1 ? "The only file in it is" : `All ${files(ask.ids.length)} in it are`} deleted forever, including originals kept after compressing or finalizing. ` : "") + (status?.mode === "live" ? "This cannot be undone. Files in your media folder are deleted there too."
+      : "This cannot be undone. Files in your media folder are only removed from Storedit."), yes: ask.all ? "Empty trash" : "Delete forever" };
   return (
     <form onSubmit={submit}>
       <Dialog.Title>{text.title}</Dialog.Title>

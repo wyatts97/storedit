@@ -1,6 +1,6 @@
 import { Dialog } from "@ark-ui/react/dialog";
 import { useEffect, useState } from "react";
-import { api, bytes, clock, dayShort, type Item, original, sheet, thumb, type Library, type Twins } from "./api.ts";
+import { api, bytes, clock, dayShort, type Item, original, placeOf, sheet, thumb, type Library, type Twins } from "./api.ts";
 import { useAction } from "./forms.tsx";
 import { CaretLeftIcon, CaretRightIcon } from "./icons.tsx";
 import { Player } from "./player/index.tsx";
@@ -92,7 +92,7 @@ function Twin({ id, lib, best, busy, onKeep }: { id: number; lib: Library; best:
     void api.item(id, c.signal).then(setX, () => {});
     return () => c.abort();
   }, [id]);
-  const i = lib.id.indexOf(id), shape = { aspectRatio: i < 0 ? 1 : lib.r[i] / 1000 }, v = i < 0 ? "" : `?v=${lib.v[i]}`;
+  const i = placeOf(lib, id), shape = { aspectRatio: i < 0 ? 1 : lib.r[i] / 1000 }, v = i < 0 ? "" : `?v=${lib.v[i]}`;
   return (
     <li>
       {i >= 0 && lib.k[i] === 2 ? <Player style={shape} src={original(lib, i)} poster={thumb(lib, i)} sheet={sheet(lib, i)} download={`/api/file/${id}?download=1`} />

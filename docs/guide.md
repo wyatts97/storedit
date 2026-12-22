@@ -16,6 +16,12 @@
 
 - **Right-click a picture** for everything you can do with it. With several selected, the menu acts on all of them. On a
   phone, hold a picture to select it and press More.
+- **Select a whole day** with the circle beside its date. On a phone the circles show once you are selecting. **Select all**
+  is in the bar under the pictures, and `Ctrl+A` does the same. It takes what is shown, so filter or search first to get
+  only those.
+- **Back, Forward and reloading** keep your place: the album or folder, the filters, the search, how far you had scrolled
+  and the file that was open. The address can be bookmarked too; it holds the album, tag or folder, not the filters.
+- **Empty trash** is beside the title of the trash, for admins. It deletes everything in it at once, whatever is filtered.
 - **Rest the mouse on a picture** to see its size, resolution, codec, bitrate, camera and folder. On a phone, hold a picture:
   its name and size show above the buttons, and **ⓘ** opens the rest.
 - **Double-click a name** in the details to change it, or press `F2`. Files in your media folder keep their name on disk: the
@@ -170,7 +176,8 @@ Press **Open in studio** on a file, select several and press **Studio**, or star
 - **On the picture**, drag a clip to move it, a corner to change its size and the top dot to turn it. Everything else is on
   the right: colour, filters, speed, volume, fades and transitions.
 - **Music** is uploaded or read from your media folder: MP3, M4A, AAC, WAV, FLAC, OGG and Opus. It shows only in the studio.
-- **Projects save by themselves**, and never change or copy your files.
+- **Projects save by themselves**, and never change or copy your files. If one is changed in two windows at once, both
+  versions are kept: the second goes on as a copy.
 - **Export** runs on the server, so you can close the page. The video lands in your library, in the folder Studio.
 - **Heavy videos**, such as 4K or HEVC, get a lighter copy to work with the first time you use them. Exports always use the
   original. Copies nobody used for a month are deleted.

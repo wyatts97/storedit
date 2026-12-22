@@ -47,6 +47,13 @@ export function layout(lib: Pick<Library, "t" | "r">, order: Int32Array, width: 
   return { top, height, start, end, count: n, total: y, order, width };
 }
 
+/** Where the run under the heading in row r ends in the shown order. It starts at `start`. */
+export function runEnd(l: Layout, r: number): number {
+  let next = r + 1;
+  while (next < l.count && l.start[next] !== l.end[next]) next++;
+  return l.end[next - 1];
+}
+
 /** The last row that starts at or above y. */
 export function rowAt(l: Layout, y: number): number {
   let lo = 0, hi = l.count - 1;

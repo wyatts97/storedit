@@ -1,15 +1,16 @@
 import { Dialog } from "@ark-ui/react/dialog";
 import { Portal } from "@ark-ui/react/portal";
 import { ArrowLeftIcon, ArrowsOutIcon, CameraIcon, CaretLeftIcon, CaretRightIcon, DownloadSimpleIcon, HeartStraightIcon, InfoIcon, SidebarSimpleIcon, SlidersHorizontalIcon, TrashIcon, XIcon } from "./icons.tsx";
-import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { memo, Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { api, dayName, dayShort, original, preview, sheet, thumb, type Library } from "./api.ts";
 import { Details, type PanelProps } from "./Panel.tsx";
 import { drop, useJobs } from "./jobs.ts";
 import { menuFirst, Player } from "./player/index.tsx";
+import { part } from "./parts.tsx";
 import { Button, fail, say } from "./ui.tsx";
 
 const opening = () => import("./edit/Editor.tsx");
-const Editor = lazy(opening);
+const Editor = part(opening);
 
 interface Props extends PanelProps {
   order: Int32Array;
@@ -40,7 +41,7 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
     for (const n of [after, before]) if (n >= 0 && lib.k[n] === 1) new Image().src = preview(lib, n);
   }, [lib, after, before]);
 
-  useEffect(() => { void opening(); }, []); // so Edit opens at once
+  useEffect(() => { opening().catch(() => {}); }, []); // so Edit opens at once
 
   const down = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const swipe = {

@@ -3,7 +3,7 @@ import { Slider } from "@ark-ui/react/slider";
 import { Switch as Toggle } from "@ark-ui/react/switch";
 import { CaretLeftIcon, CaretRightIcon, DotsThreeIcon, FilmStripIcon, FrameCornersIcon, ImagesIcon, SlidersHorizontalIcon, SpeakerHighIcon, XIcon } from "./icons.tsx";
 import { useEffect, useRef, useState, type FC, type SVGProps } from "react";
-import { api, bytes, dayShort, files, thumb, type Library, type Trial } from "./api.ts";
+import { api, bytes, dayShort, files, placeOf, thumb, type Library, type Trial } from "./api.ts";
 import { Choice } from "./Choice.tsx";
 import { TextField } from "./fields.tsx";
 import { useAction } from "./forms.tsx";
@@ -16,6 +16,8 @@ import { Button, say } from "./ui.tsx";
 
 const time = (s: number) => (s < 90 ? "about a minute" : s < 5400 ? `about ${Math.round(s / 60)} minutes` : `about ${Math.round(s / 3600)} hours`);
 
+const ROWS = 60;
+
 type Page = "quality" | "video" | "picture" | "audio" | "other" | "photos";
 const names: Record<Page, string> = { quality: "Quality", video: "Video", picture: "Picture", audio: "Audio", other: "Other", photos: "Photos" };
 const icons: Record<Page, FC<SVGProps<SVGSVGElement>>> = { quality: SlidersHorizontalIcon, video: FilmStripIcon, picture: FrameCornersIcon, audio: SpeakerHighIcon, other: DotsThreeIcon, photos: ImagesIcon };
@@ -27,6 +29,7 @@ export default function Compress({ ids, lib, encoder, cards, phone, onStarted, o
   const [known, setKnown] = useState<ReadonlyMap<number, { name: string; size: number }>>(new Map());
   const [found, setFound] = useState<ReadonlyMap<number, Trial>>(new Map());
   const [trying, setTrying] = useState(0);
+  const [many, setMany] = useState(ROWS); // rows drawn so far
   const [page, setPage] = useState<Page | null>(null);
   const back = useRef<HTMLButtonElement>(null), menu = useRef<HTMLElement>(null);
   const { busy, run, clear, error } = useAction();
@@ -37,7 +40,7 @@ export default function Compress({ ids, lib, encoder, cards, phone, onStarted, o
   useEffect(() => { // names and sizes, for as many as are likely to be looked at
     let on = true;
     void (async () => {
-      for (const id of ids.slice(0, 60)) {
+      for (const id of ids.slice(0, ROWS)) {
         const i = await api.item(id).catch(() => null);
         if (!on) return;
         if (i) setKnown((m) => new Map(m).set(id, i));
@@ -46,7 +49,7 @@ export default function Compress({ ids, lib, encoder, cards, phone, onStarted, o
     return () => { on = false; stop.current?.abort(); };
   }, [ids]);
 
-  const kind = (id: number) => lib.k[lib.id.indexOf(id)];
+  const kind = (id: number) => lib.k[placeOf(lib, id)];
   const videos = l.some((id) => kind(id) === 2), photos = l.some((id) => kind(id) !== 2);
   const how = { ...(videos ? { video: s.video } : {}), ...(photos ? { photo: s.photo } : {}), keep: s.keep };
   const halt = () => { stop.current?.abort(); stop.current = null; setTrying(0); };
@@ -104,8 +107,8 @@ export default function Compress({ ids, lib, encoder, cards, phone, onStarted, o
   const fine = <>{rated && <Rate v={v} set={video} />}{photos && <PhotoRate p={s.photo} set={photo} />}</>;
   const rows = (
     <ul className="shrinks plate">
-      {l.map((id) => {
-        const i = lib.id.indexOf(id), t = found.get(id), k = known.get(id), name = t?.name || k?.name || (i >= 0 ? dayShort(lib.t[i]) : "");
+      {l.slice(0, many).map((id) => {
+        const i = placeOf(lib, id), t = found.get(id), k = known.get(id), name = t?.name || k?.name || (i >= 0 ? dayShort(lib.t[i]) : "");
         return (
           <li key={id} data-off={t?.why || grew(t) ? "" : undefined}>
             {i >= 0 && <img src={thumb(lib, i)} alt="" loading="lazy" />}
@@ -118,6 +121,7 @@ export default function Compress({ ids, lib, encoder, cards, phone, onStarted, o
           </li>
         );
       })}
+      {many < l.length && <More key={many} onSeen={() => setMany(many + ROWS)} />}
     </ul>
   );
   const first = (
@@ -137,7 +141,7 @@ export default function Compress({ ids, lib, encoder, cards, phone, onStarted, o
       {!phone && <>{fine}<h3>Files</h3>{rows}</>}
     </>
   );
-  const face = lib.id.indexOf(l[0]), before = good.reduce((n, id) => n + found.get(id)!.size, 0), less = Math.round(100 * saved / before);
+  const face = placeOf(lib, l[0]), before = good.reduce((n, id) => n + found.get(id)!.size, 0), less = Math.round(100 * saved / before);
   const size = l.every((id) => known.has(id)) ? bytes(l.reduce((n, id) => n + known.get(id)!.size, 0)) : "";
   const why = l.length === 1 ? found.get(l[0])?.why : undefined;
   const which = l.length === 1 ? known.get(l[0])?.name ?? "" : files(l.length);
@@ -178,6 +182,18 @@ export default function Compress({ ids, lib, encoder, cards, phone, onStarted, o
       </div>
     </>
   );
+}
+
+/** The end of a long list: more is drawn when it comes into view. */
+function More({ onSeen }: { onSeen: () => void }) {
+  const end = useRef<HTMLLIElement>(null), seen = useRef(onSeen);
+  seen.current = onSeen;
+  useEffect(() => {
+    const o = new IntersectionObserver((l) => { if (l.some((e) => e.isIntersecting)) seen.current(); });
+    o.observe(end.current!);
+    return () => o.disconnect();
+  }, []);
+  return <li ref={end} aria-hidden />;
 }
 
 const named = (items: [string, string][], k: string) => items.find(([x]) => x === k)?.[1] ?? "";

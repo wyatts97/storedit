@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "../api.ts";
-import { fail } from "../ui.tsx";
+import { fail, say } from "../ui.tsx";
 import { write, ready } from "./words.ts";
 import { change, end, find, id as newID, length, put, type Clip, type Project, type Words } from "./project.ts";
 
@@ -36,32 +36,51 @@ export function useHistory<T>(first: T): Steps<T> {
 /** Projects that were deleted here, so that leaving them does not save them again. */
 export const gone = new Set<string>();
 
-export type Saved = "saved" | "saving" | "failed" | "conflict";
+export type Saved = "saved" | "saving" | "failed";
 /**
- * Saves a moment after every change. Says so when another window has saved in the meantime. Kept: what it starts with is saved already.
- * Kind is where it opens: studio for a video, design for a design.
+ * Saves a moment after every change. When another window has saved in the meantime, both are kept: this one goes on as a copy, and
+ * copied hears its new id and name. Kept: what it starts with is saved already. Kind is where it opens: studio for a video, design for a design.
  */
-export function useSaving(id: string, p: object, name: string, rev: number, kept: boolean, kind: "studio" | "design" = "studio"): Saved {
+export function useSaving(id: string, p: object, name: string, rev: number, kept: boolean, copied: (id: string, name: string) => void, kind: "studio" | "design" = "studio"): Saved {
   const [state, setState] = useState<Saved>("saved");
-  const text = JSON.stringify(p), now = useRef({ text, name, rev, kept: kept ? name + text : "", busy: false, stop: false, again: 0 });
+  const text = JSON.stringify(p), now = useRef({ id, text, name, rev, kept: kept ? name + text : "", busy: false, again: 0, sent: new Set<string>(), copied });
+  now.current.copied = copied;
   const save = useCallback(async () => {
-    const n = now.current, key = n.name + n.text;
-    if (n.busy || n.stop || gone.has(id) || key === n.kept) return;
+    const n = now.current, { name, text } = n, key = name + text;
+    if (n.busy || gone.has(n.id) || key === n.kept) return;
     n.busy = true;
     setState("saving");
+    let more = false;
     try {
-      n.rev = (await api.saveProject(id, n.name, n.rev, n.text, kind === "design" ? "design" : "video")).rev;
+      n.sent.add(text);
+      n.rev = (await api.saveProject(n.id, name, n.rev, text, kind === "design" ? "design" : "video")).rev;
+      n.sent.clear();
       n.kept = key;
-      if (location.hash.startsWith(`#/${kind}/new`)) history.replaceState(null, "", `#/${kind}/${id}`); // a reload opens it again
+      if (location.hash.startsWith(`#/${kind}/new`)) history.replaceState(null, "", `#/${kind}/${n.id}`); // a reload opens it again
       setState(n.kept === n.name + n.text ? "saved" : "saving");
+      more = n.kept !== n.name + n.text;
     } catch (e) {
-      n.stop = (e as Error).message.includes("another window");
-      setState(n.stop ? "conflict" : "failed");
-      if (n.stop) fail(e); else { clearTimeout(n.again); n.again = window.setTimeout(() => void save(), 4000); }
+      const is = (e as Error).message.includes("another window") ? await api.project<object>(n.id).catch(() => null) : null;
+      more = !!is;
+      if (is && n.sent.has(JSON.stringify(is.body))) n.rev = is.rev; // it was saved from here, only the answer got lost
+      else if (is) {
+        const old = n.id;
+        n.id = newID();
+        n.rev = 0;
+        n.name = `${n.name} (copy)`;
+        if (location.hash === `#/${kind}/${old}`) history.replaceState(null, "", `#/${kind}/${n.id}`);
+        n.copied(n.id, n.name);
+        say({ title: "Saved as a copy", description: `${is.name} was changed in another window. Your version is now ${n.name}.`, duration: 12_000 });
+      } else {
+        setState("failed");
+        clearTimeout(n.again);
+        n.again = window.setTimeout(() => void save(), 4000);
+      }
+      if (is) n.sent.clear();
     }
     n.busy = false;
-    if (!n.stop && n.kept && n.kept !== n.name + n.text) void save();
-  }, [id, kind]);
+    if (more) void save();
+  }, [kind]);
   useEffect(() => {
     const n = now.current;
     n.text = text;
@@ -71,7 +90,7 @@ export function useSaving(id: string, p: object, name: string, rev: number, kept
     return () => clearTimeout(t);
   }, [text, name, save]);
   useEffect(() => {
-    const leave = (e: BeforeUnloadEvent) => { const n = now.current; if (n.kept !== n.name + n.text && !n.stop) { void save(); e.preventDefault(); } };
+    const leave = (e: BeforeUnloadEvent) => { const n = now.current; if (n.kept !== n.name + n.text) { void save(); e.preventDefault(); } };
     addEventListener("beforeunload", leave);
     return () => { removeEventListener("beforeunload", leave); void save(); };
   }, [save]);

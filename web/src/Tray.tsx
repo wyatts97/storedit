@@ -10,7 +10,7 @@ export default function Tray({ u }: { u: Uploads }) {
   const fold = useFold("uploads"), part = Math.min(1, u.sent / Math.max(1, u.bytes));
   if (fold.folded) return (
     <div className="pills">
-      <Pill {...fold} bad={u.failed.length > 0} part={u.active ? part : undefined} text={u.active ? (u.waiting ? "Reconnecting…" : `${heading(u)}, ${Math.floor(100 * part)}%`) : heading(u)} />
+      <Pill {...fold} bad={u.failed.length + u.stray > 0} part={u.active ? part : undefined} text={u.active ? (u.waiting ? "Reconnecting…" : `${heading(u)}, ${Math.floor(100 * part)}%`) : heading(u)} />
       {!u.active && <Button className="float" look="icon" aria-label="Close" onClick={clear}><XIcon /></Button>}
     </div>
   );

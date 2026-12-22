@@ -46,9 +46,14 @@ export function Note({ title, children }: { title: string; children?: ReactNode 
   return <div className="note" role="status"><strong>{title}</strong>{children && <p>{children}</p>}</div>;
 }
 
+/** In place of something that could not be fetched. */
+export function Lost({ title, why, onAgain }: { title: string; why: string; onAgain: () => void }) {
+  return <div className="note" role="alert"><strong>{title}</strong><p>{why}</p><Button look="soft" onClick={onAgain}>Try again</Button></div>;
+}
+
 export interface Message { title: string; description?: string; type?: "error"; duration?: number; action?: { label: string; onClick: () => void } }
 /** Shows a short message. What draws it is loaded with the first one. */
-export const say = (m: Message | string) => void import("./Toasts.tsx").then((t) => t.show(typeof m === "string" ? { title: m } : m));
+export const say = (m: Message | string) => void import("./Toasts.tsx").then((t) => t.show(typeof m === "string" ? { title: m } : m), () => {});
 export const fail = (e: unknown) => say({ type: "error", title: (e as Error).message });
 
 // The colour theme is this device's choice: dark unless changed.

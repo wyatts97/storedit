@@ -22,9 +22,9 @@ export function wait(seconds: number) {
 /** How it went, or is going, in one line. */
 export function summary(u: Uploads) {
   if (u.active) return u.waiting ? "Reconnecting…" : [`${n(u.done)} of ${n(u.total)}`, `${bytes(u.sent)} of ${bytes(u.bytes)}`, u.left !== null && wait(u.left)].filter(Boolean).join(" · ");
-  return [u.done > u.already && `${files(u.done - u.already)} uploaded`, u.already > 0 && `${n(u.already)} already in Storedit`, u.failed.length > 0 && `${n(u.failed.length)} left out`].filter(Boolean).join(" · ");
+  return [u.done > u.already && `${files(u.done - u.already)} uploaded`, u.already > 0 && `${n(u.already)} already in Storedit`, u.failed.length > 0 && `${n(u.failed.length)} left out`, u.stray > 0 && `${n(u.stray)} not in the album`].filter(Boolean).join(" · ");
 }
-export const heading = (u: Uploads) => (u.active ? (u.checking && !u.sending ? "Checking" : "Uploading") : u.failed.length ? (u.done ? "Some files were left out" : "Nothing was uploaded") : "All uploaded");
+export const heading = (u: Uploads) => (u.active ? (u.checking && !u.sending ? "Checking" : "Uploading") : u.failed.length ? (u.done ? "Some files were left out" : "Nothing was uploaded") : u.stray ? "Uploaded, but not to the album" : "All uploaded");
 
 /** Every file being sent. Loaded with the first upload. Minimised, it is the Tray. */
 export default function UploadScreen({ u }: { u: Uploads }) {
@@ -101,14 +101,14 @@ function Row({ j, y, at, of }: { j: Job; y: number; at: number; of: number }) {
   const url = own || (own === "" && j.got ? `/api/thumb/${j.got}` : ""); // such as HEIC outside Safari: the server's, once it has the file
   const video = /\.(mp4|mov|m4v|mkv|webm)$/i.test(j.file.name), part = Math.min(100, Math.floor((100 * j.sent) / Math.max(1, j.file.size)));
   return (
-    <li style={{ translate: `0 ${y}px` }} data-state={j.state} aria-posinset={at} aria-setsize={of}>
+    <li style={{ translate: `0 ${y}px` }} data-state={j.state} data-stray={j.stray || undefined} aria-posinset={at} aria-setsize={of}>
       <span className="mini">{url && !broken ? <img src={url} alt="" onError={() => setBroken(true)} /> : video ? <PlayIcon /> : <FileIcon />}{url && !broken && video && <PlayIcon className="mark" />}</span>
       <div>
         <strong>{j.file.name}</strong>
         {j.state === "sending" ? <i className="bit" aria-hidden><b style={{ width: `${part}%` }} /></i>
-          : <small>{j.state === "failed" ? j.error : j.state === "done" ? (j.already ? "Already in Storedit" : bytes(j.file.size)) : j.state === "checking" ? "Checking" : bytes(j.file.size)}</small>}
+          : <small>{j.state === "failed" ? j.error : j.stray ? `Not in the album: ${j.error}` : j.state === "done" ? (j.already ? "Already in Storedit" : bytes(j.file.size)) : j.state === "checking" ? "Checking" : bytes(j.file.size)}</small>}
       </div>
-      {j.state === "sending" ? <span>{part}%</span> : j.state === "done" ? <CheckIcon aria-label="Done" /> : null}
+      {j.state === "sending" ? <span>{part}%</span> : j.state === "done" && !j.stray ? <CheckIcon aria-label="Done" /> : null}
     </li>
   );
 }

@@ -11,10 +11,11 @@ export function useAbout(lib: Library, i: number, deep: boolean, changes = 0) {
   const id = lib.id[i], key = `${id} ${lib.v[i]}`;
   const [item, setItem] = useState<Item | null>(null);
   const [facts, setFacts] = useState<{ key: string; f: Facts } | null>(null);
+  const [why, setWhy] = useState({ id: 0, error: "" });
   useEffect(() => {
     if (!id) return;
     const c = new AbortController();
-    api.item(id, c.signal).then(setItem, () => {});
+    api.item(id, c.signal).then(setItem, (e) => { if (!c.signal.aborted) setWhy({ id, error: e.message }); });
     return () => c.abort();
   }, [id, changes, key]);
   useEffect(() => {
@@ -23,7 +24,7 @@ export function useAbout(lib: Library, i: number, deep: boolean, changes = 0) {
     api.facts(id, c.signal).then((f) => { if (read.size > 2000) read.clear(); read.set(key, f); setFacts({ key, f }); }, () => {});
     return () => c.abort();
   }, [id, key, deep]);
-  return { item: item?.id === id ? item : null, setItem, facts: read.get(key) ?? (facts?.key === key ? facts.f : null) }; // never the last file's
+  return { why: item?.id !== id && why.id === id ? why.error : "", item: item?.id === id ? item : null, setItem, facts: read.get(key) ?? (facts?.key === key ? facts.f : null) }; // never the last file's
 }
 
 /** Size, length, codec, camera and so on. */

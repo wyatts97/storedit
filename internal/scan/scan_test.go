@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"storedit/internal/meta"
 	"storedit/internal/store"
 )
 
@@ -159,6 +160,92 @@ func TestTagsFollowAFile(t *testing.T) {
 	run()
 	if _, _, gone := where(); gone || count(t, st) != 2 {
 		t.Fatal("the file did not come back under its old id")
+	}
+}
+
+// A different file under the name of one that is gone starts afresh. The old one keeps its
+// tags for when it turns up again.
+func TestAnotherFileUnderAnOldName(t *testing.T) {
+	ctx := context.Background()
+	st, root := setup(t)
+	put(t, root, "a.jpg", 40, 30)
+	put(t, root, "b.jpg", 41, 30)
+	put(t, root, "c.jpg", 42, 30)
+	run := func() Result {
+		t.Helper()
+		r, err := Run(ctx, st, store.Media, root, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	find := func(dir, name string) (id int64, tags int) {
+		t.Helper()
+		if err := st.R.QueryRow(`SELECT id, (SELECT count(*) FROM tag_files WHERE file = id) FROM files WHERE gone = 0 AND dir = ? AND name = ?`, dir, name).Scan(&id, &tags); err != nil {
+			t.Fatalf("%s/%s: %v", dir, name, err)
+		}
+		return
+	}
+	run()
+	if _, err := st.W.Exec(`INSERT INTO tags (name) VALUES ('Grandma'); INSERT INTO tag_files (tag, file) SELECT 1, id FROM files`); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := find("", "a.jpg")
+	b, _ := find("", "b.jpg")
+	c, _ := find("", "c.jpg")
+	away := t.TempDir()
+	move := func(from, to string) {
+		t.Helper()
+		data, err := os.ReadFile(from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fi, _ := os.Stat(from)
+		if err := errors.Join(os.WriteFile(to, data, 0o644), os.Chtimes(to, fi.ModTime(), fi.ModTime()), os.Remove(from)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, n := range []string{"a.jpg", "b.jpg"} {
+		move(filepath.Join(root, n), filepath.Join(away, n))
+	}
+	run()
+
+	put(t, root, "a.jpg", 900, 700)
+	if r := run(); r.Added != 1 || r.Changed+r.Moved+r.Removed != 0 {
+		t.Fatalf("a different file under the old name: %+v", r)
+	}
+	if id, tags := find("", "a.jpg"); id == a || tags != 0 {
+		t.Fatalf("it got the id %d (the old one is %d) and %d tags", id, a, tags)
+	}
+
+	// The first one turns up in another folder, and is known again.
+	os.Mkdir(filepath.Join(root, "old"), 0o755)
+	move(filepath.Join(away, "a.jpg"), filepath.Join(root, "old", "a.jpg"))
+	if r := run(); r.Moved != 1 || r.Added != 0 {
+		t.Fatalf("after the first one came back: %+v", r)
+	}
+	if id, tags := find("old", "a.jpg"); id != a || tags != 1 {
+		t.Fatalf("it came back as %d with %d tags, want %d with 1", id, tags, a)
+	}
+
+	// The same file put back by a backup often has another date.
+	move(filepath.Join(away, "b.jpg"), filepath.Join(root, "b.jpg"))
+	later := time.Now().Add(time.Hour)
+	os.Chtimes(filepath.Join(root, "b.jpg"), later, later)
+	run()
+	if id, tags := find("", "b.jpg"); id != b || tags != 1 {
+		t.Fatalf("the same file came back as %d with %d tags, want %d with 1", id, tags, b)
+	}
+
+	// An upload can get the name as well.
+	os.Remove(filepath.Join(root, "c.jpg"))
+	run()
+	id, err := Add(ctx, st, store.Media, "", "c.jpg", 12345, 1, meta.Info{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, tags := find("", "c.jpg"); id == c || tags != 0 {
+		t.Fatalf("an upload got the id %d (the old one is %d) and %d tags", id, c, tags)
 	}
 }
 

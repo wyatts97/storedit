@@ -229,15 +229,20 @@ func (s *Server) finish(ctx context.Context, u upload) (id int64, duplicate bool
 	return id, duplicate, err
 }
 
-// same looks for a file with the same contents. One in the trash comes back out.
+// erased is a file someone deleted for good that is still in the media folder. The other
+// hidden files are parts of live photos, which come only from imports.
+const erased = `hidden > 0 AND (trashed > 0 OR id NOT IN (SELECT file FROM imported))`
+
+// same looks for a file with the same contents. One in the trash comes back out, and
+// so does one that was deleted for good but is still in the media folder.
 func (s *Server) same(ctx context.Context, p string, size int64) (int64, error) {
-	l, err := collect(ctx, s.Store.R, scanPlace, `SELECT id, root, dir, name FROM files WHERE size = ? AND gone = 0 ORDER BY id LIMIT 50`, size)
+	l, err := collect(ctx, s.Store.R, scanPlace, `SELECT id, root, dir, name FROM files WHERE size = ? AND gone = 0 ORDER BY trashed > 0, hidden, id LIMIT 50`, size)
 	if err != nil {
 		return 0, err
 	}
 	for _, i := range l {
 		if equal(p, s.path(i)) {
-			_, err := s.Store.W.ExecContext(ctx, `UPDATE files SET trashed = 0, until = 0 WHERE id = ? AND trashed > 0`, i.ID)
+			_, err := s.Store.W.ExecContext(ctx, `UPDATE files SET trashed = 0, until = 0, hidden = 0 WHERE id = ? AND (trashed > 0 OR `+erased+`)`, i.ID)
 			s.stale.Store(true)
 			return i.ID, err
 		}

@@ -64,8 +64,10 @@ func (s *Server) soon() {
 		d.mu.Lock()
 		d.timer = nil
 		d.mu.Unlock()
-		s.learn(context.Background())
-		s.seek(context.Background(), true)
+		s.going.Go(func() {
+			s.learn(s.life())
+			s.seek(s.life(), true)
+		})
 	})
 }
 

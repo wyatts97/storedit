@@ -1,9 +1,9 @@
 import { createTreeCollection, TreeView } from "@ark-ui/react/tree-view";
-import { CaretRightIcon, FolderIcon, FolderStarIcon, LockIcon, PaintBrushIcon, PaletteIcon, PlusIcon, TagIcon } from "./icons.tsx";
+import { CaretRightIcon, FilmStripIcon, FolderIcon, FolderStarIcon, LockIcon, PaintBrushIcon, PlusIcon, TagIcon } from "./icons.tsx";
 import { useEffect, useMemo, useState } from "react";
 import { api, dayShort, files, type Automatic, type Group, type Kind, type Library, type Project, type Share } from "./api.ts";
 import type { View } from "./App.tsx";
-import { Button } from "./ui.tsx";
+import { Button, Lost } from "./ui.tsx";
 
 export type Section = Kind | "folders" | "studio" | "links";
 export interface ListsProps {
@@ -56,7 +56,10 @@ function Groups({ kind, groups, view, onGo }: ListsProps & { kind: Kind }) {
 
 function Links({ onLink }: ListsProps) {
   const [l, setL] = useState<Share[] | null>(null);
-  useEffect(() => { void api.shares().then(setL, () => {}); }, []);
+  const [why, setWhy] = useState("");
+  const load = () => { setWhy(""); void api.shares().then(setL, (e) => setWhy(e.message)); };
+  useEffect(load, []);
+  if (why) return <Lost title="Your links did not load" why={why} onAgain={load} />;
   if (!l) return null;
   if (!l.length) return <p className="hint">No links yet. Select some files and choose Share.</p>;
   return (
@@ -133,7 +136,7 @@ function Projects({ projects }: ListsProps) {
       <a className="item" href="#/design/new"><PlusIcon /><span>New design</span></a>
       {projects.map((p) => p.kind === "design"
         ? <a key={p.id} className="item" href={`#/design/${p.id}`}><PaintBrushIcon /><span>{p.name}</span></a>
-        : <a key={p.id} className="item" href={`#/studio/${p.id}`}><PaletteIcon /><span>{p.name}</span></a>)}
+        : <a key={p.id} className="item" href={`#/studio/${p.id}`}><FilmStripIcon /><span>{p.name}</span></a>)}
     </div>
   );
 }

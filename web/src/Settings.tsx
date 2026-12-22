@@ -14,7 +14,7 @@ import { lastRun, type Run } from "./saved.ts";
 import { Card, Row } from "./Rows.tsx";
 import { StorageBars } from "./Storage.tsx";
 import { Switch } from "./Switch.tsx";
-import { Button, say, setTheme, theme, Tip, type Theme } from "./ui.tsx";
+import { Button, Lost, say, setTheme, theme, Tip, type Theme } from "./ui.tsx";
 
 interface Props {
   user: User; status: Status | null; twins: Twins;
@@ -230,14 +230,14 @@ function BackupPage({ onBackup }: { onBackup: () => void }) {
 
 /** Turns automatic tags on and off, for everyone. */
 function AutomaticTags({ onChange }: { onChange: () => void }) {
-  const [now, setNow] = useState<Automatic | null>(null), [n, setN] = useState(0);
+  const [now, setNow] = useState<Automatic | null>(null), [n, setN] = useState(0), [why, setWhy] = useState("");
   useEffect(() => {
     let timer = 0, on = true;
-    const look = () => void api.automatic().then((a) => { if (on) { setNow(a); if (a.left) timer = window.setTimeout(look, 2000); } }, () => {});
+    const look = () => void api.automatic().then((a) => { if (on) { setNow(a); if (a.left) timer = window.setTimeout(look, 2000); } }, (e) => { if (on) setWhy(e.message); });
     look();
     return () => { on = false; clearTimeout(timer); };
   }, [n]);
-  if (!now) return null;
+  if (!now) return why ? <Lost title="This did not load" why={why} onAgain={() => { setWhy(""); setN((k) => k + 1); }} /> : null;
   const turn = (on: boolean) => {
     setNow({ ...now, on, left: 0 });
     void api.setAutomatic(on).then(onChange, (e) => say((e as Error).message)).finally(() => setN((k) => k + 1));

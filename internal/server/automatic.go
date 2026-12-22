@@ -51,11 +51,19 @@ func sizeTag(w, h int) int {
 
 // tagged is a file with its automatic tags, one bit for each.
 type tagged struct {
-	id   int64
-	tags int
+	id      int64
+	tags    int
+	trashed bool
 }
 
-// automatics gives every file that has automatic tags, or none when they are off.
+// everyAutomatic is kept: working it out takes a moment in a large library.
+func (s *Server) everyAutomatic(ctx context.Context) ([]tagged, error) {
+	return s.allTags.get(ctx, s.Store, func(ctx context.Context) ([]tagged, error) {
+		return s.automatics(ctx, `f.gone = 0 AND f.kind < 3 AND f.hidden = 0`)
+	})
+}
+
+// automatics gives the files that have automatic tags, by id, or none when they are off.
 func (s *Server) automatics(ctx context.Context, where string, args ...any) ([]tagged, error) {
 	if !s.automaticOn(ctx) {
 		return nil, nil
@@ -64,17 +72,24 @@ func (s *Server) automatics(ctx context.Context, where string, args ...any) ([]t
 		var kind meta.Kind
 		var w, h, edit, made int
 		var hdr bool
-		err = rows.Scan(&t.id, &kind, &w, &h, &edit, &made, &hdr)
+		err = rows.Scan(&t.id, &kind, &w, &h, &edit, &made, &hdr, &t.trashed)
 		if n := sizeTag(w, h); kind == meta.Video && n >= 0 {
 			t.tags |= 1 << n
 		}
-		for n, on := range map[int]bool{tagHDR: hdr, tagEdited: edit > 0 || made&madeEdit > 0, tagFinalized: made&madeFinal > 0, tagCompressed: made&madeSmall > 0} {
-			if on {
-				t.tags |= 1 << n
-			}
+		if hdr {
+			t.tags |= 1 << tagHDR
+		}
+		if edit > 0 || made&madeEdit > 0 {
+			t.tags |= 1 << tagEdited
+		}
+		if made&madeFinal > 0 {
+			t.tags |= 1 << tagFinalized
+		}
+		if made&madeSmall > 0 {
+			t.tags |= 1 << tagCompressed
 		}
 		return
-	}, `SELECT f.id, f.kind, coalesce(e.w, f.w), coalesce(e.h, f.h), f.edit, f.made, f.hdr = 1 AND `+read1+` FROM files f LEFT JOIN edits e ON e.id = f.edit WHERE `+where, args...)
+	}, `SELECT f.id, f.kind, coalesce(e.w, f.w), coalesce(e.h, f.h), f.edit, f.made, f.hdr = 1 AND `+read1+`, f.trashed > 0 FROM files f LEFT JOIN edits e ON e.id = f.edit WHERE `+where+` ORDER BY f.id`, args...)
 	return slices.DeleteFunc(l, func(t tagged) bool { return t.tags == 0 }), err
 }
 
@@ -88,17 +103,21 @@ func (s *Server) automaticOn(ctx context.Context) bool {
 }
 
 func (s *Server) listAutomatic(w http.ResponseWriter, r *http.Request) {
-	l, err := s.automatics(r.Context(), shown)
+	l, err := s.everyAutomatic(r.Context())
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	tags := []group{}
-	for n, name := range automatic {
-		g := group{Name: name}
-		for _, t := range l {
-			g.Count += t.tags >> n & 1
+	tags, count := []group{}, make([]int, len(automatic))
+	for _, t := range l {
+		for n := range automatic {
+			if !t.trashed {
+				count[n] += t.tags >> n & 1
+			}
 		}
+	}
+	for n, name := range automatic {
+		g := group{Name: name, Count: count[n]}
 		if g.Count > 0 {
 			tags = append(tags, g)
 		}
@@ -122,9 +141,9 @@ func (s *Server) withAutomatic(ctx context.Context, name string) ([]int64, error
 	if n < 0 {
 		return ids, nil
 	}
-	l, err := s.automatics(ctx, shown)
+	l, err := s.everyAutomatic(ctx)
 	for _, t := range l {
-		if t.tags>>n&1 == 1 {
+		if t.tags>>n&1 == 1 && !t.trashed {
 			ids = append(ids, t.id)
 		}
 	}
@@ -141,7 +160,7 @@ func (s *Server) setAutomatic(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	s.learn(context.WithoutCancel(r.Context()))
+	s.learn(s.life()) // goes on after this request
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -175,7 +194,7 @@ func (s *Server) learn(ctx context.Context) {
 		return
 	}
 	l.running = true
-	go func() {
+	s.going.Go(func() {
 		for {
 			if err := s.readHDR(ctx); err != nil && ctx.Err() == nil {
 				log.Printf("automatic tags: %v", err)
@@ -189,7 +208,7 @@ func (s *Server) learn(ctx context.Context) {
 			l.again = false
 			l.mu.Unlock()
 		}
-	}()
+	})
 }
 
 func (s *Server) readHDR(ctx context.Context) error {

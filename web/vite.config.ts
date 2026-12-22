@@ -1,6 +1,7 @@
 import react from "@vitejs/plugin-react";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 import { defineConfig, type Plugin } from "vite";
 
 /**
@@ -24,8 +25,25 @@ function serviceWorker(): Plugin {
   };
 }
 
+/** Puts a compressed copy beside every script, style and page, for the server to send instead. */
+function compressed(): Plugin {
+  let dir = "";
+  return {
+    name: "storedit-compressed",
+    apply: "build",
+    configResolved: (c) => { dir = c.build.outDir; },
+    closeBundle() {
+      for (const f of readdirSync(dir, { recursive: true, encoding: "utf8" })) {
+        if (!/\.(js|css|html|svg|webmanifest|wasm)$/.test(f)) continue;
+        const whole = readFileSync(`${dir}/${f}`), small = gzipSync(whole, { level: 9 });
+        if (small.length < 0.95 * whole.length) writeFileSync(`${dir}/${f}.gz`, small);
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), serviceWorker()],
+  plugins: [react(), serviceWorker(), compressed()],
   // public/.gitkeep puts the placeholder back after each build, which Go's embed needs on a fresh clone.
   // Nothing is tucked into the styles as data: the server's security policy refuses fonts that are.
   build: { target: "es2023", emptyOutDir: true, assetsInlineLimit: 0 },

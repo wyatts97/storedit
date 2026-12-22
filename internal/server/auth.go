@@ -44,6 +44,7 @@ type auth struct {
 	seen  map[[32]byte]seen // sessions checked in the last minute
 	wrong map[string]*wrong // by address
 	code  string            // needed to create the first account
+	hint  sync.Once
 }
 
 type seen struct {
@@ -115,6 +116,7 @@ func (s *Server) member(h http.HandlerFunc) http.HandlerFunc {
 			http.Error(w, "Sign in first.", http.StatusUnauthorized)
 			return
 		}
+		s.visited(r)
 		h(w, r.WithContext(context.WithValue(r.Context(), userKey{}, u)))
 	}
 }
@@ -154,16 +156,24 @@ func matches(password, saved string) bool {
 // A name nobody has takes as long to refuse as a wrong password.
 var nobody = sync.OnceValue(func() string { return newHash(rand.Text()) })
 
-// address is who is asking. A proxy on the same machine or network adds the
-// visitor's own address at the end of X-Forwarded-For.
-func address(r *http.Request) string {
+// address is who is asking. A proxy on the same machine or network adds the visitor's own
+// address at the end of X-Forwarded-For. Anyone who gets here without a proxy could make
+// one up, so it counts only when there is a public address, and with it a proxy.
+func (s *Server) address(r *http.Request) string {
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
 	a, err := netip.ParseAddr(host)
 	if err != nil {
 		return host
 	}
-	if a = a.Unmap(); a.IsLoopback() || a.IsPrivate() {
-		l := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+	via := r.Header.Get("X-Forwarded-For")
+	if via != "" && len(s.URLs) == 0 {
+		s.auth.hint.Do(func() {
+			log.Print("There seems to be a proxy, but no public address is set, so wrong passwords count for all its visitors together. Set STOREDIT_URL or -url to the address people open.")
+		})
+		via = ""
+	}
+	if a = a.Unmap(); via != "" && (a.IsLoopback() || a.IsPrivate()) {
+		l := strings.Split(via, ",")
 		if b, err := netip.ParseAddr(strings.TrimSpace(l[len(l)-1])); err == nil {
 			a = b.Unmap()
 		}
@@ -178,7 +188,7 @@ func address(r *http.Request) string {
 // guess runs check, which says whether a secret was right, and answers with
 // message if it was not. An address that is wrong too often has to wait.
 func (s *Server) guess(w http.ResponseWriter, r *http.Request, message string, check func() bool) bool {
-	from, now := address(r), time.Now()
+	from, now := s.address(r), time.Now()
 	s.auth.mu.Lock()
 	if s.auth.wrong == nil {
 		s.auth.wrong = map[string]*wrong{}

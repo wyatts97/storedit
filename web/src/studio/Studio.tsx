@@ -62,14 +62,14 @@ export default function Studio({ place }: { place: string }) {
   }, [place, tiny]);
   if (tiny && !open) return <div className="studio empty"><Note title="The studio needs a larger screen">Open it on a computer or a tablet held sideways. <a href="#/">Back to the library</a></Note></div>;
   if (error) return <div className="studio empty"><Note title="This project did not open">{error} <a href="#/">Back to the library</a></Note></div>;
-  return open ? <Editor key={open.id} {...open} /> : null;
+  return open ? <Editor key={open.id} {...open} onCopy={(id) => { now.current = id; }} /> : null;
 }
 
-const savedText = { saved: "Saved", saving: "Saving", failed: "Not saved yet, trying again", conflict: "Changed in another window" };
+const savedText = { saved: "Saved", saving: "Saving", failed: "Not saved yet, trying again" };
 
-function Editor({ id, name: first, rev, p: start, kept }: Open) {
+function Editor({ id: begun, onCopy, name: first, rev, p: start, kept }: Open & { onCopy: (id: string) => void }) {
   const h = useHistory(start), [draft, setDraft] = useState<Project | null>(null), p = draft ?? h.p;
-  const [name, setName] = useState(first), saved = useSaving(id, h.p, name, rev, kept);
+  const [id, setID] = useState(begun), [name, setName] = useState(first), saved = useSaving(begun, h.p, name, rev, kept, (id, name) => { onCopy(id); setID(id); setName(name); });
   const { media, learn } = useMedia(h.p);
   const [picked, setPicked] = useState(none), [playing, setPlaying] = useState(false), [magnet, setMagnet] = useState(true), [z, setZ] = useState(4);
   const [making, setMaking] = useState(false), [deleting, setDeleting] = useState(false), [writing, setWriting] = useState(0);
@@ -179,7 +179,7 @@ function Editor({ id, name: first, rev, p: start, kept }: Open) {
           <Editable.Root value={name} onValueChange={(d) => setName(d.value)} activationMode="click" selectOnFocus maxLength={120} placeholder="Untitled" onValueCommit={(d) => { if (!d.value.trim()) setName("Untitled"); }}>
             <Editable.Area><Editable.Input aria-label="Project name" /><Editable.Preview title="Click to rename" /></Editable.Area>
           </Editable.Root>
-          <span className="saved" data-bad={saved === "failed" || saved === "conflict" ? "" : undefined} role="status">{savedText[saved]}</span>
+          <span className="saved" data-bad={saved === "failed" ? "" : undefined} role="status">{savedText[saved]}</span>
         </div>
         <div>
           <Button look="icon small" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!h.undo} onClick={h.undo}><ArrowArcLeftIcon /></Button>

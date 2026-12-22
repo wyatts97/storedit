@@ -59,12 +59,12 @@ func main() {
 		}
 		return
 	}
-	if err := run(*media, *data, *uploads, *addr, *urls, *gpu, *reset, *mode, *every, *scanOnly); err != nil {
+	if err := run(context.Background(), *media, *data, *uploads, *addr, *urls, *gpu, *reset, *mode, *every, *scanOnly); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(media, data, uploads, addr, urls, gpu, reset, mode string, every time.Duration, scanOnly bool) error {
+func run(ctx context.Context, media, data, uploads, addr, urls, gpu, reset, mode string, every time.Duration, scanOnly bool) error {
 	public, err := server.ParseURLs(urls)
 	if err != nil {
 		return err
@@ -111,7 +111,7 @@ func run(media, data, uploads, addr, urls, gpu, reset, mode string, every time.D
 		return err
 	}
 	defer st.Close()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	if scanOnly {
@@ -128,7 +128,7 @@ func run(media, data, uploads, addr, urls, gpu, reset, mode string, every time.D
 		log.Print("ffmpeg and ffprobe were not both found, so videos cannot be edited and may have no thumbnails")
 	}
 	s := &server.Server{Store: st, Thumbs: thumb.New(filepath.Join(data, "thumbs"), clips.FFmpeg), Clips: clips, Root: media,
-		Uploads: uploads, Web: web.Files(), URLs: public}
+		Uploads: uploads, Web: web.Files(), URLs: public, Life: ctx}
 	if mode == "live" {
 		if f, err := os.CreateTemp(media, ".storedit-try-*"); err != nil {
 			s.ReadOnly = true
@@ -143,22 +143,10 @@ func run(media, data, uploads, addr, urls, gpu, reset, mode string, every time.D
 	if err := s.Reload(ctx); err != nil { // show the last known library at once
 		return err
 	}
+	looking := make(chan struct{})
 	go func() {
-		for {
-			if err := s.Rescan(ctx); err != nil && ctx.Err() == nil {
-				log.Printf("scan: %v", err)
-			}
-			s.Prepare(ctx)
-			s.CopyDaily(ctx)
-			if every <= 0 {
-				return
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(every):
-			}
-		}
+		defer close(looking)
+		s.Watch(ctx, every)
 	}()
 	working := make(chan struct{})
 	go func() {
@@ -173,13 +161,31 @@ func run(media, data, uploads, addr, urls, gpu, reset, mode string, every time.D
 		}
 		s.Work(ctx)
 	}()
-	defer func() { stop(); <-working }() // ffmpeg stops before the database closes
-	h := &http.Server{Addr: addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	// Everything stops before the database closes. Docker waits 10 seconds in all.
+	defer func() {
+		stop()
+		<-working
+		end := time.Now().Add(3 * time.Second)
+		ok := s.Settle(time.Until(end))
+		select {
+		case <-looking:
+		case <-time.After(time.Until(end)):
+			ok = false
+		}
+		if !ok {
+			log.Print("Stopped before everything was finished. What is missing is done after the next start.")
+		}
+	}()
+	h := &http.Server{Addr: addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	closed := make(chan struct{})
 	go func() {
+		defer close(closed)
 		<-ctx.Done()
 		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		h.Shutdown(c)
+		if h.Shutdown(c) != nil { // a long upload or video; an upload goes on later
+			h.Close()
+		}
 	}()
 	at := "http://" + addr
 	if host, port, err := net.SplitHostPort(addr); err == nil && (host == "" || net.ParseIP(host).IsUnspecified()) {
@@ -202,6 +208,7 @@ func run(media, data, uploads, addr, urls, gpu, reset, mode string, every time.D
 	if err := h.ListenAndServe(); err != http.ErrServerClosed {
 		return err
 	}
+	<-closed // it returns as soon as closing begins
 	return nil
 }
 

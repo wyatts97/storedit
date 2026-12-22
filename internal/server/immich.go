@@ -121,11 +121,11 @@ func (s *Server) startImport(w http.ResponseWriter, r *http.Request) {
 		refuse(w, problem("An import is already running."))
 		return
 	}
-	ctx, stop := context.WithCancel(context.Background())
+	ctx, stop := context.WithCancel(s.life())
 	s.immich.status, s.immich.stop = importStatus{Running: true, Step: "Reading Immich's list of photos and videos"}, stop
 	s.immich.mu.Unlock()
 	user := who(r).ID
-	go func() {
+	s.going.Go(func() {
 		defer stop()
 		res, err := s.runImport(ctx, im, user)
 		if res != nil {
@@ -142,7 +142,7 @@ func (s *Server) startImport(w http.ResponseWriter, r *http.Request) {
 			log.Printf("import from Immich: %v", err)
 		}
 		s.immich.mu.Unlock()
-	}()
+	})
 	w.WriteHeader(http.StatusAccepted)
 }
 

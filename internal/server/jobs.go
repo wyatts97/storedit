@@ -144,7 +144,8 @@ func (s *Server) Work(ctx context.Context) {
 	q.mu.Unlock()
 	s.pause(s.paused(ctx))
 	for ctx.Err() == nil {
-		err := errors.Join(s.applyRules(ctx), s.lightCopies(ctx))
+		again, err := s.applyRules(ctx)
+		err = errors.Join(err, s.lightCopies(ctx))
 		if err == nil && !q.held() {
 			err = s.next(ctx, &q.quick, &running)
 			q.settle() // before a big one starts or goes on
@@ -155,10 +156,15 @@ func (s *Server) Work(ctx context.Context) {
 		q.settle() // whatever went wrong, nothing stays frozen for a quick job that ended
 		if err != nil && ctx.Err() == nil {
 			log.Printf("queue: %v", err)
+			again = time.Minute
+		}
+		var later <-chan time.Time // never, unless something needs it: whatever changes rings the bell
+		if again > 0 {
+			later = time.After(again)
 		}
 		select {
 		case <-q.bell():
-		case <-time.After(time.Minute):
+		case <-later:
 		case <-ctx.Done():
 		}
 	}

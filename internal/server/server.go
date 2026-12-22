@@ -3,18 +3,16 @@
 package server
 
 import (
-	"bytes"
-	"compress/gzip"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"log"
 	"mime"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -41,11 +39,12 @@ type Server struct {
 	ReadOnly bool // live mode was asked for, but the media folder cannot be written to
 	Web      fs.FS
 	Clips    clip.Tool
-	URLs     []string // public addresses from ParseURLs
+	URLs     []string        // public addresses from ParseURLs
+	Life     context.Context // ends when Storedit does; nil in tests
 
+	going   sync.WaitGroup // requests, and what goes on after them
 	mu      sync.RWMutex
-	library []byte // gzipped JSON, rebuilt after each scan
-	etag    string
+	library pressed // rebuilt after each scan
 	last    scan.Result
 	checked time.Time // when that was
 	scanMu  sync.Mutex
@@ -67,6 +66,12 @@ type Server struct {
 	learning  learning
 	copying   copying
 	zips      zips
+	rest      resting
+
+	allDetails kept[pressed]
+	allTrash   kept[pressed]
+	allTags    kept[[]tagged] // the automatic ones
+	allShares  kept[[]share]
 }
 
 // Library is column-shaped: one array per field. For 50,000 files that is
@@ -151,16 +156,16 @@ func (s *Server) Reload(ctx context.Context) error {
 		return err
 	}
 	s.mu.Lock()
-	s.library, s.etag = b, fmt.Sprintf(`"%x"`, time.Now().UnixNano())
+	s.library = b
 	s.mu.Unlock()
 	return nil
 }
 
-func (s *Server) build(ctx context.Context, which string) ([]byte, error) {
+func (s *Server) build(ctx context.Context, which string) (out pressed, err error) {
 	rows, err := s.Store.R.QueryContext(ctx, `SELECT f.id, f.root, f.taken, coalesce(e.w, f.w), coalesce(e.h, f.h), f.kind,
 		coalesce(nullif(e.dur, 0), f.dur), f.dir, f.mtime, f.edit FROM files f LEFT JOIN edits e ON e.id = f.edit WHERE `+which+` ORDER BY f.taken DESC, f.id DESC`)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	defer rows.Close()
 	l := Library{ID: []int64{}, Taken: []int64{}, Ratio: []int{}, Kind: []uint8{}, Dur: []int64{}, Dir: []int{}, Ver: []int64{}, Dirs: []string{}}
@@ -171,7 +176,7 @@ func (s *Server) build(ctx context.Context, which string) ([]byte, error) {
 		var kind uint8
 		var dir string
 		if err := rows.Scan(&id, &root, &taken, &w, &h, &kind, &dur, &dir, &mtime, &edit); err != nil {
-			return nil, err
+			return out, err
 		}
 		dir = shownDir(root, dir)
 		ratio := 1500
@@ -189,23 +194,17 @@ func (s *Server) build(ctx context.Context, which string) ([]byte, error) {
 		l.Ver = append(l.Ver, stamp(mtime, edit))
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return out, err
 	}
-	var b bytes.Buffer
-	z := gzip.NewWriter(&b)
 	// uint8 slices would become base64, so widen Kind on the way out.
 	kinds := make([]int, len(l.Kind))
 	for i, k := range l.Kind {
 		kinds[i] = int(k)
 	}
-	if err := json.NewEncoder(z).Encode(struct {
+	return press(struct {
 		Library
 		Kind []int `json:"k"`
-	}{l, kinds}); err != nil {
-		return nil, err
-	}
-	err = z.Close()
-	return b.Bytes(), err
+	}{l, kinds})
 }
 
 // shownDir puts uploads under a folder of their own.
@@ -238,7 +237,39 @@ func (s *Server) Handler() http.Handler {
 			log.Printf("public address %s: %v", u, err)
 		}
 	}
-	return guard.Handler(mux)
+	all := guard.Handler(mux)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.going.Add(1)
+		defer s.going.Done()
+		all.ServeHTTP(w, r)
+	})
+}
+
+// life is for work that goes on after the request that started it.
+func (s *Server) life() context.Context {
+	if s.Life == nil {
+		return context.Background()
+	}
+	return s.Life
+}
+
+// Settle waits for what is still going on once Life has ended and nobody can ask for
+// anything new, so that the database closes after it. It gives up after a while.
+func (s *Server) Settle(most time.Duration) bool {
+	d := &s.twins
+	d.mu.Lock()
+	if d.timer != nil {
+		d.timer.Stop()
+	}
+	d.mu.Unlock()
+	done := make(chan struct{})
+	go func() { s.going.Wait(); close(done) }()
+	select {
+	case <-done:
+		return true
+	case <-time.After(most):
+		return false
+	}
 }
 
 // routes lists every address that needs a signed-in person.
@@ -281,6 +312,7 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"DELETE /api/rules/{id}":     a(s.removeRule),
 
 		"GET /api/shares":         m(s.listShares),
+		"GET /api/shares/{id}":    m(s.oneShare),
 		"POST /api/shares":        m(s.addShare),
 		"PATCH /api/shares/{id}":  m(s.changeShare),
 		"DELETE /api/shares/{id}": m(s.removeShare),
@@ -350,12 +382,12 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 }
 
 func (s *Server) rescan(w http.ResponseWriter, r *http.Request) {
-	ctx := context.WithoutCancel(r.Context()) // closing the page should not stop it halfway
+	ctx := s.life() // closing the page should not stop it halfway
 	if err := s.Rescan(ctx); err != nil {
 		fail(w, err)
 		return
 	}
-	go s.Prepare(ctx)
+	s.going.Go(func() { s.Prepare(ctx) })
 	s.status(w, r)
 }
 
@@ -371,8 +403,41 @@ func (s *Server) site() http.Handler {
 		w.Header().Set("Content-Security-Policy", sitePolicy)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
-		app.ServeHTTP(w, r)
+		if !s.smaller(w, r) {
+			app.ServeHTTP(w, r)
+		}
 	}))
+}
+
+var texts = map[string]string{".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".html": "text/html; charset=utf-8",
+	".svg": "image/svg+xml", ".webmanifest": "application/manifest+json", ".wasm": "application/wasm"}
+
+// smaller sends a file of the app the way the build compressed it, if it did and the browser can read that.
+func (s *Server) smaller(w http.ResponseWriter, r *http.Request) bool {
+	name := strings.TrimPrefix(r.URL.Path, "/")
+	if name == "" {
+		name = "index.html"
+	}
+	kind := texts[path.Ext(name)]
+	if kind == "" || !fs.ValidPath(name) {
+		return false
+	}
+	h := w.Header()
+	h.Add("Vary", "Accept-Encoding")
+	if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") || r.Header.Get("Range") != "" {
+		return false
+	}
+	b, err := fs.ReadFile(s.Web, name+".gz")
+	if err != nil {
+		return false
+	}
+	h.Set("Content-Type", kind)
+	h.Set("Content-Encoding", "gzip")
+	h.Set("Content-Length", strconv.Itoa(len(b)))
+	if r.Method != http.MethodHead {
+		w.Write(b)
+	}
+	return true
 }
 
 func assets(h http.Handler) http.Handler {
@@ -405,15 +470,14 @@ func reply(w http.ResponseWriter, v any) {
 }
 
 func (s *Server) getTrash(w http.ResponseWriter, r *http.Request) {
-	b, err := s.build(r.Context(), `f.gone = 0 AND f.trashed > 0 AND f.hidden = 0`)
+	b, err := s.allTrash.get(r.Context(), s.Store, func(ctx context.Context) (pressed, error) {
+		return s.build(ctx, `f.gone = 0 AND f.trashed > 0 AND f.hidden = 0`)
+	})
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Content-Encoding", "gzip")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Write(b)
+	b.send(w, r)
 }
 
 func (s *Server) getLibrary(w http.ResponseWriter, r *http.Request) {
@@ -424,19 +488,9 @@ func (s *Server) getLibrary(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.mu.RLock()
-	b, etag := s.library, s.etag
+	b := s.library
 	s.mu.RUnlock()
-	h := w.Header()
-	h.Set("ETag", etag)
-	h.Set("Cache-Control", "no-cache")
-	if r.Header.Get("If-None-Match") == etag {
-		w.WriteHeader(http.StatusNotModified)
-		return
-	}
-	h.Set("Content-Type", "application/json")
-	h.Set("Content-Encoding", "gzip")
-	h.Set("Content-Length", strconv.Itoa(len(b)))
-	w.Write(b)
+	b.send(w, r)
 }
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
