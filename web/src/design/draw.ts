@@ -3,6 +3,7 @@ import { Stage, type Picture } from "../studio/stage.ts";
 import type { Medium } from "../studio/state.ts";
 import { ready, write } from "../studio/words.ts";
 import { size, sprite, type Design, type Item } from "./design.ts";
+import { Erased } from "./erase.ts";
 
 /** How tall the frame is that words are drawn for, given pixels drawn per pixel of the design. */
 const height = (d: Design, i: Item, k: number, most: number) => {
@@ -18,37 +19,37 @@ const open = async (src: string) => {
   return img;
 };
 
-/** A photo with its background taken away. */
-function without(of: CanvasImageSource, w: number, h: number, cutout: CanvasImageSource): HTMLCanvasElement {
-  const c = document.createElement("canvas"), g = c.getContext("2d")!;
-  c.width = w;
-  c.height = h;
-  g.drawImage(of, 0, 0, w, h);
-  g.globalCompositeOperation = "destination-in";
-  g.imageSmoothingQuality = "high";
-  g.drawImage(cutout, 0, 0, w, h);
-  return c;
-}
+let made = 0; // so that every change to a picture is known as another one
 
 /** Keeps the pictures the screen needs: photos at screen size, and words drawn about as large as they are shown. */
 export class Pictures {
-  private photos = new Map<string, { src: string; img?: HTMLImageElement | HTMLCanvasElement }>(); // by address, or by cutout
+  private images = new Map<string, HTMLImageElement | null>(); // null is on its way
+  private erased = new Map<string, { src: string; cutout?: string; of: Erased; n: number }>(); // by layer
+  private shown = new Map<string, { src: string; pic: Picture }>(); // what a layer looked like last
   private texts = new Map<string, { canvas: HTMLCanvasElement; key: string }>();
   constructor(private onLoad: () => void) {}
 
-  photo(m: Medium | undefined, cutout?: string): Picture | undefined {
+  private image(src: string): HTMLImageElement | null {
+    const had = this.images.get(src);
+    if (had !== undefined) return had;
+    this.images.set(src, null);
+    open(src).then((img) => { this.images.set(src, img); this.onLoad(); }, () => {});
+    return null;
+  }
+
+  photo(m: Medium | undefined, i: Item): Picture | undefined {
     if (!m || m.missing) return;
-    const src = `/api/studio/file/${m.id}?v=${m.v}`;
-    let p = this.photos.get(cutout ?? src);
-    if (p?.src !== src) {
-      const it: typeof p = p = { src };
-      this.photos.set(cutout ?? src, p);
-      void Promise.all([open(src), cutout ? open(cutout) : null]).then(([img, c]) => {
-        it.img = c ? without(img, img.naturalWidth, img.naturalHeight, c) : img;
-        this.onLoad();
-      }, () => {});
-    }
-    return p.img && { of: p.img, stamp: cutout ? `${src} cutout` : src, still: true };
+    const { id, cutout, strokes } = i, src = `/api/studio/file/${m.id}?v=${m.v}`, img = this.image(src), without = cutout ? this.image(cutout) : undefined;
+    if (!img || without === null) { const was = this.shown.get(id); return was?.src === src ? was.pic : undefined; }
+    let pic: Picture = { of: img, stamp: src, still: true };
+    if (cutout || strokes?.length) {
+      let e = this.erased.get(id);
+      if (e?.src !== src || e.cutout !== cutout) this.erased.set(id, e = { src, cutout, of: new Erased(img, img.naturalWidth, img.naturalHeight, without), n: made++ });
+      if (e.of.draw(strokes)) e.n = made++;
+      pic = { of: e.of.canvas, stamp: `${src} ${e.n}`, still: true };
+    } else this.erased.delete(id);
+    this.shown.set(id, { src, pic });
+    return pic;
   }
 
   words(d: Design, i: Item, k: number): Picture | undefined {
@@ -76,12 +77,7 @@ async function full(d: Design, i: Item, m: Medium, k: number, most: number): Pro
   return createImageBitmap(blob, { resizeWidth: Math.max(1, Math.round(w0 * s)), resizeHeight: Math.max(1, Math.round(h0 * s)), resizeQuality: "high" });
 }
 
-/** The same without its background, if that was removed. */
-async function finished(b: ImageBitmap, cutout: string | undefined): Promise<ImageBitmap> {
-  if (!cutout) return b;
-  try { return await createImageBitmap(without(b, b.width, b.height, await open(cutout))); } finally { b.close(); }
-}
-
+const TILE = 2048;
 /** The design drawn k times its size, ready to be saved. */
 export async function render(d: Design, k: number, media: ReadonlyMap<number, Medium>): Promise<HTMLCanvasElement> {
   const canvas = document.createElement("canvas"), stage = new Stage(canvas, { seeThrough: !d.bg, keep: true }), opened: ImageBitmap[] = [];
@@ -92,20 +88,27 @@ export async function render(d: Design, k: number, media: ReadonlyMap<number, Me
       if (i.kind === "photo") {
         const m = media.get(i.file!);
         if (!m || m.missing) throw new Error(`${i.name} is no longer in the library. Remove it from the design first.`);
-        const b = await finished(await full(d, i, m, k, stage.most), i.cutout);
+        const b = await full(d, i, m, k, stage.most);
         opened.push(b);
-        sprites.push(sprite(d, i, { of: b, stamp: m.id, still: true }));
+        let of: ImageBitmap | HTMLCanvasElement = b;
+        if (i.cutout || i.strokes?.length) {
+          const e = new Erased(b, b.width, b.height, i.cutout ? await open(i.cutout) : undefined);
+          e.draw(i.strokes);
+          of = e.canvas;
+        }
+        sprites.push(sprite(d, i, { of, stamp: m.id, still: true }));
       } else if (i.kind === "text") {
         await ready(i.words!);
         sprites.push(sprite(d, i, { of: write(i.words!, height(d, i, k, stage.most)), stamp: i.id, still: true }));
       } else sprites.push(sprite(d, i));
     }
-    stage.paint(d.w, d.h, sprites, Math.round(d.w * k), Math.round(d.h * k), d.bg);
-    // Read now: the card may let the picture go once this task is over.
-    const out = document.createElement("canvas");
-    out.width = canvas.width;
-    out.height = canvas.height;
-    out.getContext("2d")!.drawImage(canvas, 0, 0);
+    // In pieces, as browsers quietly make a large WebGL canvas smaller than asked. Each is read at once: the card may let it go once this task is over.
+    const out = document.createElement("canvas"), W = out.width = Math.round(d.w * k), H = out.height = Math.round(d.h * k), g = out.getContext("2d")!;
+    for (let y = 0; y < H; y += TILE) for (let x = 0; x < W; x += TILE) {
+      const w = Math.min(TILE, W - x), h = Math.min(TILE, H - y), fx = d.w / W, fy = d.h / H;
+      stage.paint(w * fx, h * fy, sprites.map((s) => ({ ...s, x: s.x - x * fx, y: s.y - y * fy })), w, h, d.bg);
+      g.drawImage(canvas, x, y);
+    }
     return out;
   } finally {
     for (const b of opened) b.close();

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { add, cropTo, empty, find, remove, reorder, resize, size, sprite, step, under, type Item } from "./design.ts";
+import { add, cropTo, empty, find, onPhoto, original, remove, reorder, resize, size, sizeOf, sprite, step, under, wide, type Item } from "./design.ts";
+import { rings } from "./erase.ts";
 
 const photo = (id: string, w = 4000, h = 3000): Item => ({ id, kind: "photo", name: id, file: 1, w, h });
 const close = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-6, `${a} is not ${b}`);
@@ -45,10 +46,46 @@ test("another size keeps layers in proportion to the short side", () => {
   assert.deepEqual([resize(d, 1, 99999).w, resize(d, 1, 99999).h], [16, 8000]);
 });
 
+test("a photo that fills the design still does in another size, and comes back as it was", () => {
+  const d = add(empty(...sizeOf(photo("a"))), photo("a"));
+  assert.deepEqual([d.w, d.h], [4000, 3000]);
+  assert.deepEqual(sizeOf({ w: 12000, h: 9000 }), [8000, 6000]);
+  const t = resize(d, 1280, 720);
+  size(t, t.items[0]).forEach((v, n) => close(v, [1280, 960][n]));
+  assert.deepEqual(original(t), [4000, 3000]);
+  size(resize(t, 4000, 3000), resize(t, 4000, 3000).items[0]).forEach((v, n) => close(v, [4000, 3000][n]));
+  const low = { ...t, items: [{ ...t.items[0], y: 1 - 960 / 720 / 2 }] }, s = resize(low, 1080, 1080), [w, h] = size(s, s.items[0]); // moved down to its lower edge
+  assert.ok(w >= 1080 - 1e-6 && h >= 1080 - 1e-6);
+  close(s.items[0].y! * 1080 + h / 2, 1080);
+});
+
 test("a point lies on a layer by its turned box", () => {
   const d = empty(1000, 1000), s: Item = { id: "s", kind: "shape", name: "s", w: 400, h: 100, turn: 90 };
   assert.ok(under(d, s, 500, 690));
   assert.ok(!under(d, s, 690, 500));
+});
+
+test("the eraser finds its place on a photo that is moved, turned and cropped", () => {
+  const d = empty(1000, 1000), p: Item = { ...photo("a", 400, 200), scale: 0.5, x: 0.6, y: 0.4 };
+  assert.equal(wide(d, p), 500);
+  onPhoto(d, p, 600, 400).forEach((v) => close(v, 0.5));
+  onPhoto(d, p, 350, 275).forEach((v) => close(v, 0));
+  const turned = onPhoto(d, { ...p, turn: 90 }, 600, 650); // its right side is down now
+  close(turned[0], 1);
+  close(turned[1], 0.5);
+  const c = { ...p, ...cropTo(d, p, 0, 0.5) }; // what is left stays where it was
+  const [x, y] = onPhoto(d, c, 600, 400);
+  close(x, 0.5);
+  close(y, 0.5);
+  assert.equal(wide(d, c), 500);
+});
+
+test("the rings of a soft stroke fade evenly and leave nothing in the middle", () => {
+  assert.deepEqual(rings(50, 0), [[50, 1]]);
+  const l = rings(100, 0.6);
+  let left = 1;
+  l.forEach(([w, a], n) => { left *= 1 - a; close(left, 1 - (n + 1) / l.length); assert.ok(w <= 100 && w > 40); });
+  close(left, 0);
 });
 
 test("a sprite carries the crop, the mask in pixels and hiding", () => {

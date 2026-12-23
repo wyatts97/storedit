@@ -1,15 +1,23 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type PointerEvent as Press } from "react";
-import { useRoom } from "../edit/parts.tsx";
+import { typing, useCloser, useKeys, useRoom } from "../edit/parts.tsx";
 import { Stage, type Sprite } from "../studio/stage.ts";
 import type { Medium, Steps } from "../studio/state.ts";
-import { change, cropTo, size, sprite, under, type Design, type Item } from "./design.ts";
+import { Zoomer } from "../zoom.tsx";
+import { change, cropTo, find, onPhoto, size, sprite, under, wide, type Design, type Item } from "./design.ts";
 import { Pictures } from "./draw.ts";
+import type { Stroke } from "./erase.ts";
+
+/** The eraser. on is what it does and of the layer it is for, if it is in hand. Size is in pixels of the screen, so that coming closer makes it finer. */
+export interface Brush { of: string; on: "erase" | "back"; size: number; soft: number }
+export const BRUSH = [4, 300] as const;
 
 interface Props {
   h: Steps<Design>;
   d: Design;
   media: ReadonlyMap<number, Medium>;
   picked: ReadonlySet<string>;
+  /** The eraser, when it is in hand. */
+  brush: Brush | undefined;
   onPick: (ids: ReadonlySet<string>) => void;
   onDraft: (d: Design | null) => void;
   onWrite: () => void;
@@ -21,15 +29,31 @@ const SIDES = ["w", "n", "e", "s"] as const; // in the order of a crop: left, to
 type Line = { x?: number; y?: number };
 
 /** The design, with grips around the chosen layer. */
-export const Canvas = forwardRef<Board, Props>(function Canvas({ h, d, media, picked, onPick, onDraft, onWrite }, ref) {
-  const room = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), [rw, rh] = useRoom(room);
+export const Canvas = forwardRef<Board, Props>(function Canvas({ h, d, media, picked, brush, onPick, onDraft, onWrite }, ref) {
+  const room = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), paper = useRef<HTMLDivElement>(null), ring = useRef<HTMLElement>(null), [rw, rh] = useRoom(room);
   const stage = useRef<Stage | null>(null), [pics] = useState(() => new Pictures(() => setLoaded((n) => n + 1))), [loaded, setLoaded] = useState(0);
   const [lines, setLines] = useState<Line[]>([]), [error, setError] = useState("");
-  const k = Math.max(0.01, Math.min((rw - 48) / d.w, (rh - 48) / d.h)), cw = Math.round(d.w * k), ch = Math.round(d.h * k);
+  const fit = Math.max(0.01, Math.min((rw - 48) / d.w, (rh - 48) / d.h));
+  const space = useRef(false); // held down, dragging moves the view
+  useKeys((e) => {
+    if (e.key !== " " || typing(e.target) || (e.target as Element).closest?.("button, [role=slider], [role=combobox], [role=tab], a")) return;
+    space.current = true;
+    room.current!.dataset.space = "";
+    e.preventDefault();
+  });
+  useEffect(() => {
+    const let_go = (e: Event) => { if (e instanceof KeyboardEvent && e.key !== " ") return; space.current = false; delete room.current?.dataset.space; };
+    addEventListener("keyup", let_go);
+    addEventListener("blur", let_go);
+    return () => { removeEventListener("keyup", let_go); removeEventListener("blur", let_go); };
+  }, []);
+  const near = useCloser(room, `${d.w} ${d.h}`, [Math.round(d.w * fit), Math.round(d.h * fit)], [0, 0, d.w, d.h],
+    (on, e) => space.current || (!brush && !(on as HTMLElement).dataset.grip && !top(e.clientX, e.clientY)));
+  const k = fit * near.zoom.z, cw = near.w, ch = near.h, [vx, vy, vw, vh] = near.view, [pw, ph] = near.pixels;
 
   useImperativeHandle(ref, () => ({
     at: (x, y) => {
-      const b = canvas.current!.getBoundingClientRect();
+      const b = paper.current!.getBoundingClientRect();
       return x < b.left || y < b.top || x > b.right || y > b.bottom ? null : [(x - b.left) / b.width, (y - b.top) / b.height];
     },
   }), []);
@@ -40,35 +64,69 @@ export const Canvas = forwardRef<Board, Props>(function Canvas({ h, d, media, pi
   useEffect(() => {
     const s = stage.current;
     if (!s || !rw) return;
-    const r = Math.max(1, Math.min(devicePixelRatio, d.w / cw)), f = requestAnimationFrame(() => {
-      const sprites: Sprite[] = d.items.toReversed().map((i) => sprite(d, i, i.kind === "photo" ? pics.photo(media.get(i.file!), i.cutout) : pics.words(d, i, k * r)))
-        .filter((s) => s.pic || s.fill !== undefined || s.line);
-      s.paint(d.w, d.h, sprites, Math.round(cw * r), Math.round(ch * r), d.bg);
+    const f = requestAnimationFrame(() => {
+      const sprites: Sprite[] = d.items.toReversed().map((i) => sprite(d, i, i.kind === "photo" ? pics.photo(media.get(i.file!), i) : pics.words(d, i, k * devicePixelRatio)))
+        .filter((s) => s.pic || s.fill !== undefined || s.line).map((s) => ({ ...s, x: s.x - vx, y: s.y - vy })); // only the part that is seen
+      s.paint(vw, vh, sprites, pw, ph, d.bg);
     });
     return () => cancelAnimationFrame(f);
-  }, [d, media, cw, ch, k, rw, pics, loaded]);
+  }, [d, media, k, rw, vx, vy, vw, vh, pw, ph, pics, loaded]);
 
   const one = picked.size === 1 ? d.items.find((i) => picked.has(i.id)) : undefined, c = one && !one.hidden ? one : undefined;
 
   /** The highest layer under a point of the window. */
   const top = (x: number, y: number): Item | undefined => {
-    const b = canvas.current!.getBoundingClientRect(), px = (x - b.left) / k, py = (y - b.top) / k;
+    const b = paper.current!.getBoundingClientRect(), px = (x - b.left) / k, py = (y - b.top) / k;
     return d.items.find((i) => !i.hidden && under(d, i, px, py));
   };
 
+  /** Follows the pointer until it is let go, unless two fingers take over. end hears whether it counts. */
+  const follow = (e: Press, go: (m: PointerEvent) => void, end: (done: boolean) => void) => {
+    const el = room.current!, off = new AbortController(), o = { signal: off.signal };
+    const stop = (done: boolean) => { off.abort(); near.letGo.current = null; end(done); };
+    el.setPointerCapture(e.pointerId);
+    el.addEventListener("pointermove", go, o);
+    el.addEventListener("pointerup", () => stop(true), o);
+    el.addEventListener("pointercancel", () => stop(false), o);
+    near.letGo.current = () => stop(false);
+  };
+
+  const erase = (e: Press, i: Item, b: Brush) => {
+    const box = paper.current!.getBoundingClientRect(), round = (v: number) => Math.round(v * 1e5) / 1e5;
+    const at = (m: { clientX: number; clientY: number }) => onPhoto(d, i, (m.clientX - box.left) / k, (m.clientY - box.top) / k).map(round);
+    let s: Stroke = { ...(b.on === "back" && { back: true as const }), size: round(b.size / (wide(d, i) * k)), soft: b.soft, at: at(e.nativeEvent) }, x = e.clientX, y = e.clientY;
+    const add = (q: Design) => change(q, i.id, { strokes: [...(find(q, i.id)?.strokes ?? []), s] }), base = h.p;
+    onDraft(add(base));
+    follow(e, (m) => {
+      const l: number[] = [], all = m.getCoalescedEvents?.() ?? [];
+      for (const c of all.length ? all : [m]) if (Math.hypot(c.clientX - x, c.clientY - y) >= 2) { l.push(...at(c)); x = c.clientX; y = c.clientY; }
+      if (!l.length) return;
+      s = { ...s, at: [...s.at, ...l] };
+      onDraft(add(base));
+    }, (done) => { onDraft(null); if (done) h.set(add); });
+  };
+
+  /** The ring that shows how large the eraser is. */
+  const point = (e: Press) => {
+    const r = ring.current, b = room.current!.getBoundingClientRect();
+    if (!r) return;
+    r.hidden = e.pointerType === "touch" || e.type === "pointerleave" || !!(e.target as Element).closest(".zoomer");
+    r.style.translate = `${e.clientX - b.left}px ${e.clientY - b.top}px`;
+  };
+
   const hold = (e: Press) => {
-    if (e.button) return;
+    if (e.button || space.current || (e.target as Element).closest(".zoomer")) return;
+    if (brush && c) { erase(e, c, brush); return; }
     const grip = (e.target as HTMLElement).dataset.grip, hit = grip && c ? c : top(e.clientX, e.clientY);
     if (!hit) { if (!e.shiftKey) onPick(new Set()); return; }
     if (e.shiftKey && !grip) { const n = new Set(picked); if (n.has(hit.id)) n.delete(hit.id); else n.add(hit.id); onPick(n); return; }
     const moving = !grip && picked.has(hit.id) ? d.items.filter((i) => picked.has(i.id)) : [hit];
     if (!picked.has(hit.id)) onPick(new Set([hit.id]));
-    const el = e.currentTarget as HTMLElement, b = canvas.current!.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+    const b = paper.current!.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
     const mx = b.left + (hit.x ?? 0.5) * cw, my = b.top + (hit.y ?? 0.5) * ch, far = Math.max(8, Math.hypot(x0 - mx, y0 - my));
     const a = ((hit.turn ?? 0) * Math.PI) / 180, base = h.p;
     let next: Design | null = null, moved = false;
-    el.setPointerCapture(e.pointerId);
-    const go = (m: PointerEvent) => {
+    follow(e, (m) => {
       if (!moved && Math.hypot(m.clientX - x0, m.clientY - y0) < 4) return;
       moved = true;
       const dx = (m.clientX - x0) / k, dy = (m.clientY - y0) / k; // in pixels of the design
@@ -105,37 +163,32 @@ export const Canvas = forwardRef<Board, Props>(function Canvas({ h, d, media, pi
       next = moving.reduce((q, i) => change(q, i.id, { x: (i.x ?? 0.5) + (dx + sx) / d.w, y: (i.y ?? 0.5) + (dy + sy) / d.h }), base);
       setLines([...(lx === undefined ? [] : [{ x: lx }]), ...(ly === undefined ? [] : [{ y: ly }])]);
       onDraft(next);
-    };
-    const stop = (m: PointerEvent) => {
-      el.removeEventListener("pointermove", go);
-      el.removeEventListener("pointerup", stop);
-      el.removeEventListener("pointercancel", stop);
+    }, (done) => {
       setLines([]);
       onDraft(null);
-      if (next && m.type === "pointerup") { const n = next; h.set(() => n); }
-    };
-    el.addEventListener("pointermove", go);
-    el.addEventListener("pointerup", stop);
-    el.addEventListener("pointercancel", stop);
+      if (next && done) { const n = next; h.set(() => n); }
+    });
   };
 
   const box = c && size(d, c), sides = c && c.kind !== "text" ? SIDES : [];
   const outlines = d.items.filter((i) => picked.has(i.id) && i !== c && !i.hidden);
   return (
-    <div className="screen" ref={room} onPointerDown={hold} onDoubleClick={(e) => { if (top(e.clientX, e.clientY)?.kind === "text") onWrite(); }}>
-      <div className="paper" data-clear={d.bg ? undefined : ""} style={{ width: cw, height: ch }}>
-        <canvas ref={canvas} aria-label="Design" />
+    <div className="screen" ref={room} data-brush={brush ? "" : undefined} onPointerDown={hold} onPointerMove={brush && point} onPointerEnter={brush && point} onPointerLeave={brush && point} onDoubleClick={(e) => { if (!brush && top(e.clientX, e.clientY)?.kind === "text") onWrite(); }}>
+      <div className="paper" ref={paper} data-clear={d.bg ? undefined : ""} style={near.box}>
+        <canvas ref={canvas} aria-label="Design" style={near.seen} />
         {lines.map((l, n) => <i key={n} className={l.x === undefined ? "middle" : "middle down"} style={l.x === undefined ? { top: l.y! * k } : { left: l.x * k }} />)}
         {outlines.map((i) => { const [w, hh] = size(d, i); return <div key={i.id} className="box quiet" style={{ left: (i.x ?? 0.5) * cw, top: (i.y ?? 0.5) * ch, width: w * k, height: hh * k, transform: `translate(-50%, -50%) rotate(${i.turn ?? 0}deg)` }} />; })}
         {c && box && (
-          <div className="box" style={{ left: (c.x ?? 0.5) * cw, top: (c.y ?? 0.5) * ch, width: box[0] * k, height: box[1] * k, transform: `translate(-50%, -50%) rotate(${c.turn ?? 0}deg)` }}>
-            {["nw", "ne", "sw", "se"].map((g) => <b key={g} data-grip={g} />)}
-            {sides.map((g) => <b key={g} data-grip={g} className="crop" title={c.kind === "photo" ? "Drag to crop" : "Drag to stretch"} />)}
-            <b data-grip="turn" />
+          <div className={brush ? "box quiet" : "box"} style={{ left: (c.x ?? 0.5) * cw, top: (c.y ?? 0.5) * ch, width: box[0] * k, height: box[1] * k, transform: `translate(-50%, -50%) rotate(${c.turn ?? 0}deg)` }}>
+            {!brush && ["nw", "ne", "sw", "se"].map((g) => <b key={g} data-grip={g} />)}
+            {!brush && sides.map((g) => <b key={g} data-grip={g} className="crop" title={c.kind === "photo" ? "Drag to crop" : "Drag to stretch"} />)}
+            {!brush && <b data-grip="turn" />}
           </div>
         )}
         {error && <p className="hint error">{error}</p>}
       </div>
+      {brush && <i ref={ring} hidden className="ring" style={{ width: brush.size, height: brush.size, margin: -brush.size / 2 }} />}
+      <Zoomer zoom={near.zoom} />
     </div>
   );
 });

@@ -19,7 +19,7 @@ interface Options {
   /** How far past its edges it may be moved. */
   edge?: number;
   /** Whether dragging here moves the picture. Buttons and sliders never do. */
-  drags?: (on: Element) => boolean;
+  drags?: (on: Element, e: PointerEvent) => boolean;
   /** Two fingers take over from whatever one was doing. */
   onTake?: () => void;
 }
@@ -50,7 +50,7 @@ export function useZoom(el: RefObject<HTMLElement | null>, what: unknown, option
       moved = false;
       from = null;
       if (fingers.size === 2) { busy.current = true; now.current.options.onTake?.(); e.stopPropagation(); return; }
-      if (now.current.near.z > 1 && !t.closest("button, a, input, [role=slider], [role=menu]") && (now.current.options.drags?.(t) ?? true)) {
+      if (now.current.near.z > 1 && !t.closest("button, a, input, [role=slider], [role=menu]") && (now.current.options.drags?.(t, e) ?? true)) {
         from = { x: e.clientX, y: e.clientY };
         if (t.closest(".cropper")) e.stopPropagation();
       }

@@ -4,6 +4,7 @@
 import type { Recipe } from "../edit/recipe.ts";
 import type { Words } from "../studio/project.ts";
 import type { Cut, Sprite } from "../studio/stage.ts";
+import type { Stroke } from "./erase.ts";
 
 export type Kind = "photo" | "text" | "shape";
 
@@ -31,6 +32,8 @@ export interface Item {
   crop?: [number, number, number, number];
   /** What is left of the photo without its background, as a data address of a picture that is see-through elsewhere. */
   cutout?: string;
+  /** What was erased from the photo by hand, and brought back, in that order. */
+  strokes?: Stroke[];
   /** Middle of the layer, as parts of the frame. */
   x?: number;
   y?: number;
@@ -61,6 +64,13 @@ export const sizes: [key: string, name: string, w: number, h: number][] = [
   ["wide", "Wide, full HD", 1920, 1080], ["banner", "Banner", 1500, 500], ["pin", "Pin", 1000, 1500], ["a4", "A4 at 150 dpi", 1240, 1754],
 ];
 export const LARGEST = 8000;
+/** The size of a photo's own pixels, or as near to it as a design can be. */
+export function sizeOf(i: { w: number; h: number }): [number, number] {
+  const k = Math.min(1, LARGEST / Math.max(i.w, i.h));
+  return [Math.max(16, Math.round(i.w * k)), Math.max(16, Math.round(i.h * k))];
+}
+/** That of the photo at the bottom, which the others lie on. */
+export const original = (d: Design) => { const i = d.items.findLast((x) => x.kind === "photo"); return i && sizeOf(i); };
 
 const cropOf = (i: Item) => i.crop ?? [0, 0, 0, 0];
 /** How much bigger than its pixels a photo is drawn. */
@@ -113,12 +123,27 @@ export function cropTo(d: Design, i: Item, side: 0 | 1 | 2 | 3, to: number): Par
   };
 }
 
-/** Another size for the whole design: every layer keeps its place and size relative to the short side. */
+/** How much larger a photo is than it needs to be to fill the frame, or 0 if it does not fill it. */
+function fills(d: Design, i: Item): number {
+  if (i.kind !== "photo" || i.turn) return 0;
+  const [w, h] = size(d, i), x = (i.x ?? 0.5) * d.w, y = (i.y ?? 0.5) * d.h;
+  return x - w / 2 < 1 && y - h / 2 < 1 && x + w / 2 > d.w - 1 && y + h / 2 > d.h - 1 ? Math.max(1, Math.min(w / d.w, h / d.h)) : 0;
+}
+/** Has it fill another frame by as much. */
+function fill(d: Design, i: Item, by: number): Item {
+  const [w, h] = size(d, { ...i, scale: 1 }), scale = by * Math.max(d.w / w, d.h / h);
+  const keep = (v: number, part: number) => Math.min(part / 2, Math.max(1 - part / 2, v)); // no edge comes into view
+  return { ...i, scale, x: keep(i.x ?? 0.5, (w * scale) / d.w), y: keep(i.y ?? 0.5, (h * scale) / d.h) };
+}
+
+/** Another size for the whole design: every layer keeps its place and size relative to the short side, and a photo that fills it still does. */
 export function resize(d: Design, w: number, h: number): Design {
   w = Math.round(Math.min(LARGEST, Math.max(16, w)));
   h = Math.round(Math.min(LARGEST, Math.max(16, h)));
   const k = Math.min(w, h) / Math.min(d.w, d.h);
   return { ...d, w, h, items: d.items.map((i) => {
+    const by = fills(d, i);
+    if (by) return fill({ ...d, w, h }, i, by);
     if (i.kind === "photo") { const was = Math.min(d.w / i.w, d.h / i.h), now = Math.min(w / i.w, h / i.h); return { ...i, scale: ((i.scale ?? 1) * was * k) / now }; }
     return i.kind === "shape" ? { ...i, w: i.w * k, h: i.h * k } : i; // words are measured against the short side already
   }) };
@@ -140,11 +165,20 @@ export function sprite(d: Design, i: Item, pic?: Sprite["pic"]): Sprite {
   };
 }
 
-/** Whether a point of the frame, in pixels, lies on a layer. */
-export function under(d: Design, i: Item, px: number, py: number): boolean {
+/** Where a point of the frame, in pixels, is on a layer: 0 to 1 from its left and top, or outside of that. */
+export function within(d: Design, i: Item, px: number, py: number): [number, number] {
   const [w, h] = size(d, i), a = (-(i.turn ?? 0) * Math.PI) / 180, dx = px - (i.x ?? 0.5) * d.w, dy = py - (i.y ?? 0.5) * d.h;
-  return Math.abs(dx * Math.cos(a) - dy * Math.sin(a)) <= w / 2 && Math.abs(dx * Math.sin(a) + dy * Math.cos(a)) <= h / 2;
+  return [(dx * Math.cos(a) - dy * Math.sin(a)) / w + 0.5, (dx * Math.sin(a) + dy * Math.cos(a)) / h + 0.5];
 }
+/** Whether it lies on the layer. */
+export const under = (d: Design, i: Item, px: number, py: number) => within(d, i, px, py).every((v) => v >= 0 && v <= 1);
+/** The same on the whole photo, with the parts that are cropped away. */
+export function onPhoto(d: Design, i: Item, px: number, py: number): [number, number] {
+  const [x, y] = within(d, i, px, py), [l, t, r, b] = cropOf(i);
+  return [l + x * (1 - l - r), t + y * (1 - t - b)];
+}
+/** How wide the whole photo is on the frame, in pixels. */
+export const wide = (d: Design, i: Item) => i.w * zoom(d, i);
 
 /** Shapes to begin with. */
 export const shapes: [string, Partial<Item>][] = [

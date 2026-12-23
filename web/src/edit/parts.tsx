@@ -70,20 +70,23 @@ export function useKeys(f: (e: KeyboardEvent) => void) {
   }, []);
 }
 
-/** Bringing the picture in the editor closer. what is said when it should start anew, and size is the picture with all of it seen. */
-export function useCloser(stage: RefObject<HTMLElement | null>, what: string, size: [number, number], view: Box) {
+/** Whether someone is typing there, when letters and numbers are not for keys. */
+export const typing = (t: EventTarget | null) => t instanceof Element && !!t.closest("input:not([type=range]):not([type=checkbox]):not([type=radio]), textarea");
+
+/** Bringing the picture in the editor closer. what is said when it should start anew, and size is the picture with all of it seen. drags says where dragging moves it. */
+export function useCloser(stage: RefObject<HTMLElement | null>, what: string, size: [number, number], view: Box, drags?: (on: Element, e: PointerEvent) => boolean) {
   const room = useRoom(stage), letGo = useRef<(() => void) | null>(null);
   const zoom = useZoom(stage, what, {
     size: () => size, edge: 40, onTake: () => letGo.current?.(),
     // A crop that is larger than the screen stays where it is, or there would be nothing to move the picture by.
-    drags: (on) => {
+    drags: drags ?? ((on) => {
       const grip = on.closest<HTMLElement>("[data-grip]");
       if (grip?.dataset.grip !== "move") return !grip;
       const a = grip.getBoundingClientRect(), b = stage.current!.getBoundingClientRect();
       return a.left < b.left || a.top < b.top || a.right > b.right || a.bottom > b.bottom;
-    },
+    }),
   });
-  useKeys((e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey && zoomKey(zoom, e.key)) e.preventDefault(); });
+  useKeys((e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey && !typing(e.target) && zoomKey(zoom, e.key)) e.preventDefault(); });
   const w = size[0] * zoom.z, h = size[1] * zoom.z, left = (room[0] - w) / 2 + zoom.x, top = (room[1] - h) / 2 + zoom.y;
   const part = (v: number) => Math.min(1, Math.max(0, v)), near = zoom.z > 1;
   const x = near ? part(-left / w) : 0, y = near ? part(-top / h) : 0, x2 = near ? part((room[0] - left) / w) : 1, y2 = near ? part((room[1] - top) / h) : 1;

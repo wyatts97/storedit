@@ -81,6 +81,7 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 - Multi-track timeline for video, photos, music and text, exported on the server up to 4K
 - Layered designs of photos, text and shapes for thumbnails, posts and banners
 - Remove the background of a photo in a design. Your browser does it, so photos go to no other service
+- Erase parts of a photo by hand and paint them back, without changing the photo itself
 
 **Moving from Immich**
 - Copies every photo and video with albums, tags, favourites, archive and trash. See

@@ -1,4 +1,4 @@
-import { ArrowDownIcon, ArrowUpIcon, CopySimpleIcon, EyeIcon, EyeSlashIcon, TextTIcon, TrashIcon } from "../icons.tsx";
+import { ArrowCounterClockwiseIcon, ArrowDownIcon, EraserIcon, ArrowUpIcon, CopySimpleIcon, EyeIcon, EyeSlashIcon, TextTIcon, TrashIcon } from "../icons.tsx";
 import { useEffect, useState, type PointerEvent as Press } from "react";
 import { Choice } from "../Choice.tsx";
 import { Slide } from "../edit/parts.tsx";
@@ -9,7 +9,8 @@ import { ready } from "../studio/words.ts";
 import type { Words } from "../studio/project.ts";
 import { Switch } from "../Switch.tsx";
 import { Button } from "../ui.tsx";
-import { change, find, reorder, resize, sizes, LARGEST, type Design, type Item, type Mask, type Side } from "./design.ts";
+import { BRUSH, type Brush } from "./Board.tsx";
+import { change, find, original, reorder, resize, sizes, LARGEST, type Design, type Item, type Mask, type Side } from "./design.ts";
 
 type H = Steps<Design>;
 const ROW = 44;
@@ -66,10 +67,11 @@ export function Layers({ h, d, picked, media, onPick }: { h: H; d: Design; picke
 
 /** Removing a background, which goes on while other layers are worked on. Text says how far it is with the layer id, if any. */
 export interface Cutting { id: string; text: string; start: (i: Item) => void; stop: () => void }
-interface DetailsProps { cutting: Cutting; h: H; d: Design; picked: ReadonlySet<string>; writing: number; onStep: (by: -1 | 1) => void; onTwin: () => void; onDrop: () => void; onDelete?: () => void }
+export interface Erasing { brush: Brush; onBrush: (b: Partial<Brush>) => void }
+interface DetailsProps extends Erasing { cutting: Cutting; h: H; d: Design; picked: ReadonlySet<string>; writing: number; onStep: (by: -1 | 1) => void; onTwin: () => void; onDrop: () => void; onDelete?: () => void }
 
 /** What can be changed about the chosen layer, or about the design when there is none. */
-export function Details({ cutting, h, d, picked, writing, onStep, onTwin, onDrop, onDelete }: DetailsProps) {
+export function Details({ cutting, brush, onBrush, h, d, picked, writing, onStep, onTwin, onDrop, onDelete }: DetailsProps) {
   const i = picked.size === 1 ? find(d, [...picked][0]) : undefined;
   const acts = picked.size > 0 && (
     <div className="shapes acts">
@@ -79,19 +81,20 @@ export function Details({ cutting, h, d, picked, writing, onStep, onTwin, onDrop
       <Button look="small icon" aria-label="Delete" title="Delete (Del)" onClick={onDrop}><TrashIcon /></Button>
     </div>
   );
-  if (i) return <>{acts}<One key={i.id} {...{ h, d, i, writing, cutting }} /></>;
+  if (i) return <>{acts}<One key={i.id} {...{ h, d, i, writing, cutting, brush, onBrush }} /></>;
   if (picked.size) return <>{acts}<p className="hint">{picked.size} layers chosen</p></>;
   return <Whole {...{ h, d, onDelete }} />;
 }
 
 function Whole({ h, d, onDelete }: { h: H; d: Design; onDelete?: () => void }) {
-  const known = sizes.find((s) => s[2] === d.w && s[3] === d.h), [w, setW] = useState(`${d.w}`), [hh, setH] = useState(`${d.h}`);
+  const first = original(d), all: typeof sizes = [...(first ? [["original", "Original", ...first] as (typeof sizes)[number]] : []), ...sizes];
+  const known = all.find((s) => s[2] === d.w && s[3] === d.h), [w, setW] = useState(`${d.w}`), [hh, setH] = useState(`${d.h}`);
   const own = () => { const a = Number(w), b = Number(hh); if (a > 0 && b > 0 && (a !== d.w || b !== d.h)) h.set((q) => resize(q, a, b)); };
   return (
     <>
       <h2>Design</h2>
-      <Choice label="Size" value={known?.[0] ?? ""} items={[...sizes.map((s): [string, string] => [s[0], `${s[1]}, ${s[2]} × ${s[3]}`]), ...(known ? [] : [["", `Your own, ${d.w} × ${d.h}`] as [string, string]])]}
-        onChange={(v) => { const s = sizes.find((x) => x[0] === v); if (s) { setW(`${s[2]}`); setH(`${s[3]}`); h.set((q) => resize(q, s[2], s[3])); } }} />
+      <Choice label="Size" value={known?.[0] ?? ""} items={[...all.map((s): [string, string] => [s[0], `${s[1]}, ${s[2]} × ${s[3]}`]), ...(known ? [] : [["", `Your own, ${d.w} × ${d.h}`] as [string, string]])]}
+        onChange={(v) => { const s = all.find((x) => x[0] === v); if (s) { setW(`${s[2]}`); setH(`${s[3]}`); h.set((q) => resize(q, s[2], s[3])); } }} />
       <div className="pair">
         <label className="field"><span>Width</span><input className="input" type="number" min={16} max={LARGEST} value={w} onChange={(e) => setW(e.target.value)} onBlur={own} onKeyDown={(e) => { if (e.key === "Enter") own(); }} /></label>
         <label className="field"><span>Height</span><input className="input" type="number" min={16} max={LARGEST} value={hh} onChange={(e) => setH(e.target.value)} onBlur={own} onKeyDown={(e) => { if (e.key === "Enter") own(); }} /></label>
@@ -101,7 +104,7 @@ function Whole({ h, d, onDelete }: { h: H; d: Design; onDelete?: () => void }) {
         <div className="extra"><label><input type="checkbox" checked={!d.bg} onChange={(e) => h.set((q) => ({ ...q, bg: e.target.checked ? "" : "#ffffff" }))} />See-through</label></div>
       </Part>
       <dl className="keys">
-        {[["Drag a side", "Crop a photo"], ["Shift click", "Choose several"], ["Arrows", "Move a pixel"], ["Shift arrows", "Move ten"], ["[ ]", "Down or up a layer"], ["Ctrl D", "Duplicate"], ["Del", "Delete"]].map(([k, t]) => <div key={k}><dt>{k}</dt><dd>{t}</dd></div>)}
+        {[["Drag a side", "Crop a photo"], ["E", "Erase from a photo"], ["Shift click", "Choose several"], ["Space drag", "Move the view"], ["Arrows", "Move a pixel"], ["Shift arrows", "Move ten"], ["[ ]", "Down or up a layer"], ["Ctrl D", "Duplicate"], ["Del", "Delete"]].map(([k, t]) => <div key={k}><dt>{k}</dt><dd>{t}</dd></div>)}
       </dl>
       {onDelete && <Button look="small" className="last" onClick={onDelete}>Delete design</Button>}
     </>
@@ -110,7 +113,7 @@ function Whole({ h, d, onDelete }: { h: H; d: Design; onDelete?: () => void }) {
 
 type Set = (to: Partial<Item>, name?: string) => void;
 
-function One({ h, d, i, writing, cutting }: { h: H; d: Design; i: Item; writing: number; cutting: Cutting }) {
+function One({ h, d, i, writing, cutting, brush, onBrush }: { h: H; d: Design; i: Item; writing: number; cutting: Cutting } & Erasing) {
   const tabs: [string, string][] = i.kind === "text" ? [["words", "Text"], ["place", "Place"]] : i.kind === "shape" ? [["shape", "Shape"], ["place", "Place"]] : [["place", "Picture"], ["colour", "Colour"], ["mask", "Edges"]];
   const [tab, setTab] = useState(tabs[0][0]);
   const set: Set = (to, name = "") => h.set((q) => change(q, i.id, to), name && `${name} ${i.id}`);
@@ -121,6 +124,7 @@ function One({ h, d, i, writing, cutting }: { h: H; d: Design; i: Item; writing:
       {tab === "words" && <Writing words={i.words!} writing={writing} onWords={(w) => write(h, i.id, w)} />}
       {tab === "place" && <Place {...{ d, i, set }} />}
       {tab === "place" && i.kind === "photo" && <Background {...{ i, set, cutting }} />}
+      {tab === "place" && i.kind === "photo" && <Eraser {...{ i, set, brush, onBrush }} />}
       {tab === "colour" && <Colour look={i.look} onLook={(look, name) => set({ look }, name)} />}
       {tab === "mask" && <Edges {...{ i, set }} />}
       {tab === "shape" && <Shape {...{ i, d, set }} />}
@@ -159,6 +163,24 @@ function Background({ i, set, cutting }: { i: Item; set: Set; cutting: Cutting }
       )}
       {!i.cutout && (here ? <p className="hint">This can take a minute. You can go on working.</p>
         : size > 0 && <p className="hint">The first time, Storedit downloads the model for it from Hugging Face ({Math.round(size / 1e6)} MB). Your photos stay here.</p>)}
+    </Part>
+  );
+}
+
+function Eraser({ i, set, brush, onBrush }: { i: Item; set: Set } & Erasing) {
+  const on = brush.of === i.id;
+  const hold = (what: Brush["on"]) => onBrush(on && brush.on === what ? { of: "" } : { of: i.id, on: what });
+  return (
+    <Part title="Eraser">
+      <div className="shapes">
+        <Button look="small" aria-pressed={on && brush.on === "erase"} disabled={i.hidden} title="Erase (E)" onClick={() => hold("erase")}><EraserIcon />Erase</Button>
+        <Button look="small" aria-pressed={on && brush.on === "back"} disabled={i.hidden} title="Paint the photo back where it is missing" onClick={() => hold("back")}><ArrowCounterClockwiseIcon />Bring back</Button>
+        {!!i.strokes?.length && <Button look="small" title="Undo everything the eraser did" onClick={() => set({ strokes: undefined })}>Clear</Button>}
+      </div>
+      {on && <>
+        <Slide label="Brush size" from="start" min={BRUSH[0]} max={BRUSH[1]} value={brush.size} text={(v) => `${v} px`} onChange={(size) => onBrush({ size })} />
+        <Slide label="Soft edge" from="start" min={0} max={100} value={Math.round(100 * brush.soft)} text={(v) => (v ? `${v}%` : "None")} onChange={(v) => onBrush({ soft: v / 100 })} />
+      </>}
     </Part>
   );
 }

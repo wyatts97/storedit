@@ -278,7 +278,7 @@ window at least 900 pixels wide, so it does not open on phones.
 
 A design lays photos, text and shapes on top of each other in one picture, such as a video thumbnail or a post. Press
 **Design** on a photo, **Use in a design** in the menu of several, or **New design** in the list of projects. With several
-photos, the first fills the background and the others go along the bottom.
+photos, the first is the background and the others go along the bottom. The design is as large as that first photo.
 
 - **Drag** photos, text and shapes onto the design, or press `+` on them. Each one is a layer, listed top first on the
   right, where you drag them higher or lower, hide them and pick them.
@@ -289,15 +289,21 @@ photos, the first fills the background and the others go along the bottom.
   minute on an older computer, and it needs some 1.5 GB of free memory. Over https it uses the graphics card if it can. The
   first time, the server downloads the model for it (115 MB) from huggingface.co. It is deleted when nobody has used it
   for a month, and downloaded again when needed.
-- **Sizes** for video thumbnails, posts, stories, banners and print, or your own up to 8000 pixels. Changing the size keeps
-  every layer in place. The background is a colour, or see-through.
+- **Erase** parts of a photo by hand, also under **Picture**, and paint them back with **Bring back**. That also brings back
+  what the background removal took away. Set the size and how soft the edge is. Every stroke can be undone, and **Clear**
+  undoes them all.
+- **Zoom** with the wheel or two fingers for finer work. The brush stays as large on the screen, so it erases less of the
+  photo. Drag an empty spot to move the view, or anywhere while you hold Space.
+- **Sizes**: **Original** is that of the photo at the bottom. Others are for video thumbnails, posts, stories, banners and
+  print, or your own up to 8000 pixels. Changing the size keeps every layer in place, and a photo that fills the design is
+  cropped to fill the new one. The background is a colour, or see-through.
 - **Designs save by themselves**, and never change your photos. Reopen one from the list of projects to change the words.
 - **Save picture** draws it in the browser at full size from the original photos, as JPEG, PNG or WebP, from half the size
   up to three times. It lands in your library, in the folder Designs, or is downloaded.
 
 Keys: Delete removes, Ctrl+D duplicates, Ctrl+C, X and V copy, cut and paste, Ctrl+A picks all. The arrows move a pixel, or
-ten with Shift. `[` and `]` move a layer down or up, Enter types in a text layer and Escape lets go. Designs need a window
-at least 900 pixels wide. Healing is not there yet.
+ten with Shift. `[` and `]` move a layer down or up, Enter types in a text layer and Escape lets go. `E` takes
+the eraser, and `[` and `]` then change its size. `+`, `-` and `0` zoom. Designs need a window at least 900 pixels wide. Healing is not there yet.
 
 ## Where new files go
 

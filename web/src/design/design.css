@@ -2,7 +2,15 @@
    It borrows the video studio's parts from studio.css; all of it stays inside .studio.design. */
 .studio.design { grid: "top top top" 54px "add screen details" minmax(0, 1fr) / 316px minmax(0, 1fr) 316px; }
 .studio.design .screen { background: #111112; }
-.studio.design .paper { background: none; }
+.studio.design .screen { position: relative; }
+.studio.design .screen[data-brush] { cursor: none; }
+.studio.design .screen[data-brush] .zoomer { cursor: default; }
+.studio.design .screen[data-space], .studio.design .screen[data-space] * { cursor: grab; }
+.studio.design .ring { position: absolute; left: 0; top: 0; border: 1.5px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #000a, inset 0 0 0 1px #000a; pointer-events: none; }
+.studio.design .screen[data-space] .ring { display: none; }
+.studio.design .zoomer { position: absolute; right: 12px; bottom: 12px; padding: 2px; border-radius: 10px; background: var(--pane); box-shadow: 0 0 0 1px var(--line); }
+.studio.design .paper { position: absolute; background: none; }
+.studio.design .paper canvas { position: absolute; }
 .studio.design .paper[data-clear] { background: repeating-conic-gradient(#2a2a2d 0 25%, #1f1f21 0 50%) 0 0 / 20px 20px; }
 .studio.design .paper .hint { position: absolute; inset: auto 12px 12px; }
 .studio.design .box.quiet { outline: 1.5px dashed var(--accent); pointer-events: none; }
@@ -32,6 +40,7 @@
 .studio.design .layers .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .studio.design .layers .btn { opacity: 0.6; }
 .studio.design .acts { justify-content: flex-start; }
+.studio.design .details .shapes + [data-scope="slider"] { margin-top: 8px; }
 .studio.design .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .studio.design .pair .field { display: grid; gap: 6px; font-size: 14px; }
 .studio.design .pair .input { height: 36px; }

@@ -19,9 +19,9 @@ import { Files, Texts, type Found } from "../studio/Shelf.tsx";
 import { gone, measure, useHistory, useSaving, type Medium } from "../studio/state.ts";
 import { Button, fail, Note, say, setTheme, theme } from "../ui.tsx";
 import { onArrival } from "../uploads.ts";
-import { Canvas, type Board } from "./Board.tsx";
+import { BRUSH, Canvas, type Board, type Brush } from "./Board.tsx";
 import { cutOut } from "./cutout.ts";
-import { add, change, empty, find, remove, shapeOf, shapes, step, type Design, type Item } from "./design.ts";
+import { add, change, empty, find, remove, shapeOf, shapes, sizeOf, step, type Design, type Item } from "./design.ts";
 import { Details, Layers, write } from "./Panel.tsx";
 import Save from "./Save.tsx";
 
@@ -42,8 +42,8 @@ async function begin(place: string): Promise<Open> {
   }
   const ids = (new URLSearchParams(query).get("media") ?? "").split(",").map(Number).filter(Boolean);
   const l = ids.length ? (await api.studioMedia(ids)).filter((m) => !m.missing && m.kind === 1) : [];
-  let d = empty();
-  // The first photo fills the background, the others go along the bottom, as for a thumbnail.
+  let d = empty(...(l[0] ? sizeOf(photoOf(l[0])) : []));
+  // The first photo is the background, at its own size, and the others go along the bottom.
   l.forEach((m, n) => {
     const p = photoOf(m), rest = l.length - 1;
     if (!n) { d = add(d, { ...p, scale: Math.max(d.w / p.w, d.h / p.h) / Math.min(d.w / p.w, d.h / p.h) }); return; }
@@ -91,12 +91,15 @@ function Editor({ id: begun, onCopy, name: first, rev, d: start, kept, mine }: O
   const [own, setOwn] = useState(mine); // a copy belongs to whoever has it open
   const [id, setID] = useState(begun), [name, setName] = useState(first), saved = useSaving(begun, h.p, name, rev, kept, (id, name) => { onCopy(id); setID(id); setName(name); setOwn(true); }, "design");
   const { media, learn } = useFiles(h.p);
-  const [picked, setPicked] = useState(none), [writing, setWriting] = useState(0), [saving, setSaving] = useState(false), [deleting, setDeleting] = useState(false);
+  const [brush, setBrush] = useState<Brush>({ of: "", on: "erase", size: 48, soft: 0.25 });
+  const [picked, pick] = useState(none), setPicked = (s: ReadonlySet<string>) => { pick(s); setBrush((b) => (b.of ? { ...b, of: "" } : b)); }; // another layer, no eraser
+  const [writing, setWriting] = useState(0), [saving, setSaving] = useState(false), [deleting, setDeleting] = useState(false);
   const [ghost, setGhost] = useState<{ x: number; y: number; c: Carry } | null>(null);
   const board = useRef<Board>(null), clip = useRef<Item[]>([]);
 
   useEffect(() => { document.title = `${name} - Storedit`; return () => { document.title = "Storedit"; }; }, [name]);
   const alive = [...picked].filter((k) => find(d, k)), chosen = alive.length === picked.size ? picked : new Set(alive);
+  const one = chosen.size === 1 ? find(d, alive[0]) : undefined, erasing = one?.kind === "photo" && !one.hidden && brush.of === one.id;
 
   /** Puts something new on top, where it was dropped or in the middle. */
   const insert = async (c: Carry, at?: [number, number]) => {
@@ -174,6 +177,9 @@ function Editor({ id: begun, onCopy, name: first, rev, d: start, kept, mine }: O
       else if (k !== "s") return; // it saves by itself
     } else if (k === "delete" || k === "backspace") { if (chosen.size) drop(); }
     else if (k.startsWith("arrow") && chosen.size && !t.closest("[data-scope=slider], [role=tablist], [data-scope=segment-group]")) nudge(k === "arrowleft" ? -far : k === "arrowright" ? far : 0, k === "arrowup" ? -far : k === "arrowdown" ? far : 0);
+    else if (erasing && (k === "]" || k === "[")) setBrush((b) => ({ ...b, size: Math.min(BRUSH[1], Math.max(BRUSH[0], Math.round(k === "]" ? b.size * 1.2 + 1 : b.size / 1.2 - 1))) }));
+    else if (k === "e" && one?.kind === "photo" && !one.hidden) setBrush((b) => ({ ...b, of: erasing ? "" : one.id, on: "erase" }));
+    else if (k === "escape" && erasing) setBrush((b) => ({ ...b, of: "" }));
     else if (k === "]" && chosen.size) h.set((q) => step(q, chosen, -1));
     else if (k === "[" && chosen.size) h.set((q) => step(q, chosen, 1));
     else if (k === "enter" && chosen.size === 1 && find(d, [...chosen][0])?.kind === "text") setWriting((n) => n + 1);
@@ -199,10 +205,10 @@ function Editor({ id: begun, onCopy, name: first, rev, d: start, kept, mine }: O
         <div><Button look="solid small" onClick={() => setSaving(true)}>Save picture</Button></div>
       </header>
       <aside aria-label="Add"><Shelf onCarry={carry} onAdd={(c) => void insert(c)} /></aside>
-      <Canvas ref={board} {...{ h, d, media }} picked={chosen} onPick={setPicked} onDraft={setDraft} onWrite={() => setWriting((n) => n + 1)} />
+      <Canvas ref={board} {...{ h, d, media }} brush={erasing ? brush : undefined} picked={chosen} onPick={setPicked} onDraft={setDraft} onWrite={() => setWriting((n) => n + 1)} />
       <aside className="details" aria-label="Change">
         <section className="stack"><h3>Layers</h3><Layers {...{ h, d, media }} picked={chosen} onPick={setPicked} /></section>
-        <Details {...{ h, d, writing }} cutting={{ ...cutting, start: (i) => void cut(i), stop: () => cutter.current?.abort() }} picked={chosen} onStep={(by) => h.set((q) => step(q, chosen, by))} onTwin={() => paste(items())} onDrop={drop} onDelete={own ? () => setDeleting(true) : undefined} />
+        <Details {...{ h, d, writing, brush }} onBrush={(b) => setBrush((was) => ({ ...was, ...b }))} cutting={{ ...cutting, start: (i) => void cut(i), stop: () => cutter.current?.abort() }} picked={chosen} onStep={(by) => h.set((q) => step(q, chosen, by))} onTwin={() => paste(items())} onDrop={drop} onDelete={own ? () => setDeleting(true) : undefined} />
       </aside>
       {ghost && <div className="ghost" style={{ left: ghost.x, top: ghost.y }}>{ghost.c.kind === "photo" ? <img src={ghost.c.f.image} alt="" /> : <span>{ghost.c.kind === "text" ? ghost.c.w[0] : ghost.c.s[0]}</span>}</div>}
       <Save d={h.p} name={name} media={media} open={saving} onClose={() => setSaving(false)} />
