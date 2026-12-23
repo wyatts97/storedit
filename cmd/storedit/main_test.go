@@ -24,7 +24,7 @@ func TestStoppingWaits(t *testing.T) {
 	defer stop()
 	ended := make(chan error, 1)
 	go func() {
-		ended <- run(ctx, media, data, "", addr, "", "off", "", "sandboxed", 0, false)
+		ended <- run(ctx, media, data, "", "", addr, "", "off", "", "sandboxed", 0, false)
 	}()
 	up := false
 	for range 100 {

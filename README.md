@@ -46,7 +46,7 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 
 **Library**
 - Uses your existing folders in place and picks up new files on its own
-- Fast grid, full-screen viewer, albums, tags, favourites, search and trash
+- Fast grid, full-screen viewer, albums, tags, favourites, descriptions, search and trash
 - Sort by date, size, length, type or name, and filter by date, size, length and type, to find your biggest files at once
 - Automatic tags, if you turn them on: 4K, 1080p, HDR, Edited, Finalized, Compressed
 - Finds duplicates by itself, identical or only looking the same, and compares them side by side
@@ -57,6 +57,7 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 - Download a selection or a whole album as one zip
 - Correct dates, one at a time or many together, even from the names of screenshots and chat pictures
 - Daily copies of the database with your albums, tags and edits, and one before each update to it
+- Library backup to another disk or an S3 cloud, such as Backblaze B2 or Cloudflare R2: only what is new is copied, when you ask or every day or week
 - Back up a phone's camera roll: only what is missing is sent, and an interrupted backup carries on where it stopped
 - Pictures as small or large as you like, with a pinch on a phone, and zoom into opened photos and videos, in the editor too
 - New uploads slide into the timeline as they arrive, from any device, without a refresh
@@ -84,7 +85,7 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 - Erase parts of a photo by hand and paint them back, without changing the photo itself
 
 **Moving from Immich**
-- Copies every photo and video with albums, tags, favourites, archive and trash. See
+- Copies every photo and video with albums, tags, descriptions, favourites, archive and trash. See
   [Coming from Immich](docs/guide.md#coming-from-immich)
 
 ## Compared with Immich
@@ -117,10 +118,8 @@ Pick Storedit for a fast library you also edit, convert and share from.
 
 ## Roadmap
 
-- Descriptions for photos and videos, also from Immich, and found by search
 - On this day, and a slideshow
 - A ready-made Docker image, so that nobody has to build it
-- Backing up the photos and videos to another disk or a cloud
 - Design templates, brand colours, fonts and logos, and one design resized to many formats
 - Phone app with automatic backup
 - Optional local AI for captions

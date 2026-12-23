@@ -12,6 +12,7 @@
 - [Make pictures in designs](#make-pictures-in-designs)
 - [Where new files go](#where-new-files-go)
 - [Back up a phone](#back-up-a-phone)
+- [Back up the library](#back-up-the-library)
 - [Accounts](#accounts)
 - [Coming from Immich](#coming-from-immich)
 
@@ -41,6 +42,9 @@
   video has to be in the same folder as its photo; there it also keeps its own place in the library. An edited photo does not play.
 - **Double-click a name** in the details to change it, or press `F2`. Files in your media folder keep their name on disk: the
   new name is kept in Storedit, and downloads use it. In live mode an admin renames the file on disk too.
+- **Describe a photo or video** under its name in the details. It is kept when you leave the field; Escape brings back what was
+  there. Everyone who sees the file can read and change it, and search finds the words. Descriptions of locked and private
+  files are found only inside their album. They are in Storedit only: not in the file, and not shown to visitors of a share link.
 - **Download several files** as one zip: select them, open the menu and press **Download**. An album, a tag, a folder, your
   favourites or a search has **Download all** beside its name, for everything that is shown. It tells you how large the zip
   is before it starts. Edited files come as you see them.
@@ -69,7 +73,7 @@ Storedit looks for files you have more than once after every look for new files,
 may be a duplicate has a badge in its top right corner. Press it to see the files side by side.
 
 - **Keep this** moves the others to the trash. The one you keep takes over their albums, tags, favourites and places in
-  share links.
+  share links, and a description if it has none.
 - **Keep both** leaves them, and they are not shown as duplicates again.
 - **Settings > Duplicates** goes through all of them one after another. "Trash identical copies" does only those that are
   the same to the last byte, which is checked again first, and skips edited ones.
@@ -163,7 +167,7 @@ and every saved version stays in the file's details, with the original.
 - **Edited videos take space.** Each version is a file of its own. Versions no longer shown are removed after a day, and
   made again if you go back to them.
 - **Finalize**, under Edits in a video's details, makes the edit you see the only file. Only an admin can. It keeps the albums, tags,
-  favourites and share links, and you can then compress it with Replace. Other saved versions are deleted. The original
+  description, favourites and share links, and you can then compress it with Replace. Other saved versions are deleted. The original
   goes to the trash for 30 days, and comes back without its edits if you restore it.
 
 Keys while cutting: space plays, `s` splits, `i` and `o` set the start and end, Delete removes a part, and the arrows
@@ -203,7 +207,7 @@ select them, then choose More > Compress.
 
 | Originals | What happens |
 |---|---|
-| Replace | The new file takes over the name, albums, tags, favourites and share links. The original stays in the trash for 30 days, then it is deleted and the space is free. |
+| Replace | The new file takes over the name, description, albums, tags, favourites and share links. The original stays in the trash for 30 days, then it is deleted and the space is free. |
 | Keep both | The new file goes to **Converted**, with "compressed" in its name. |
 
 - **Videos**: container, codec, CRF or bitrate, resolution, frame rate, bit depth, HDR, denoise, sound and more.
@@ -375,6 +379,25 @@ If the picker still seems stuck:
   Files** instead of Photo Library. Delete the copies in Files afterwards, above all if they came from your Hidden album:
   Files does not ask for your face.
 
+## Back up the library
+
+An admin can keep a second copy of everything in **Settings > Library backup**: on another disk, in a cloud, or both.
+[Back up](install.md#back-up) tells how to set up either one, and how to get everything back.
+
+- **Back up now** copies what is new or changed since the last time. You can close the page meanwhile, and **Stop** ends it.
+  What was copied by then is kept.
+- **Repeat** does it by itself at 3 at night, every day or every week. It is off until you turn it on. One that was missed because
+  the server was off comes shortly after it starts.
+- **What is in it:** your media folder, the uploads, edited videos and a copy of the database, which has the albums, tags,
+  descriptions, edits and accounts. Thumbnails are left out; they are made again.
+- **Nothing is ever deleted from it.** A file you delete in Storedit stays in the backup, and one you rename or move is there
+  under both names. Clear it out yourself if it gets too large.
+- **It is not encrypted.** The files are there as they are, so that you can open them without Storedit. Whoever can open the disk or
+  the bucket can see them all.
+- **Locked files** and private albums are in it too, unless you turn that off. The copy of the database still has their names then.
+
+The page shows when the last backup was, and lists what could not be copied.
+
 ## Accounts
 
 Everyone with an account sees the same library. In **Settings > People**, an admin adds people, changes their name, makes them
@@ -415,6 +438,7 @@ What comes over:
 | Albums, including those shared with you | Albums of the same name |
 | Tags, such as `Travel/Spain` | Tags with the whole name |
 | Favourites | Favourites of whoever runs the import |
+| Descriptions | Descriptions, where the file has none in Storedit yet |
 | Archive | The tag Archived |
 | Trash | Trash |
 | The moving part of a live or motion photo | Copied and hidden; it plays from the photo |
@@ -424,4 +448,5 @@ file Storedit does not show stay in Immich and are listed.
 
 Import once for each person with photos in Immich, with their own key. Importing again copies only what is new since, with
 its albums and tags, and leaves alone what you changed in Storedit; a file you deleted in Storedit is not copied back.
-Faces, places on a map, people and descriptions are not brought over.
+Files you imported before descriptions were there get theirs too when you import again.
+Faces, places on a map and people are not brought over.

@@ -17,6 +17,7 @@ port 8420.
 | `internal/clip` | Cuts, converts and joins videos with ffmpeg, makes studio exports in `timeline.go`, and finds the graphics card |
 | `internal/cutout` | Downloads the model that removes backgrounds, and rewrites it to need a quarter of the memory. `web/src/design/cutout.worker.ts` runs it |
 | `internal/jpegscale` | Reads photos at a fraction of their size, adapted from Go's own decoder (BSD) |
+| `internal/mirror` | Copies folders to another disk or an S3 cloud, for the library backup |
 | `internal/server` | Web addresses, accounts, uploads, albums, tags, edits, sharing and projects |
 | `internal/store` | The SQLite database |
 | `web` | The library interface (React and [Ark UI](https://ark-ui.com)) |

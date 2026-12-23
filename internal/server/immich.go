@@ -27,7 +27,7 @@ import (
 
 // Importing from Immich: Storedit asks Immich's API, with a key, for every photo and
 // video, copies the originals into its own folder under immich-import, and brings
-// over albums, tags, favourites, the archive and the trash. Immich is only read.
+// over albums, tags, descriptions, favourites, the archive and the trash. Immich is only read.
 
 const importFolder = "immich-import"
 
@@ -62,6 +62,7 @@ type importResult struct {
 	Favourites int      `json:"favourites"`
 	Trashed    int      `json:"trashed"`
 	Archived   int      `json:"archived"`
+	Described  int      `json:"described"`
 	LiveParts  int      `json:"liveParts"`
 	Skipped    []string `json:"skipped"` // kinds of file Storedit does not show
 	Failed     []string `json:"failed"`
@@ -220,22 +221,32 @@ func (im *immich) call(ctx context.Context, method, at string, body, out any) er
 }
 
 type immichAsset struct {
-	ID               string  `json:"id"`
-	Type             string  `json:"type"`
-	OriginalPath     string  `json:"originalPath"`
-	OriginalFileName string  `json:"originalFileName"`
-	FileCreatedAt    string  `json:"fileCreatedAt"`
-	FileModifiedAt   string  `json:"fileModifiedAt"`
-	Checksum         string  `json:"checksum"` // SHA-1 of the original, in base64
-	IsFavorite       bool    `json:"isFavorite"`
-	IsTrashed        bool    `json:"isTrashed"`
-	IsArchived       bool    `json:"isArchived"`
-	Visibility       string  `json:"visibility"`
-	LivePhotoVideoID *string `json:"livePhotoVideoId"`
-	ExifInfo         *struct {
-		FileSizeInByte   *int64  `json:"fileSizeInByte"`
-		DateTimeOriginal *string `json:"dateTimeOriginal"`
-	} `json:"exifInfo"`
+	ID               string      `json:"id"`
+	Type             string      `json:"type"`
+	OriginalPath     string      `json:"originalPath"`
+	OriginalFileName string      `json:"originalFileName"`
+	FileCreatedAt    string      `json:"fileCreatedAt"`
+	FileModifiedAt   string      `json:"fileModifiedAt"`
+	Checksum         string      `json:"checksum"` // SHA-1 of the original, in base64
+	IsFavorite       bool        `json:"isFavorite"`
+	IsTrashed        bool        `json:"isTrashed"`
+	IsArchived       bool        `json:"isArchived"`
+	Visibility       string      `json:"visibility"`
+	LivePhotoVideoID *string     `json:"livePhotoVideoId"`
+	ExifInfo         *immichExif `json:"exifInfo"`
+}
+
+type immichExif struct {
+	FileSizeInByte   *int64  `json:"fileSizeInByte"`
+	DateTimeOriginal *string `json:"dateTimeOriginal"`
+	Description      *string `json:"description"`
+}
+
+func (a immichAsset) description() string {
+	if a.ExifInfo != nil && a.ExifInfo.Description != nil {
+		return *a.ExifInfo.Description
+	}
+	return ""
 }
 
 func (a immichAsset) size() int64 {
@@ -494,6 +505,13 @@ func (s *Server) runImport(ctx context.Context, im *immich, user int64) (*import
 	}
 	close(work)
 	wg.Wait()
+	for ref, id := range fresh {
+		files[ref] = id
+	}
+	// Also for what was copied before Storedit had descriptions.
+	if res.Described, err = s.bringNotes(context.WithoutCancel(ctx), assets, files); err != nil {
+		return res, err
+	}
 	if len(fresh) == 0 {
 		return res, nil
 	}

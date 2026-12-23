@@ -374,12 +374,13 @@ func (s *Server) listDuplicates(w http.ResponseWriter, r *http.Request) {
 }
 
 // takeOver moves files to the trash and gives another one their place in albums,
-// tags, favourites and share links.
+// tags, favourites and share links. It also gets a description, if it has none.
 func takeOver(ctx context.Context, tx *sql.Tx, keep int64, list string) error {
 	for _, q := range []string{
 		`INSERT OR IGNORE INTO favourites (user, file) SELECT user, ?1 FROM favourites WHERE file IN (SELECT value FROM json_each(?2))`,
 		`INSERT OR IGNORE INTO album_files (album, file) SELECT album, ?1 FROM album_files WHERE file IN (SELECT value FROM json_each(?2))`,
 		`INSERT OR IGNORE INTO tag_files (tag, file) SELECT tag, ?1 FROM tag_files WHERE file IN (SELECT value FROM json_each(?2))`,
+		`UPDATE files SET note = coalesce((SELECT note FROM files WHERE note <> '' AND id IN (SELECT value FROM json_each(?2)) ORDER BY id LIMIT 1), '') WHERE id = ?1 AND note = ''`,
 		`INSERT OR IGNORE INTO share_files (share, file, pos) SELECT share, ?1, min(pos) FROM share_files WHERE file IN (SELECT value FROM json_each(?2)) GROUP BY share`,
 		`UPDATE files SET trashed = unixepoch() WHERE trashed = 0 AND id <> ?1 AND id IN (SELECT value FROM json_each(?2))`,
 	} {

@@ -9,7 +9,8 @@ import { Rules } from "./Convert.tsx";
 import { DuplicateSettings } from "./Duplicates.tsx";
 import { PasswordField, TextField } from "./fields.tsx";
 import { Fold, useAction } from "./forms.tsx";
-import { ArrowsClockwiseIcon, CaretLeftIcon, CaretRightIcon, CheckIcon, CopyIcon, DownloadSimpleIcon, ImagesIcon, LockIcon, MoonIcon, PencilSimpleIcon, TagIcon, UploadSimpleIcon, UserIcon, UsersIcon } from "./icons.tsx";
+import { ArrowsClockwiseIcon, CaretLeftIcon, CaretRightIcon, CheckIcon, CopyIcon, DownloadSimpleIcon, HardDrivesIcon, ImagesIcon, LockIcon, MoonIcon, PencilSimpleIcon, TagIcon, UploadSimpleIcon, UserIcon, UsersIcon } from "./icons.tsx";
+import { LibraryBackup, moment } from "./LibraryBackup.tsx";
 import { Pin } from "./Locked.tsx";
 import { look as lookLocked, useVault } from "./locked.ts";
 import { addPasskey, passkeysWork } from "./passkeys.ts";
@@ -29,9 +30,9 @@ interface Props {
   onAutomatic: () => void;
 }
 
-type Page = "account" | "look" | "backup" | "files" | "tags" | "twins" | "convert" | "people" | "import";
-const names: Record<Page, string> = { account: "Account", look: "Look", backup: "Back up", files: "Files and folders", tags: "Automatic tags", twins: "Duplicates", convert: "Converting", people: "People", import: "Import from Immich" };
-const icons: Record<Page, FC<SVGProps<SVGSVGElement>>> = { account: UserIcon, look: MoonIcon, backup: UploadSimpleIcon, files: ImagesIcon, tags: TagIcon, twins: CopyIcon, convert: ArrowsClockwiseIcon, people: UsersIcon, import: DownloadSimpleIcon };
+type Page = "account" | "look" | "backup" | "files" | "tags" | "twins" | "convert" | "people" | "mirror" | "import";
+const names: Record<Page, string> = { account: "Account", look: "Look", backup: "Back up", files: "Files and folders", tags: "Automatic tags", twins: "Duplicates", convert: "Converting", people: "People", mirror: "Library backup", import: "Import from Immich" };
+const icons: Record<Page, FC<SVGProps<SVGSVGElement>>> = { account: UserIcon, look: MoonIcon, backup: UploadSimpleIcon, files: ImagesIcon, tags: TagIcon, twins: CopyIcon, convert: ArrowsClockwiseIcon, people: UsersIcon, mirror: HardDrivesIcon, import: DownloadSimpleIcon };
 const looks: Record<Theme, string> = { dark: "Dark", light: "Light", device: "Same as device" };
 let last: Page = "files"; // open again the next time
 
@@ -40,7 +41,7 @@ export default function Settings({ user, status: was, twins, onScanned, onBackup
   const [status, setStatus] = useState(was);
   const [page, setPage] = useState<Page | null>(null); // none: the menu on a phone, the last one elsewhere
   const [look, setLook] = useState<Theme>(theme);
-  const [more, setMore] = useState<{ tags?: string; convert?: string; people?: string }>({});
+  const [more, setMore] = useState<{ tags?: string; convert?: string; people?: string; mirror?: string }>({});
   const back = useRef<HTMLButtonElement>(null), menu = useRef<HTMLElement>(null);
   const at = page ?? last, admin = user.admin;
   useEffect(() => { void api.status().then(setStatus, () => {}); }, []);
@@ -51,6 +52,7 @@ export default function Settings({ user, status: was, twins, onScanned, onBackup
     void api.automatic().then((a) => put({ tags: a.on ? "On" : "Off" }), () => {});
     void api.rules().then((l) => put({ convert: l.length ? (l.length === 1 ? "1 rule" : `${l.length} rules`) : "" }), () => {});
     void api.people().then((l) => put({ people: String(l.length) }), () => {});
+    void api.mirror().then((m) => put({ mirror: m.disk || m.cloud ? "On" : "Off" }), () => {});
     return () => { on = false; };
   }, [admin, page]);
   const go = (to: Page | null) => {
@@ -78,7 +80,7 @@ export default function Settings({ user, status: was, twins, onScanned, onBackup
         <div>{item("look", looks[look])}{item("backup")}</div>
         <h3>Library</h3>
         <div>{item("files", status ? status.files.toLocaleString("en") : "")}{admin && item("tags", more.tags)}{item("twins", twins.groups.length ? twins.groups.length.toLocaleString("en") : "", true)}</div>
-        {admin && <><h3>Server</h3><div>{item("convert", more.convert)}{item("people", more.people)}{item("import")}</div></>}
+        {admin && <><h3>Server</h3><div>{item("convert", more.convert)}{item("people", more.people)}{item("mirror", more.mirror)}{item("import")}</div></>}
       </nav>
       <section className="page" aria-label={names[at]}>
         <header>
@@ -95,6 +97,7 @@ export default function Settings({ user, status: was, twins, onScanned, onBackup
             : at === "twins" ? <DuplicateSettings twins={twins} onReview={onReview} onTrashed={onTrashed} onLook={onLook} />
             : at === "convert" ? <Converting status={status} />
             : at === "people" ? <People user={user} />
+            : at === "mirror" ? <LibraryBackup />
             : <FromImmich onDone={() => void api.status().then((s) => { setStatus(s); onScanned(s); }, () => {})} />}
         </div>
       </section>
@@ -164,8 +167,6 @@ function Files({ status, setStatus, admin, onScanned }: { status: Status | null;
   );
 }
 
-const moment = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-
 function DatabaseCopies() {
   const [is, setIs] = useState<Copies | null>(null), [all, setAll] = useState(false);
   const { busy, run, error } = useAction();
@@ -175,7 +176,7 @@ function DatabaseCopies() {
     <>
       <h3>Database copies</h3>
       <Card>
-        <Row name="Once a day" hint="Your albums, tags, edits and accounts, without the photos and videos.">
+        <Row name="Once a day" hint="Your albums, tags, edits and accounts. Library backup also keeps the photos and videos.">
           <Button look="soft small" busy={busy} onClick={() => void run(async () => { setIs(await api.makeCopy()); say("Database copied"); })}>Copy now</Button>
         </Row>
         {error || (is?.error && <p className="error" role="alert">{is.error}</p>)}
@@ -378,6 +379,7 @@ function FromImmich({ onDone }: { onDone: () => void }) {
               <ul>
                 {r.albums > 0 && <li>{count(r.albums, "album")}, {count(r.inAlbums, "file")} added to them</li>}
                 {r.tags > 0 && <li>{count(r.tags, "tag")}, {count(r.tagged, "file")} tagged{r.archived ? `, ${n(r.archived)} from the archive tagged Archived` : ""}</li>}
+                {r.described > 0 && <li>{count(r.described, "description")}</li>}
                 {r.favourites + r.trashed > 0 && <li>{count(r.favourites, "favourite")}, {count(r.trashed, "file")} put in the trash</li>}
                 {r.liveParts > 0 && <li>{count(r.liveParts, "live photo")} kept with the video part hidden</li>}
               </ul>

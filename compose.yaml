@@ -18,6 +18,7 @@ services:
       #         Settings can save new uploads here. Remove ":ro".
       - /path/to/your/media:/media:ro
       - ./data:/data # the index, accounts, uploads and edits: back this up
+      # - /path/to/another/disk:/backup # for a second copy of everything; also STOREDIT_BACKUP below
     devices:
       - /dev/dri:/dev/dri # the graphics card; remove these two lines if there is none, or only an NVIDIA one
     # gpus: all # NVIDIA cards; the computer needs their driver and the NVIDIA Container Toolkit
@@ -25,5 +26,6 @@ services:
       STOREDIT_MODE: sandboxed # or live; see your media folder above
       STOREDIT_URL: "" # your https address, such as https://media.example.com
       STOREDIT_USER: "1000:1000" # owns the data folder, and can write to the media in live mode; "id" shows yours
+      # STOREDIT_BACKUP: /backup # then turn it on in Settings > Library backup
     security_opt:
       - no-new-privileges:true

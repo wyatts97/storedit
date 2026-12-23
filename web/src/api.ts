@@ -73,7 +73,7 @@ export interface Item {
   /** What this was made from, and what was made from this. */
   source: Related | null; copies: Related[];
   /** When it is deleted from the trash by itself, or 0. */
-  until: number; /** Whether someone set its date. */ dated: boolean;
+  until: number; /** Whether someone set its date. */ dated: boolean; /** Its description. */ note: string;
   /** Whether it is in the locked or a private album of whoever asks. dir is then the name of that. */
   locked: boolean;
 }
@@ -91,10 +91,19 @@ export interface User { id: number; name: string; admin: boolean }
 export interface Device { id: string; name: string; used: number; here: boolean }
 export interface Imported {
   version: string; listed: number; copied: number; already: number; before: number; bytes: number; albums: number; inAlbums: number;
-  tags: number; tagged: number; favourites: number; trashed: number; archived: number; liveParts: number;
+  tags: number; tagged: number; favourites: number; trashed: number; archived: number; described: number; liveParts: number;
   skipped: string[]; failed: string[]; warnings: string[]; stopped: boolean;
 }
 export interface Importing { running: boolean; step: string; done: number; total: number; bytes: number; totalBytes: number; result?: Imported; error?: string }
+/** The cloud of the library backup. The secret key only goes to the server, never back. */
+export interface Cloud { endpoint: string; region: string; bucket: string; folder: string; key: string }
+/** How a library backup went. good: when all of it was last copied. */
+export interface Mirrored { at: number; files: number; bytes: number; copied: number; sent: number; failed: number; failures: string[]; error?: string; stopped?: boolean; good: number }
+/** folder: the server has one for a disk. away: that disk is not there. same: it is the disk the files are on. */
+export interface Mirror {
+  folder: boolean; away: boolean; same: boolean; free: number; disk: boolean; cloud: Cloud | null; locked: boolean; every: "" | "day" | "week"; next: number;
+  last: { disk?: Mirrored; cloud?: Mirrored }; now: { to: "disk" | "cloud"; step: string; done: number; total: number; bytes: number; totalBytes: number } | null;
+}
 export interface Cutout { ready: boolean; busy: boolean; bytes: number; size: number; error: string }
 export type Layout = "month" | "year" | "day" | "none";
 export interface Session { user: User | null; setup?: boolean; /** Whether anyone has one. */ passkeys?: boolean }
@@ -119,6 +128,7 @@ async function call(method: string, url: string, body?: unknown, signal?: AbortS
 }
 const get = async <T>(url: string, signal?: AbortSignal): Promise<T> => (await call("GET", url, undefined, signal)).json();
 const post = async <T>(url: string, body: unknown = {}): Promise<T> => (await call("POST", url, body)).json();
+const put = async <T>(url: string, body: unknown): Promise<T> => (await call("PUT", url, body)).json();
 const run = async (method: string, url: string, body?: unknown): Promise<void> => { await call(method, url, body); };
 
 /** Albums and tags work the same way. */
@@ -183,6 +193,12 @@ export const api = {
   scan: () => post<Status>("/api/scan"),
   copies: () => get<Copies>("/api/copies"),
   makeCopy: () => post<Copies>("/api/copies"),
+  mirror: () => get<Mirror>("/api/mirror"),
+  setMirror: (v: { disk?: boolean; locked?: boolean; every?: Mirror["every"] }) => put<Mirror>("/api/mirror", v),
+  setMirrorCloud: (v: Cloud & { secret: string }) => put<Mirror>("/api/mirror/cloud", v),
+  dropMirrorCloud: async (): Promise<Mirror> => (await call("DELETE", "/api/mirror/cloud")).json(),
+  startMirror: () => post<Mirror>("/api/mirror"),
+  stopMirror: () => run("DELETE", "/api/mirror"),
   projects: () => get<Project[]>("/api/projects"),
   project: <T = Timeline>(id: string) => get<{ name: string; rev: number; kind: Project["kind"]; mine: boolean; body: T }>(`/api/projects/${id}?with=name`),
   saveProject: async (id: string, name: string, rev: number, body: string, kind: Project["kind"] = "video"): Promise<{ rev: number }> => (await call("PUT", `/api/projects/${id}?name=${encodeURIComponent(name)}&rev=${rev}&kind=${kind}`, body)).json(),
@@ -217,6 +233,7 @@ export const api = {
   tryCompress: async (id: number, how: Partial<Settings>, s?: AbortSignal): Promise<Trial> => (await call("POST", `/api/compress/${id}`, how, s)).json(),
   compress: (ids: number[], how: Partial<Settings>) => post<{ jobs: number; left: { name: string; why: string }[] }>("/api/compress", { ids, ...how }),
   nameFile: (id: number, name: string) => call("PATCH", `/api/items/${id}`, { name }).then((r) => r.json() as Promise<{ name: string }>),
+  note: (id: number, note: string) => call("PUT", `/api/items/${id}/note`, { note }).then((r) => r.json() as Promise<{ note: string }>),
   jobs: () => get<Queue>("/api/jobs"),
   dropJobs: () => run("DELETE", "/api/jobs"),
   pause: (paused: boolean) => run("PUT", "/api/jobs/pause", { paused }),

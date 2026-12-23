@@ -137,7 +137,7 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
 
   const key = (e: KeyboardEvent) => {
     if (!editing && "+=-".includes(e.key) && !(e.target as Element).closest("input, textarea") && !document.querySelector(".pop, [data-scope=drawer]") && !e.ctrlKey && !e.metaKey && !e.altKey && zoomKey(zoom, e.key)) { e.preventDefault(); return; }
-    if (editing || (e.target as Element).closest(".player, video, input") || document.querySelector(".pop, [data-scope=drawer]") || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (editing || (e.target as Element).closest(".player, video, input, textarea") || document.querySelector(".pop, [data-scope=drawer]") || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "ArrowRight" && after >= 0) onMove(after);
     else if (e.key === "ArrowLeft" && before >= 0) onMove(before);
     else if (e.key === "f" && !trashed && !apart) onFavourite();
@@ -171,7 +171,8 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
   return (
     <Dialog.Root open closeOnInteractOutside={false} onEscapeKeyDown={(e) => {
       const name = (e.target as Element).closest?.("[data-scope=editable][data-part=root]"); // Escape there only leaves the name
-      if (name) { e.preventDefault(); name.querySelector<HTMLElement>("[data-part=cancel-trigger]")?.click(); }
+      if ((e.target as Element).closest?.(".words")) e.preventDefault();
+      else if (name) { e.preventDefault(); name.querySelector<HTMLElement>("[data-part=cancel-trigger]")?.click(); }
       else menuFirst.onEscapeKeyDown(e);
     }} onOpenChange={(d) => { if (d.open || menuFirst.stays()) return; if (!editing) onClose(); else if (leaving.current?.() ?? true) onEditing(false); }} finalFocusEl={() => document.querySelector<HTMLElement>(`.tile[data-i="${i}"]`)} initialFocusEl={() => document.querySelector<HTMLElement>(".viewer")}>
       <Portal>

@@ -275,7 +275,13 @@ CREATE INDEX passkeys_user ON passkeys (user);`
 const phones = `
 INSERT OR REPLACE INTO settings (name, value) SELECT 'phones', 'due' WHERE EXISTS (SELECT 1 FROM files);`
 
-const version = 15
+// Version 16: what people wrote about a file. noted says that Immich's description was brought over
+// already, so that importing again leaves alone what was changed or emptied since.
+const describing = `
+ALTER TABLE files ADD COLUMN note TEXT NOT NULL DEFAULT '';
+ALTER TABLE imported ADD COLUMN noted INTEGER NOT NULL DEFAULT 0;`
+
+const version = 16
 
 // migrate brings an older database up to date, or fills a new one.
 func migrate(ctx context.Context, db *sql.DB, path string) error {
@@ -302,7 +308,7 @@ func migrate(ctx context.Context, db *sql.DB, path string) error {
 		return err
 	}
 	defer tx.Rollback()
-	later := []string{editing, sharing, studio, hiding, backup, alike, compressed, automatic, dating, matroska, owning, locking, receiving, phones} // versions 2 to 15
+	later := []string{editing, sharing, studio, hiding, backup, alike, compressed, automatic, dating, matroska, owning, locking, receiving, phones, describing} // versions 2 to 16
 	steps := append([]string{files, projects, rest}, later...)
 	if have > 0 {
 		steps = later[have-1:]

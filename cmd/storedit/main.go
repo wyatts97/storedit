@@ -29,6 +29,7 @@ func main() {
 	mode := flag.String("mode", "sandboxed", "sandboxed: the media folder is never changed; live: deleting and renaming change the files there too, and new files are put there")
 	data := flag.String("data", "data", "folder for the index, accounts and thumbnails")
 	uploads := flag.String("uploads", "", "folder where uploads and finished videos are stored (default: uploads, inside the data folder)")
+	backup := flag.String("backup", "", "folder on another disk for the library backup, which an admin turns on in Settings")
 	addr := flag.String("addr", "127.0.0.1:8420", "address to listen on; use 0.0.0.0:8420 to reach it from other computers")
 	urls := flag.String("url", "", "public address set up in your reverse proxy, such as https://media.example.com; separate several with commas")
 	gpu := flag.String("gpu", "auto", "graphics card for encoding: auto, off, vaapi (AMD and Intel on Linux), nvenc (NVIDIA), qsv (Intel) or amf (AMD)")
@@ -48,7 +49,7 @@ func main() {
 		}
 	})
 	flag.Parse()
-	if err := become(*user, *data, *uploads); err != nil {
+	if err := become(*user, *backup, *data, *uploads); err != nil {
 		log.Fatal(err)
 	}
 	if *mode != "sandboxed" && *mode != "live" {
@@ -72,12 +73,12 @@ func main() {
 		fmt.Printf("%s can choose a new PIN by opening the locked album.\n", *resetPIN)
 		return
 	}
-	if err := run(context.Background(), *media, *data, *uploads, *addr, *urls, *gpu, *reset, *mode, *every, *scanOnly); err != nil {
+	if err := run(context.Background(), *media, *data, *uploads, *backup, *addr, *urls, *gpu, *reset, *mode, *every, *scanOnly); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(ctx context.Context, media, data, uploads, addr, urls, gpu, reset, mode string, every time.Duration, scanOnly bool) error {
+func run(ctx context.Context, media, data, uploads, backup, addr, urls, gpu, reset, mode string, every time.Duration, scanOnly bool) error {
 	public, err := server.ParseURLs(urls)
 	if err != nil {
 		return err
@@ -116,8 +117,15 @@ func run(ctx context.Context, media, data, uploads, addr, urls, gpu, reset, mode
 	if uploads == "" {
 		uploads = filepath.Join(data, "uploads")
 	}
-	if err := apart(media, uploads); err != nil {
+	if err := apart("uploads", uploads, "media", media); err != nil {
 		return err
+	}
+	if backup != "" {
+		for _, f := range [][2]string{{"media", media}, {"uploads", uploads}, {"data", data}} {
+			if err := apart("backup", backup, f[0], f[1]); err != nil {
+				return err
+			}
+		}
 	}
 	st, err := store.Open(filepath.Join(data, "storedit.db"))
 	if err != nil {
@@ -141,7 +149,7 @@ func run(ctx context.Context, media, data, uploads, addr, urls, gpu, reset, mode
 		log.Print("ffmpeg and ffprobe were not both found, so videos cannot be edited and may have no thumbnails")
 	}
 	s := &server.Server{Store: st, Thumbs: thumb.New(filepath.Join(data, "thumbs"), clips.FFmpeg), Clips: clips, Root: media,
-		Uploads: uploads, Web: web.Files(), URLs: public, Life: ctx}
+		Uploads: uploads, Backup: backup, Web: web.Files(), URLs: public, Life: ctx}
 	if mode == "live" {
 		if f, err := os.CreateTemp(media, ".storedit-try-*"); err != nil {
 			s.ReadOnly = true
@@ -156,6 +164,7 @@ func run(ctx context.Context, media, data, uploads, addr, urls, gpu, reset, mode
 	if err := s.Reload(ctx); err != nil { // show the last known library at once
 		return err
 	}
+	s.ScheduleMirror()
 	looking := make(chan struct{})
 	go func() {
 		defer close(looking)
@@ -248,19 +257,20 @@ func goBack(db, name string) error {
 }
 
 // apart refuses to store uploads inside the media folder: that folder is only
-// ever read, and files in both places would show up twice.
-func apart(media, uploads string) error {
-	a, err := filepath.Abs(media)
+// ever read, and files in both places would show up twice. Nor can a backup be
+// inside what it is a copy of.
+func apart(one, first, other, second string) error {
+	a, err := filepath.Abs(second)
 	if err != nil {
 		return err
 	}
-	b, err := filepath.Abs(uploads)
+	b, err := filepath.Abs(first)
 	if err != nil {
 		return err
 	}
 	for _, p := range [][2]string{{a, b}, {b, a}} {
 		if rel, err := filepath.Rel(p[0], p[1]); err == nil && filepath.IsLocal(rel) {
-			return fmt.Errorf("the uploads folder %q and the media folder %q must be separate, not one inside the other", b, a)
+			return fmt.Errorf("the %s folder %q and the %s folder %q must be separate, not one inside the other", one, b, other, a)
 		}
 	}
 	return nil

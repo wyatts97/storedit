@@ -106,10 +106,7 @@ func asset(id, name, taken string, body []byte) fakeAsset {
 	n := int64(len(body))
 	sum := sha1.Sum(body)
 	a.Checksum = base64.StdEncoding.EncodeToString(sum[:])
-	a.ExifInfo = &struct {
-		FileSizeInByte   *int64  `json:"fileSizeInByte"`
-		DateTimeOriginal *string `json:"dateTimeOriginal"`
-	}{&n, &taken}
+	a.ExifInfo = &immichExif{FileSizeInByte: &n, DateTimeOriginal: &taken}
 	return a
 }
 
@@ -125,6 +122,8 @@ func TestImportFromImmich(t *testing.T) {
 	live := "V4"
 	a4.LivePhotoVideoID = &live
 	a7.Checksum = base64.StdEncoding.EncodeToString(make([]byte, 20))
+	sea, mine, layers := " The sea\r\nat noon ", "From Immich", "Not copied"
+	a1.ExifInfo.Description, a5.ExifInfo.Description, a6.ExifInfo.Description = &sea, &mine, &layers
 	assets := []fakeAsset{a1, a2, a3, a4, v4, a5, a6, a7}
 	albums := map[string][]string{"al1": {"A1", "A5"}, "al2": {"A1"}}
 	tags := map[string][]string{"t0": {"A1", "A2", "A6"}, "t1": {"A1", "A6"}}
@@ -154,6 +153,7 @@ func TestImportFromImmich(t *testing.T) {
 		return fmt.Sprintf("listed %d copied %d already %d before %d albums %d/%d tags %d/%d favourites %d trashed %d archived %d live %d skipped %v failed %d",
 			r.Listed, r.Copied, r.Already, r.Before, r.Albums, r.InAlbums, r.Tags, r.Tagged, r.Favourites, r.Trashed, r.Archived, r.LiveParts, r.Skipped, len(r.Failed))
 	}
+	must(t, "PUT", h.URL+"/api/items/1/note", `{"note":"My own"}`)
 	r := run()
 	if got, want := summary(r), "listed 7 copied 4 already 1 before 0 albums 2/3 tags 3/3 favourites 1 trashed 1 archived 1 live 1 skipped [LAYERS.psd] failed 1"; got != want {
 		t.Fatalf("first import:\n got %s\nwant %s\n%v", got, want, r.Failed)
@@ -185,6 +185,12 @@ func TestImportFromImmich(t *testing.T) {
 	if len(l.ID) != 4 { // mine, Beach, IMG_0002, IMG_0004: not the trashed one or the moving part
 		t.Errorf("library %v", l.ID)
 	}
+	if it := must(t, "GET", h.URL+"/api/items/"+beach, ""); it["note"] != "The sea\nat noon" || r.Described != 1 {
+		t.Errorf("Beach is described as %q, %d in all", it["note"], r.Described)
+	}
+	if n := must(t, "GET", h.URL+"/api/items/1", "")["note"]; n != "My own" {
+		t.Errorf("the import changed a description to %q", n)
+	}
 	if it := must(t, "GET", h.URL+"/api/items/"+beach, ""); it["taken"] != float64(time.Date(2023, 7, 4, 10, 0, 0, 0, time.UTC).Unix()) {
 		t.Errorf("Beach was taken %v", it["taken"])
 	}
@@ -205,6 +211,11 @@ func TestImportFromImmich(t *testing.T) {
 	if _, b, _ := do(t, "GET", h.URL+"/api/favourites", ""); strings.TrimSpace(b) != "["+beach+"]" {
 		t.Errorf("favourites: %s", b)
 	}
+
+	// A description that was emptied stays so. One added in Immich later is still brought over.
+	must(t, "PUT", h.URL+"/api/items/"+beach+"/note", `{"note":""}`)
+	later := "Added later"
+	a2.ExifInfo.Description = &later
 
 	// Importing again copies only what is new, into the layout chosen since, and leaves
 	// alone what was changed in Storedit.
@@ -227,6 +238,12 @@ func TestImportFromImmich(t *testing.T) {
 	}
 	if _, b, _ := do(t, "GET", h.URL+"/api/favourites", ""); strings.TrimSpace(b) != "[]" {
 		t.Errorf("favourites came back: %s", b)
+	}
+	if n := must(t, "GET", h.URL+"/api/items/"+beach, "")["note"]; n != "" {
+		t.Errorf("the description came back: %q", n)
+	}
+	if n := must(t, "GET", h.URL+"/api/items/"+id(importFolder+"/2023/07", "IMG_0002.jpg"), "")["note"]; n != later || r.Described != 1 {
+		t.Errorf("the later description is %q, %d in all", n, r.Described)
 	}
 	if must(t, "GET", h.URL+"/api/status", "")["layout"] != "year" {
 		t.Error("the layout is not in the status")

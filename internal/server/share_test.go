@@ -339,7 +339,7 @@ func TestDatabaseFromPhase2(t *testing.T) {
 		ALTER TABLE files DROP COLUMN made; ALTER TABLE files DROP COLUMN hdr; ALTER TABLE files DROP COLUMN hdrat; ALTER TABLE files DROP COLUMN own;
 		ALTER TABLE albums DROP COLUMN owner; ALTER TABLE projects DROP COLUMN owner; ALTER TABLE sessions DROP COLUMN device;
 		DROP INDEX files_locked; ALTER TABLE files DROP COLUMN locked; ALTER TABLE files DROP COLUMN back; ALTER TABLE users DROP COLUMN pin; ALTER TABLE uploads DROP COLUMN locked;
-		ALTER TABLE files DROP COLUMN private; ALTER TABLE uploads DROP COLUMN private; ALTER TABLE uploads DROP COLUMN inlet; DROP TABLE inlets; DROP TABLE private; DROP TABLE passkeys; PRAGMA user_version = 2;
+		ALTER TABLE files DROP COLUMN private; ALTER TABLE uploads DROP COLUMN private; ALTER TABLE uploads DROP COLUMN inlet; DROP TABLE inlets; DROP TABLE private; DROP TABLE passkeys; ALTER TABLE files DROP COLUMN note; PRAGMA user_version = 2;
 		INSERT INTO files (id, dir, name, size, mtime, kind, taken, edit) VALUES (7, 'a', 'b.mp4', 1, 2, 2, 3, 1);
 		INSERT INTO edits (file, body, by, made) VALUES (7, '{}', 'me', 1); INSERT INTO jobs (kind, file, edit, body, name) VALUES ('edit', 7, 1, '{}', 'b.mp4');`); err != nil {
 		t.Fatal(err)

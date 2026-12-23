@@ -226,6 +226,7 @@ svg .on, [data-liked] svg .off { display: none; }
 .card .tags { display: flex; flex-wrap: wrap; gap: 5px; max-height: 118px; margin-top: 12px; overflow: auto; }
 .card .chip { height: 26px; border-radius: 8px; font-size: 13px; }
 .card .chip button { padding: 0 9px; }
+.card .said { display: -webkit-box; margin: 0 0 10px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; cursor: text; }
 .card dl { grid-template-columns: 58px 1fr; gap: 4px 12px; margin: 0; font-variant-numeric: tabular-nums; }
 
 .trays { position: absolute; z-index: 4; right: 24px; bottom: 26px; display: grid; gap: 10px; width: 320px; max-width: calc(100% - 32px); pointer-events: none; }
@@ -525,6 +526,14 @@ svg .on, [data-liked] svg .off { display: none; }
   [data-scope="editable"][data-part="edit-trigger"] { opacity: 0; }
   .side:hover [data-part="edit-trigger"], [data-part="edit-trigger"]:focus-visible { opacity: 1; }
 }
+/* A description. The text behind the box gives it its height. */
+.words { display: grid; margin: -8px -12px 14px; line-height: 1.45; }
+.words::after { content: attr(data-text); visibility: hidden; }
+.words::after, .words textarea { grid-area: 1 / 1; min-width: 0; padding: 6px 11px; border: 1px solid transparent; border-radius: 10px; font: inherit; line-height: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.words textarea { resize: none; overflow: hidden; outline: 0; background: none; color: inherit; }
+.words textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--well); }
+@media (hover: hover) { .words textarea:not(:focus):hover { border-color: var(--line); } }
+.said { margin-bottom: 18px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 dl { display: grid; grid-template-columns: 76px 1fr; gap: 8px 12px; margin-bottom: 24px; }
 dt { color: var(--dim); }
 dd { overflow-wrap: anywhere; }
@@ -669,6 +678,8 @@ dd { overflow-wrap: anywhere; }
 .plate.pad { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; justify-items: start; padding: 14px 16px; }
 .plate.pad > * + * { border-top: 0; }
 .plate > .error, .plate > .disks { padding: 14px 16px; }
+.plate > .cloud { padding: 16px; }
+.plate:not(.pad) > [data-scope="collapsible"] { padding: 10px 16px; }
 .plate.plate .disks h3 { margin: 0; padding: 0; color: var(--text); font-size: inherit; font-weight: 600; }
 .setting { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 11px 16px; }
 .setting > div:not(.buttons, [data-scope]) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -712,6 +723,7 @@ dd { overflow-wrap: anywhere; }
 .settings code { padding: 2px 7px; border-radius: 6px; background: var(--raise); color: var(--text); font: 13px ui-monospace, SFMono-Regular, Consolas, monospace; }
 .settings .imported { display: grid; gap: 8px; width: 100%; }
 .imported ul { display: grid; gap: 4px; padding-left: 18px; list-style: disc; color: var(--dim); }
+.missed { overflow-wrap: anywhere; }
 .imported .missing { list-style: none; padding: 0; font-size: 12px; overflow-wrap: anywhere; }
 .rules li { padding: 4px 0; }
 .rules small { display: block; font-size: 13.5px; }
@@ -880,6 +892,7 @@ dd { overflow-wrap: anywhere; }
   .sheet { padding: 4px 4px 0; }
   .sheet [data-scope="editable"][data-part="input"] { width: calc(100% - 4px); margin: -6px 0 -6px 1px; }
   .sheet .go { margin-top: 8px; }
+  .sheet .words { margin: -8px 0 14px -11px; font-size: 16px; }
   .viewer.editing, .viewer.editing.cuts { display: grid; grid: "top" calc(54px + env(safe-area-inset-top)) "stage" minmax(0, 1fr) "tools" 50px "side" auto / minmax(0, 1fr); background: #101011; }
   .viewer.editing.cuts { grid: "top" calc(54px + env(safe-area-inset-top)) "stage" minmax(0, 1fr) "tools" 50px "strip" 72px "side" auto / minmax(0, 1fr); }
   .editing .top { position: static; align-items: center; padding: env(safe-area-inset-top) 8px 0; background: var(--pane); }

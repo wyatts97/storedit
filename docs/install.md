@@ -77,6 +77,7 @@ Storedit prints a link in the terminal for creating your account. Open that.
 | `-mode` | `sandboxed` (default) never changes the media folder; `live` lets Storedit delete and rename files there, and save new ones there if an admin picks it. See [Sandboxed or live](#sandboxed-or-live) |
 | `-data` | Where the index, accounts and thumbnails go. Default: `data` |
 | `-uploads` | Where uploads and finished videos go when sandboxed, and Storedit's working files in both modes. Default: `uploads` inside the data folder. Keep it outside the media folder |
+| `-backup` | A folder on another disk for the library backup, which an admin turns on in Settings. See [Back up](#back-up) |
 | `-addr` | Address to listen on. Default: only this computer, port 8420 |
 | `-url` | The address people open, if it is behind a proxy |
 | `-gpu` | What encodes videos: `auto` (default), `off`, `vaapi` (AMD and Intel on Linux), `qsv` (Intel), `nvenc` (NVIDIA, not tested on a card yet) or `amf` (AMD on Windows, not tested yet) |
@@ -90,6 +91,34 @@ In Docker: `docker compose exec storedit storedit -reset-password NAME`.
 
 ## Back up
 
+Storedit can do it: **Settings > Library backup** keeps a second copy of the photos, videos and database on another disk, in a
+cloud, or both. [Back up the library](guide.md#back-up-the-library) tells what is in it.
+
+**On another disk.** Give Storedit a folder on that disk. In `compose.yaml`, take the `#` off the two lines about the backup and
+put in the folder; without Docker, start it with `-backup /path/to/folder`. Then turn on **Another disk** in Settings.
+`STOREDIT_USER` must be able to write there. Storedit puts a small file called `.storedit-backup` on the disk to know it by.
+If it is missing, because the disk is not connected, nothing is written. After connecting it again, restart Storedit. A
+folder that a network drive or `rclone mount` shows works as well.
+
+**In a cloud.** Any that speaks S3 will do, such as Backblaze B2, Cloudflare R2, Wasabi, Amazon S3 or your own MinIO. Google
+Drive and Dropbox do not. Make a private bucket there, and a key that may list, read, write and delete files in only that bucket.
+Then press **Set up** in Settings and enter the address (often called the endpoint), the bucket and the key. The secret
+key is kept in `backup.json` in the data folder, and is not part of any backup.
+
+### Get everything back
+
+The backup has the folders `media`, `uploads` and `database`, with the files as they were.
+
+1. Copy `media` to your media folder, and what is in `uploads` to the uploads folder (`uploads` in the data folder, unless you
+   chose another). Keep the dates of the files: `cp -a` does, and from a cloud `rclone copy` does, as Storedit writes the dates
+   the way rclone reads them. With other tools, screenshots and other files without a date of their own get today's.
+2. Put the newest file of `database` in the data folder. There is one for each day of the week.
+3. With Docker, run `docker compose run --rm storedit -restore /data/storedit-monday.db`, with the name of that file. Without
+   Docker, run `storedit -data /path/to/data -restore /path/to/storedit-monday.db`.
+4. Start Storedit, and sign in with the account you had.
+
+### Back up with your own tools
+
 Back up the media folder, the data folder and the uploads folder. The `thumbs` folder can be left out; it is made again.
 The edited videos in `.edited`, inside the uploads folder, are best kept in the backup: Storedit only makes one again when
 you choose that version.
@@ -101,7 +130,7 @@ made while Storedit runs may not work, so Storedit makes its own copies in the `
   With `-every 0` it only does this when it starts.
 - Before a new version of Storedit updates the database. If that copy cannot be made, nothing is updated.
 
-They are on the same disk as the database, so keep some elsewhere too: back up the `copies` folder, or download one in
+They are on the same disk as the database, so keep some elsewhere too: use the library backup, back up the `copies` folder, or download one in
 **Settings > Files and folders**. **Copy now** there makes a new one, in place of today's. Keep them private, as they hold
 the accounts and share links. Photos and videos are not in them.
 

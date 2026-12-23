@@ -36,6 +36,7 @@ type Server struct {
 	Thumbs  *thumb.Maker
 	Root    string // media folder, changed only in live mode
 	Uploads string // Storedit's own folder: uploads in sandboxed mode, and its working files
+	Backup  string // a folder on another disk for the library backup, or empty: see mirror.go
 	// Live lets Storedit change the media folder: deleting and renaming change the
 	// files there, and new files are put there. Otherwise it is sandboxed and only reads it.
 	Live     bool
@@ -64,6 +65,7 @@ type Server struct {
 	cutouts    fetching
 	receiving  sync.Map // uploads with a piece on its way
 	immich     importing
+	mirror     mirroring
 	twins      duplicates
 	working    working
 	trying     sync.Mutex // one trial of compression at a time
@@ -340,6 +342,7 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"POST /api/edits/paste":      m(s.pasteEdits),
 		"POST /api/join":             m(s.join),
 		"PATCH /api/items/{id}":      m(s.renameFile),
+		"PUT /api/items/{id}/note":   m(s.putNote),
 		"POST /api/convert":          m(s.convert),
 		"POST /api/compress/{id}":    a(s.tryCompress),
 		"POST /api/compress":         a(s.compress),
@@ -452,6 +455,12 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"GET /api/copies":               a(s.listCopies),
 		"POST /api/copies":              a(s.makeCopy),
 		"GET /api/copies/{name}":        a(s.sendCopy),
+		"GET /api/mirror":               a(s.mirrorStatus),
+		"PUT /api/mirror":               a(s.setMirror),
+		"POST /api/mirror":              a(s.startMirror),
+		"DELETE /api/mirror":            a(s.stopMirror),
+		"PUT /api/mirror/cloud":         a(s.setMirrorCloud),
+		"DELETE /api/mirror/cloud":      a(s.dropMirrorCloud),
 		"GET /api/people":               a(s.listPeople),
 		"POST /api/people":              a(s.addPerson),
 		"PATCH /api/people/{id}":        a(s.changePerson),
@@ -591,7 +600,8 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) search(w http.ResponseWriter, r *http.Request) {
-	ids, err := s.matching(r, `SELECT id, name || char(10) || label || char(10) || dir FROM files WHERE locked = 0 AND (name LIKE ?1 ESCAPE '\' OR label LIKE ?1 ESCAPE '\' OR dir LIKE ?1 ESCAPE '\')
+	ids, err := s.matching(r, `SELECT id, name || char(10) || label || char(10) || dir || char(10) || note FROM files
+		WHERE locked = 0 AND (name LIKE ?1 ESCAPE '\' OR label LIKE ?1 ESCAPE '\' OR dir LIKE ?1 ESCAPE '\' OR note LIKE ?1 ESCAPE '\')
 		UNION ALL SELECT x.file, t.name FROM tags t JOIN tag_files x ON x.tag = t.id WHERE t.name LIKE ?1 ESCAPE '\' AND x.file NOT IN `+inLocked)
 	if err != nil {
 		fail(w, err)
@@ -769,6 +779,7 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 		Copies    []related       `json:"copies"`
 		Until     int64           `json:"until"` // when it leaves the trash by itself, or 0
 		Dated     bool            `json:"dated"` // whether someone set its date
+		Note      string          `json:"note"`  // its description: see note.go
 		Locked    bool            `json:"locked"`
 	}{Item: i, Uploaded: i.Root != store.Media, Locked: i.locked > 0, Editable: s.canEdit(i), Recipe: json.RawMessage("{}"), Automatic: []string{},
 		Original: map[string]any{"w": i.W, "h": i.H, "durationMs": i.Dur}}
@@ -792,7 +803,7 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 		out.Albums, err = collect(ctx, db, scanGroup, `SELECT a.id, a.name, 0 FROM album_files x JOIN albums a ON a.id = x.album WHERE x.file = ? ORDER BY a.name`, i.ID)
 	}
 	if err == nil {
-		err = db.QueryRowContext(ctx, `SELECT CASE WHEN trashed > 0 AND id IN (SELECT was FROM replaced) THEN until ELSE 0 END, own IS NOT NULL FROM files WHERE id = ?`, i.ID).Scan(&out.Until, &out.Dated)
+		err = db.QueryRowContext(ctx, `SELECT CASE WHEN trashed > 0 AND id IN (SELECT was FROM replaced) THEN until ELSE 0 END, own IS NOT NULL, note FROM files WHERE id = ?`, i.ID).Scan(&out.Until, &out.Dated, &out.Note)
 	}
 	if err == nil {
 		out.Tags, err = collect(ctx, db, scanGroup, `SELECT t.id, t.name, 0 FROM tag_files x JOIN tags t ON t.id = x.tag WHERE x.file = ? ORDER BY t.name`, i.ID)

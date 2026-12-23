@@ -15,7 +15,7 @@ import (
 // become gives up root for good. A container starts as root, so that it can make
 // the data folder that user's own and join the group that owns the graphics
 // card, whose number is different on every computer.
-func become(who string, folders ...string) error {
+func become(who, backup string, folders ...string) error {
 	if who == "" || os.Getuid() != 0 {
 		return nil
 	}
@@ -47,6 +47,13 @@ func become(who string, folders ...string) error {
 			}
 			return nil
 		})
+	}
+	// A new disk belongs to root. Only its top folder changes hands, as the rest may be someone
+	// else's, and it is not made if it is missing: then the disk is not connected.
+	if backup != "" {
+		if s, ok := stat(backup); ok && s.Uid == 0 {
+			os.Lchown(backup, uid, gid)
+		}
 	}
 	groups := []int{gid}
 	cards, _ := filepath.Glob("/dev/dri/renderD*")

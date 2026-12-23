@@ -4,6 +4,7 @@ import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, CaretDownIcon, CheckIco
 import { About, useAbout } from "./About.tsx";
 import { api, bytes, dayHere, type Group, type Item, type Kind, type Library } from "./api.ts";
 import { lookOf, type Recipe } from "./edit/recipe.ts";
+import { Description } from "./Description.tsx";
 import { Button, fail } from "./ui.tsx";
 
 export interface PanelProps {
@@ -61,7 +62,7 @@ function Name({ item, onName }: { item: Item; onName: (name: string) => void }) 
   );
 }
 
-/** A file's name, details, albums and tags. */
+/** A file's name, description, details, albums and tags. */
 export function Details({ lib, i, studio, changes, trashed, apart, copied, ...on }: PanelProps) {
   const id = lib.id[i];
   const { item: now, setItem, facts, why } = useAbout(lib, i, true, changes);
@@ -84,6 +85,7 @@ export function Details({ lib, i, studio, changes, trashed, apart, copied, ...on
     <>
       {now && !trashed ? <Name item={now} onName={(name) => setItem((i) => (i?.id === id ? { ...i, name } : i))} /> : <h1>{now?.name ?? "\u00a0"}</h1>}
       {why && <p className="error" role="alert">The details did not load. {why}</p>}
+      {now && (trashed ? now.note && <p className="said">{now.note}</p> : <Description key={id} item={now} onNote={(note) => setItem((i) => (i?.id === id ? { ...i, note } : i))} />)}
       <About lib={lib} i={i} item={now} facts={facts} onDate={trashed ? undefined : on.onDate} />
       {!trashed && !apart && <>{groups("albums", "Albums")}{groups("tags", "Tags")}</>}
       {now && (now.source || now.copies.length > 0) && (

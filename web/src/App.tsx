@@ -706,7 +706,7 @@ export function App({ user }: { user: User }) {
   const empty = !shown ? null
     : searching && trouble.search ? <Lost title="The search did not work" why={trouble.search} onAgain={retry} />
     : within === undefined ? trouble[group || view.at] ? <Lost title="This did not load" why={trouble[group || view.at]} onAgain={retry} /> : null
-    : searching ? <Note title="Nothing matches">Try part of a file name, a folder or a tag.</Note>
+    : searching ? <Note title="Nothing matches">Try part of a file name, a description, a folder or a tag.</Note>
     : locked && !vault.lib?.id.length ? <Note title="Your locked album is empty">Upload here, or choose Move to locked album in the menu of a file.</Note>
     : own && !shown.id.length ? <Note title="This private album is empty">Upload here, or choose Move to private album in the menu of a file. Only you see it.</Note>
     : lib?.id.length === 0 && !apart && status?.scanning ? <Note title="Scanning your folder">{status.found.toLocaleString("en")} files so far</Note>
@@ -764,7 +764,7 @@ export function App({ user }: { user: User }) {
           <strong className="brand"><Mark /><span>Storedit</span></strong>
           <label className="search float">
             <MagnifyingGlassIcon aria-hidden />
-            <input ref={search} type="search" aria-label="Search names, folders and tags" placeholder={apart ? "Search" : lib ? `Search ${files(lib.id.length)}` : "Search"} value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input ref={search} type="search" aria-label="Search names, descriptions, folders and tags" placeholder={apart ? "Search" : lib ? `Search ${files(lib.id.length)}` : "Search"} value={query} onChange={(e) => setQuery(e.target.value)} />
             {query ? <Button look="small icon" aria-label="Clear search" onClick={() => { setQuery(""); search.current?.focus(); }}><XIcon /></Button> : <kbd aria-hidden>/</kbd>}
           </label>
           <div className="mine">

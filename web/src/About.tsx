@@ -109,6 +109,7 @@ export function Card({ lib, i, box, tags, onTag, onAutomatic, onStay, onLeave, o
         <strong ref={name}>{item.name}</strong>
         <Button look="small icon" aria-label={copied ? "Copied" : "Copy the name"} title={copied ? "Copied" : "Copy the name"} onClick={() => void copy()}>{copied ? <CheckIcon /> : <CopyIcon />}</Button>
       </header>
+      {item.note && <p className="said">{item.note}</p>}
       <About lib={lib} i={i} item={item} facts={facts} short />
       {tags && item.automatic.length + item.tags.length > 0 && <div className="tags">
         {item.automatic.map((t) => <span className="chip" key={t}><button title="Automatic tag" onClick={() => onAutomatic(t)}>{t}</button></span>)}

@@ -325,7 +325,7 @@ func (s *Server) lockedSearch(w http.ResponseWriter, r *http.Request) {
 	var ids []int64
 	in, err := s.inside(w, r)
 	if err == nil {
-		ids, err = s.matching(r, `SELECT id, name || char(10) || label FROM files f WHERE `+in+` AND (name LIKE ?1 ESCAPE '\' OR label LIKE ?1 ESCAPE '\')`)
+		ids, err = s.matching(r, `SELECT id, name || char(10) || label || char(10) || note FROM files f WHERE `+in+` AND (name LIKE ?1 ESCAPE '\' OR label LIKE ?1 ESCAPE '\' OR note LIKE ?1 ESCAPE '\')`)
 	}
 	if err != nil {
 		fail(w, err)
