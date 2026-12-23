@@ -40,18 +40,19 @@ type job struct {
 	low      int     // below 0 goes first; 1 was asked for by a rule
 	quick    bool
 	disk     string // the file's name
-	locked   int64  // whose locked album the file is in, or 0
+	locked   int64  // whose locked or private album the file is in, or 0
+	private  int64  // which private album
 	recipe   string // of an edit
 }
 
 // swift tells the quick jobs from the big ones.
 const swift = `(j.kind IN ('edit', 'copy', 'join', 'share', 'standin') OR j.kind = 'convert' AND j.low <= 0 AND f.kind = 1)`
 
-const jobs = `SELECT j.id, j.kind, j.file, j.edit, j.body, j.name, j.error, j.low, ` + swift + `, f.name, f.locked, CASE j.kind WHEN 'copy' THEN j.body ELSE coalesce(e.body, '') END
+const jobs = `SELECT j.id, j.kind, j.file, j.edit, j.body, j.name, j.error, j.low, ` + swift + `, f.name, f.locked, f.private, CASE j.kind WHEN 'copy' THEN j.body ELSE coalesce(e.body, '') END
 	FROM jobs j JOIN files f ON f.id = j.file LEFT JOIN edits e ON e.id = j.edit AND j.kind = 'edit'`
 
 func scanJob(rows *sql.Rows) (j job, err error) {
-	err = rows.Scan(&j.ID, &j.Kind, &j.File, &j.Edit, &j.Body, &j.Name, &j.Error, &j.low, &j.quick, &j.disk, &j.locked, &j.recipe)
+	err = rows.Scan(&j.ID, &j.Kind, &j.File, &j.Edit, &j.Body, &j.Name, &j.Error, &j.low, &j.quick, &j.disk, &j.locked, &j.private, &j.recipe)
 	return
 }
 
@@ -371,7 +372,7 @@ func (s *Server) perform(ctx context.Context, j job, on *lane) error {
 				if _, err := s.Store.W.ExecContext(ctx, `UPDATE files SET w = ?, h = ?, orient = 1, dur = ? WHERE id = ?`, c.W, c.H, int64(math.Round(c.Length*1000)), i.ID); err != nil {
 					return err
 				}
-				s.stale.Store(true)
+				s.changed()
 			}
 		}
 		return os.Rename(out, to)
@@ -435,7 +436,7 @@ func (s *Server) perform(ctx context.Context, j job, on *lane) error {
 			return err
 		}
 		_, err := tx.Exec(`UPDATE files SET edit = ? WHERE id = ?`, j.Edit, j.File)
-		s.stale.Store(true)
+		s.changed()
 		return err
 	})
 }
@@ -468,7 +469,7 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {
 	q.mu.Lock()
 	for n := range l {
 		j := &l[n]
-		if j.locked > 0 && (j.locked != who(r).ID || !open) {
+		if j.locked > 0 && (j.locked != who(r).ID || j.private == 0 && !open) {
 			j.Name, j.File, j.Edit = "A locked file", 0, 0
 		}
 		j.Progress = -1
@@ -521,13 +522,13 @@ func (s *Server) join(w http.ResponseWriter, r *http.Request) {
 		refuse(w, problem(fmt.Sprintf("Choose between 2 and %d videos to join.", edit.MaxParts)))
 		return
 	}
-	var n, locked int
+	var n, places int // all from the library, or all from the same album apart from it
 	in.IDs = s.only(r, in.IDs, true)
-	if err := s.Store.R.QueryRowContext(r.Context(), `SELECT count(*), count(*) FILTER (WHERE f.locked > 0) FROM json_each(?) j JOIN files f ON f.id = j.value WHERE f.kind = 2 AND f.gone = 0`, pack(in.IDs)).Scan(&n, &locked); err != nil {
+	if err := s.Store.R.QueryRowContext(r.Context(), `SELECT count(*), count(DISTINCT f.locked || ' ' || f.private) FROM json_each(?) j JOIN files f ON f.id = j.value WHERE f.kind = 2 AND f.gone = 0`, pack(in.IDs)).Scan(&n, &places); err != nil {
 		fail(w, err)
 		return
 	}
-	if n != len(in.IDs) || n < 2 || locked > 0 && locked < n {
+	if n != len(in.IDs) || n < 2 || places > 1 {
 		refuse(w, problem("Only videos can be joined."))
 		return
 	}

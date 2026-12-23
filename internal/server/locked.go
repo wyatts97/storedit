@@ -26,6 +26,9 @@ import (
 // The locked album: files that only one person sees, behind a PIN of four digits. It is a
 // lock in the app. On the server's disk they are ordinary files.
 //
+// Private albums are the same without the PIN: an account can have as many as it likes, and what
+// is in one has its number in files.private. See private.go.
+//
 // A locked file has its owner in files.locked. It also has the bit apartFrom in files.hidden,
 // so everything that asks for files that are not hidden leaves it out. What looks up a file by
 // its number goes through load, which says "not found" to everyone but the owner with the album
@@ -90,15 +93,25 @@ func (s *Server) opened(h http.HandlerFunc) http.HandlerFunc {
 
 // sees says whether whoever asks may see this file now.
 func (s *Server) sees(r *http.Request, i Item) bool {
-	return i.locked == 0 || i.locked == who(r).ID && s.isOpen(r, true)
+	return i.locked == 0 || i.locked == who(r).ID && (i.private > 0 || s.isOpen(r, true))
 }
 
 // only drops the locked files from a list someone sent: all of them, or with inside only
 // those they cannot see now.
 func (s *Server) only(r *http.Request, ids []int64, inside bool) []int64 {
-	type row struct{ id, owner int64 }
-	l, err := collect(r.Context(), s.Store.R, func(rows *sql.Rows) (x row, err error) { err = rows.Scan(&x.id, &x.owner); return },
-		`SELECT id, locked FROM files WHERE locked > 0 AND id IN (SELECT value FROM json_each(?))`, pack(ids))
+	no := `locked > 0`
+	if inside {
+		no = fmt.Sprintf(`locked NOT IN (0, %d)`, who(r).ID)
+		if left := s.without(r.Context(), ids, `locked > 0 AND private = 0`); len(left) < len(ids) && !s.isOpen(r, true) {
+			ids = left
+		}
+	}
+	return s.without(r.Context(), ids, no)
+}
+
+// without drops the files that no holds for from a list.
+func (s *Server) without(ctx context.Context, ids []int64, no string) []int64 {
+	l, err := collect(ctx, s.Store.R, one[int64], `SELECT id FROM files WHERE locked > 0 AND `+no+` AND id IN (SELECT value FROM json_each(?))`, pack(ids))
 	if err != nil {
 		log.Printf("locked files: %v", err)
 		return nil
@@ -106,12 +119,11 @@ func (s *Server) only(r *http.Request, ids []int64, inside bool) []int64 {
 	if len(l) == 0 {
 		return ids
 	}
-	inside = inside && s.isOpen(r, true)
-	no := map[int64]bool{}
-	for _, x := range l {
-		no[x.id] = !inside || x.owner != who(r).ID
+	drop := make(map[int64]bool, len(l))
+	for _, id := range l {
+		drop[id] = true
 	}
-	return slices.DeleteFunc(slices.Clone(ids), func(id int64) bool { return no[id] })
+	return slices.DeleteFunc(slices.Clone(ids), func(id int64) bool { return drop[id] })
 }
 
 // cached tells the browser how to keep an answer. Nothing of a locked file is kept.
@@ -268,13 +280,27 @@ func (s *Server) closeLocked(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// ofOwner finds what someone sees in their locked album.
-func ofOwner(id int64) string {
-	return fmt.Sprintf(`f.locked = %d AND f.gone = 0 AND f.trashed = 0 AND f.hidden = %d AND f.kind < 3`, id, apartFrom)
+// ofOwner finds what someone sees in one of their private albums, or in their locked album with 0.
+func ofOwner(id, album int64) string {
+	return fmt.Sprintf(`f.locked = %d AND f.private = %d AND f.gone = 0 AND f.trashed = 0 AND f.hidden = %d AND f.kind < 3`, id, album, apartFrom)
+}
+
+// inside is ofOwner for the album in the address, which is the locked one if there is none.
+func (s *Server) inside(w http.ResponseWriter, r *http.Request) (string, error) {
+	if r.PathValue("id") == "" {
+		return ofOwner(who(r).ID, 0), nil
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	id, err := s.privateOf(r.Context(), number(r, "id"), who(r).ID)
+	return ofOwner(who(r).ID, id), err
 }
 
 func (s *Server) lockedFiles(w http.ResponseWriter, r *http.Request) {
-	b, err := s.build(r.Context(), ofOwner(who(r).ID))
+	var b pressed
+	in, err := s.inside(w, r)
+	if err == nil {
+		b, err = s.build(r.Context(), in)
+	}
 	if err != nil {
 		fail(w, err)
 		return
@@ -283,7 +309,11 @@ func (s *Server) lockedFiles(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) lockedDetails(w http.ResponseWriter, r *http.Request) {
-	b, err := s.detailsOf(r.Context(), ofOwner(who(r).ID))
+	var b pressed
+	in, err := s.inside(w, r)
+	if err == nil {
+		b, err = s.detailsOf(r.Context(), in)
+	}
 	if err != nil {
 		fail(w, err)
 		return
@@ -292,7 +322,11 @@ func (s *Server) lockedDetails(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) lockedSearch(w http.ResponseWriter, r *http.Request) {
-	ids, err := s.matching(r, `SELECT id, name || char(10) || label FROM files f WHERE `+ofOwner(who(r).ID)+` AND (name LIKE ?1 ESCAPE '\' OR label LIKE ?1 ESCAPE '\')`)
+	var ids []int64
+	in, err := s.inside(w, r)
+	if err == nil {
+		ids, err = s.matching(r, `SELECT id, name || char(10) || label FROM files f WHERE `+in+` AND (name LIKE ?1 ESCAPE '\' OR label LIKE ?1 ESCAPE '\')`)
+	}
 	if err != nil {
 		fail(w, err)
 		return
@@ -311,7 +345,7 @@ func (s *Server) addLocked(w http.ResponseWriter, r *http.Request) {
 	}
 	n := 0
 	if err == nil {
-		n, err = s.lock(context.WithoutCancel(r.Context()), who(r).ID, in.IDs)
+		n, err = s.lock(context.WithoutCancel(r.Context()), who(r).ID, 0, s.only(r, in.IDs, true))
 	}
 	if err != nil {
 		refuse(w, err)
@@ -323,11 +357,22 @@ func (s *Server) addLocked(w http.ResponseWriter, r *http.Request) {
 // originals adds what files took the place of, which waits in the trash.
 const originals = `UNION SELECT r.was FROM replaced r JOIN a ON r.file = a.id`
 
-// lock puts files in someone's locked album, with the copies made of them, and says how many
-// can be seen there. They are out of links from now on. Albums and tags keep them for later.
-func (s *Server) lock(ctx context.Context, owner int64, ids []int64) (n int, err error) {
+// lock puts files in someone's locked album, or a private one, with the copies made of them, and
+// says how many can be seen there. They are out of links from now on. Albums and tags keep them
+// for later. Files that are in another album of theirs go from there to this one.
+func (s *Server) lock(ctx context.Context, owner, album int64, ids []int64) (n int, err error) {
 	err = s.tx(ctx, func(tx *sql.Tx) error {
-		var all string
+		// It may have been removed meanwhile. The locked album is the safest place then.
+		if err := tx.QueryRow(`SELECT coalesce((SELECT id FROM private WHERE id = ? AND owner = ?), 0)`, album, owner).Scan(&album); err != nil {
+			return err
+		}
+		var all, own string
+		if err := tx.QueryRow(`SELECT json_group_array(f.id) FROM json_each(?) j JOIN files f ON f.id = j.value WHERE f.locked = ? AND f.private <> ? AND f.gone = 0`, pack(ids), owner, album).Scan(&own); err != nil {
+			return err
+		}
+		if err := s.together(tx, &own, owner); err != nil {
+			return err
+		}
 		if err := tx.QueryRow(`WITH RECURSIVE a (id) AS (
 				SELECT f.id FROM json_each(?) j JOIN files f ON f.id = j.value WHERE f.locked = 0 AND `+shown+`
 				UNION SELECT f.id FROM files f JOIN a ON f.source = a.id WHERE f.source > 0
@@ -342,7 +387,15 @@ func (s *Server) lock(ctx context.Context, owner int64, ids []int64) (n int, err
 		if err := tx.QueryRow(`SELECT count(*) FROM files f WHERE f.id IN (SELECT value FROM json_each(?)) AND `+shown, all).Scan(&n); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`UPDATE files SET locked = ?, hidden = hidden | ?, back = root || '/' || dir WHERE locked = 0 AND id IN (SELECT value FROM json_each(?))`, owner, apartFrom, all); err != nil {
+		if _, err := tx.Exec(`UPDATE files SET locked = ?, private = ?, hidden = hidden | ?, back = root || '/' || dir WHERE locked = 0 AND id IN (SELECT value FROM json_each(?))`, owner, album, apartFrom, all); err != nil {
+			return err
+		}
+		m := 0
+		if err := tx.QueryRow(`WITH moved AS (SELECT value AS id FROM json_each(?)) SELECT count(*) FROM files WHERE id IN (SELECT id FROM moved) AND hidden = ? AND trashed = 0`, own, apartFrom).Scan(&m); err != nil {
+			return err
+		}
+		n += m
+		if _, err := tx.Exec(`UPDATE files SET private = ? WHERE id IN (SELECT value FROM json_each(?))`, album, own); err != nil {
 			return err
 		}
 		_, err := tx.Exec(`DELETE FROM share_files WHERE file IN (SELECT value FROM json_each(?))`, all)
@@ -359,8 +412,18 @@ func (s *Server) lock(ctx context.Context, owner int64, ids []int64) (n int, err
 const moving = `SELECT m.id FROM files p JOIN files m ON m.root = p.root AND m.dir = p.dir AND m.kind = 2 AND m.hidden & 1 AND m.id IN (SELECT file FROM imported)
 	AND rtrim(m.name, replace(m.name, '.', '')) = rtrim(p.name, replace(p.name, '.', '')) WHERE p.kind = 1 AND p.id IN (SELECT value FROM json_each(?1))`
 
+// together adds to a list of locked files what belongs to them: what they took the place of, and
+// the moving parts of live photos.
+func (s *Server) together(tx *sql.Tx, ids *string, owner int64) error {
+	// What was locked together came from one folder, whether it has moved yet or not.
+	return tx.QueryRow(`WITH RECURSIVE a (id) AS (SELECT value FROM json_each(?1) `+originals+`)
+		SELECT json_group_array(id) FROM (SELECT a.id FROM a JOIN files f ON f.id = a.id WHERE f.locked = ?2 UNION
+			SELECT m.id FROM files p JOIN files m ON m.locked = p.locked AND m.back = p.back AND m.back <> '' AND m.kind = 2 AND m.hidden & 1
+				AND rtrim(m.name, replace(m.name, '.', '')) = rtrim(p.name, replace(p.name, '.', '')) WHERE p.locked = ?2 AND p.kind = 1 AND p.id IN (SELECT id FROM a))`, *ids, owner).Scan(ids)
+}
+
 func (s *Server) afterLocking(ctx context.Context) {
-	s.stale.Store(true)
+	s.changed()
 	if err := s.lightCopies(ctx); err != nil {
 		log.Printf("copies for links: %v", err)
 	}
@@ -374,32 +437,39 @@ func (s *Server) removeLocked(w http.ResponseWriter, r *http.Request) {
 	if !read(w, r, &in) {
 		return
 	}
-	ctx := context.WithoutCancel(r.Context())
-	n := 0
-	err := s.tx(ctx, func(tx *sql.Tx) error {
-		var all string
-		if err := tx.QueryRow(`WITH RECURSIVE a (id) AS (SELECT f.id FROM json_each(?) j JOIN files f ON f.id = j.value WHERE `+ofOwner(who(r).ID)+` `+originals+`)
-			SELECT json_group_array(id) FROM a`, pack(in.IDs)).Scan(&all); err != nil {
-			return err
-		}
-		// What was locked together came from one folder, whether it has moved yet or not.
-		if err := tx.QueryRow(`SELECT json_group_array(id) FROM (SELECT value AS id FROM json_each(?1) UNION
-			SELECT m.id FROM files p JOIN files m ON m.locked = p.locked AND m.back = p.back AND m.back <> '' AND m.kind = 2 AND m.hidden & 1
-				AND rtrim(m.name, replace(m.name, '.', '')) = rtrim(p.name, replace(p.name, '.', '')) WHERE p.kind = 1 AND p.id IN (SELECT value FROM json_each(?1)))`, all).Scan(&all); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`UPDATE files SET locked = 0, hidden = hidden & ~? WHERE locked = ? AND id IN (SELECT value FROM json_each(?))`, apartFrom, who(r).ID, all); err != nil {
-			return err
-		}
-		return tx.QueryRow(`SELECT count(*) FROM files f WHERE f.id IN (SELECT value FROM json_each(?)) AND `+shown, all).Scan(&n)
-	})
+	where, err := s.inside(w, r)
 	if err != nil {
+		fail(w, err)
+		return
+	}
+	n, ctx := 0, context.WithoutCancel(r.Context())
+	if err := s.tx(ctx, func(tx *sql.Tx) (err error) {
+		n, err = s.unlock(tx, who(r).ID, where+` AND f.id IN (SELECT value FROM json_each(?))`, pack(in.IDs))
+		return
+	}); err != nil {
 		fail(w, err)
 		return
 	}
 	s.afterLocking(ctx)
 	s.soon()
 	reply(w, map[string]any{"removed": n})
+}
+
+// unlock puts the files of someone that a query finds back in the library, and says how many
+// can be seen there.
+func (s *Server) unlock(tx *sql.Tx, owner int64, where string, args ...any) (n int, err error) {
+	var all string
+	if err = tx.QueryRow(`SELECT json_group_array(f.id) FROM files f WHERE `+where, args...).Scan(&all); err != nil {
+		return
+	}
+	if err = s.together(tx, &all, owner); err != nil {
+		return
+	}
+	if _, err = tx.Exec(`UPDATE files SET locked = 0, private = 0, hidden = hidden & ~? WHERE locked = ? AND id IN (SELECT value FROM json_each(?))`, apartFrom, owner, all); err != nil {
+		return
+	}
+	err = tx.QueryRow(`SELECT count(*) FROM files f WHERE f.id IN (SELECT value FROM json_each(?)) AND `+shown, all).Scan(&n)
+	return
 }
 
 // eraseLocked deletes locked files for good, as they cannot go to the trash that everyone sees.
@@ -410,8 +480,13 @@ func (s *Server) eraseLocked(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, ctx := who(r), context.WithoutCancel(r.Context())
+	where, err := s.inside(w, r)
+	if err != nil {
+		fail(w, err)
+		return
+	}
 	l, err := collect(ctx, s.Store.R, scanPlace, `WITH RECURSIVE a (id) AS (SELECT f.id FROM json_each(?) j JOIN files f ON f.id = j.value
-		WHERE `+ofOwner(u.ID)+` AND (? OR f.back = '') `+originals+`)
+		WHERE `+where+` AND (? OR f.back = '') `+originals+`)
 		SELECT id, root, dir, name FROM files WHERE locked = ? AND id IN (SELECT id FROM a)`, pack(in.IDs), u.Admin, u.ID)
 	if err != nil {
 		fail(w, err)
@@ -433,20 +508,21 @@ func (s *Server) eraseLocked(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) lockedRoot() string { return filepath.Join(s.Uploads, ".locked") }
 
-// keepLocked files something new in someone's locked album.
-func (s *Server) keepLocked(ctx context.Context, owner int64, tmp, name string, info meta.Info) (int64, error) {
+// keepLocked files something new in someone's locked album, or in a private one. If that was
+// removed meanwhile, the locked album is the safest place.
+func (s *Server) keepLocked(ctx context.Context, owner, album int64, tmp, name string, info meta.Info) (int64, error) {
 	s.making.Lock() // nobody gets a library with it while it is not locked yet
 	defer s.making.Unlock()
 	id, err := s.keepIn(ctx, s.lockedRoot(), store.Locked, tmp, fmt.Sprintf("%d/new-%s", owner, strings.ToLower(rand.Text()[:12])), name, info)
 	if err == nil {
-		_, err = s.Store.W.ExecContext(ctx, `UPDATE files SET locked = ?, hidden = ? WHERE id = ?`, owner, apartFrom, id)
+		_, err = s.Store.W.ExecContext(ctx, `UPDATE files SET locked = ?1, private = coalesce((SELECT id FROM private WHERE id = ?2 AND owner = ?1), 0), hidden = ?3 WHERE id = ?4`, owner, album, apartFrom, id)
 	}
 	return id, err
 }
 
-// ownerOf is who locked a file, or 0.
-func (s *Server) ownerOf(ctx context.Context, id int64) (owner int64, err error) {
-	err = s.Store.R.QueryRowContext(ctx, `SELECT locked FROM files WHERE id = ?`, id).Scan(&owner)
+// ownerOf is who locked a file, or 0, and which private album it is in.
+func (s *Server) ownerOf(ctx context.Context, id int64) (owner, album int64, err error) {
+	err = s.Store.R.QueryRowContext(ctx, `SELECT locked, private FROM files WHERE id = ?`, id).Scan(&owner, &album)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
@@ -547,7 +623,7 @@ func (s *Server) settleOne(ctx context.Context, i Item) error {
 	if i.Root == store.Locked {
 		os.Remove(filepath.Dir(from)) // empty now
 	}
-	s.stale.Store(true)
+	s.changed()
 	return nil
 }
 
@@ -598,7 +674,7 @@ func (s *Server) adopt(ctx context.Context) {
 				dir, files[0].Name(), fi.ModTime().UnixNano(), owner, apartFrom, id); err != nil {
 				log.Printf("locked file %d: %v", id, err)
 			}
-			s.stale.Store(true)
+			s.changed()
 		}
 	}
 	if strays > 0 {

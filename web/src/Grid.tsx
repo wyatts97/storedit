@@ -4,6 +4,7 @@ import { bytes, clock, dayHead, dayMark, dayName, files, monthName, original, pl
 import { CaretUpDownIcon, CopySimpleIcon, FileIcon, FolderIcon } from "./icons.tsx";
 import { GAP, HEADING, layout, moved, rowAt, rowOf, runEnd, type Layout } from "./layout.ts";
 import type { Top } from "./place.ts";
+import { slide } from "./slide.ts";
 import type { Heads } from "./sorting.ts";
 import { SIZES } from "./zoom.ts";
 
@@ -97,7 +98,7 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, zo
   }, [place]);
   const pinch = useRef<{ x: number; y: number } | null>(null); // between the fingers
   const last = useRef({ y: 0, at: 0, timer: 0, hover: 0, rest: 0, close: 0 });
-  const put = useRef(-1), before = useRef<Layout | null>(null); // where show left the list, and how it was laid out
+  const put = useRef(-1), before = useRef<{ l: Layout; lib: Library; place: string } | null>(null); // where show left the list, and how it was laid out
   const show = useRef((_: Top) => {});
   show.current = (t) => {
     const el = box.current, at = l ? l.order.indexOf(placeOf(lib, t.id)) : -1;
@@ -113,8 +114,9 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, zo
     return { id: lib.id[l.order[first]], off: y - l.top[rowOf(l, first)], y: el.scrollTop };
   };
   useLayoutEffect(() => {
-    const was = before.current, t = due.current;
-    before.current = l;
+    const old = before.current, was = old?.l, t = due.current;
+    before.current = l && { l, lib, place };
+    if (old && old.lib !== lib) setPlaying(-1); // it goes by its place in the library
     if (t && l && ready) {
       due.current = null;
       show.current(t);
@@ -128,6 +130,10 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, zo
         update();
       }
       pinch.current = null;
+    } else if (old && l && old.lib !== lib && old.place === place && old.l.width === l.width && old.l.target === l.target) { // files came or went
+      slide(box.current!, body.current!, old, { l, lib }, AHEAD, HEAD, !still.matches && !fast);
+      last.current.y = box.current!.scrollTop;
+      update();
     } else if (was && l && was.width !== l.width && was.order === l.order) { // another width gives every row above another height
       const t = seat.current(was);
       if (t) show.current(t);
@@ -176,6 +182,7 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, zo
 
   const clicked = useRef(-1000);
   // Keep the current picture in view when it is moved with the arrow keys.
+  const chosen = current < 0 ? 0 : lib.id[current]; // new files change its place in the library, not which one it is
   useEffect(() => {
     if (!l || current < 0 || performance.now() - clicked.current < 100) return; // what was clicked is in view
     const at = l.order.indexOf(current);
@@ -185,7 +192,7 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, zo
     else if (bottom > el.scrollTop + el.clientHeight - FOOT) el.scrollTop = bottom - el.clientHeight + FOOT;
     // Only when the choice changes: resizing must not make the page jump.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current]);
+  }, [chosen]);
 
   // One set of handlers for every picture.
   const tile = (e: React.SyntheticEvent) => {

@@ -258,7 +258,12 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	reply(w, map[string]any{"user": nil, "setup": n == 0})
+	var keys bool // whether to offer signing in with one
+	if err := s.Store.R.QueryRowContext(r.Context(), `SELECT EXISTS (SELECT 1 FROM passkeys)`).Scan(&keys); err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, map[string]any{"user": nil, "setup": n == 0, "passkeys": keys})
 }
 
 func (s *Server) people(ctx context.Context) (n int, err error) {
@@ -392,7 +397,7 @@ func addUser(ctx context.Context, st *store.Store, name, password string, admin,
 	return u, err
 }
 
-// ResetPassword gives an account a new random password and signs it out everywhere.
+// ResetPassword gives an account a new random password and signs it out everywhere. Its passkeys go as well.
 func ResetPassword(ctx context.Context, st *store.Store, name string) (string, error) {
 	p := strings.ToLower(rand.Text()[:16])
 	var id int64
@@ -401,7 +406,7 @@ func ResetPassword(ctx context.Context, st *store.Store, name string) (string, e
 		return "", fmt.Errorf("there is no account called %q", name)
 	}
 	if err == nil {
-		_, err = st.W.ExecContext(ctx, `DELETE FROM sessions WHERE user = ?`, id)
+		_, err = st.W.ExecContext(ctx, `DELETE FROM sessions WHERE user = ?1; DELETE FROM passkeys WHERE user = ?1`, id)
 	}
 	return p, err
 }
@@ -422,16 +427,22 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.guess(w, r, "Your current password is not right.", func() bool { return matches(in.Old, saved) }) {
-		s.setPassword(w, r, u.ID, in.New)
+		s.setPassword(w, r, u.ID, in.New, false)
 	}
 }
 
-// setPassword also signs the account out everywhere but here.
-func (s *Server) setPassword(w http.ResponseWriter, r *http.Request, id int64, password string) {
+// setPassword also signs the account out everywhere but here. When an admin does it for someone,
+// their passkeys go too, as it may be because someone else got in.
+func (s *Server) setPassword(w http.ResponseWriter, r *http.Request, id int64, password string, reset bool) {
 	here := thisOne(r)
 	err := s.tx(r.Context(), func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`UPDATE users SET pass = ? WHERE id = ?`, newHash(password), id); err != nil {
 			return err
+		}
+		if reset {
+			if _, err := tx.Exec(`DELETE FROM passkeys WHERE user = ?`, id); err != nil {
+				return err
+			}
 		}
 		_, err := tx.Exec(`DELETE FROM sessions WHERE user = ? AND hash <> ?`, id, here[:])
 		return err
@@ -477,8 +488,12 @@ func (s *Server) removePerson(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	if len(l) > 0 && r.FormValue("locked") != "delete" { // nobody else can open their locked album
-		http.Error(w, "This person has files in a locked album. Removing the account deletes those for good.", http.StatusConflict)
+	if len(l) > 0 && r.FormValue("locked") != "delete" { // nobody else can see them
+		http.Error(w, "This person has files in a private or locked album. Removing the account deletes those for good.", http.StatusConflict)
+		return
+	}
+	if err := s.dropUploads(ctx, `user = ?`, id); err != nil {
+		fail(w, err)
 		return
 	}
 	res, err := s.Store.W.ExecContext(ctx, `DELETE FROM users WHERE id = ? AND `+adminLeft, id, id)
@@ -609,5 +624,5 @@ func (s *Server) resetPerson(w http.ResponseWriter, r *http.Request) {
 		refuse(w, err)
 		return
 	}
-	s.setPassword(w, r, number(r, "id"), in.Password)
+	s.setPassword(w, r, number(r, "id"), in.Password, true)
 }

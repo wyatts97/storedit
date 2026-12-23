@@ -27,7 +27,7 @@ export function toView(hash: string): View {
     const of = rest.map(decodeURIComponent).join("/");
     if (at === "folder" && of) return { at, folder: of };
     if (at === "automatic" && of) return { at, name: of };
-    if ((at === "albums" || at === "tags") && Number(of) > 0) return { at, id: Number(of), name: "" };
+    if ((at === "albums" || at === "tags" || at === "private") && Number(of) > 0) return { at, id: Number(of), name: "" };
   } catch { /* not one of ours */ }
   return { at: "all" };
 }

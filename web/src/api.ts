@@ -49,6 +49,11 @@ export interface Rule { id: number; kind: 1 | 2; over: number; make: Conversion 
 /** A share link. Waiting lists the videos that are still being made ready. */
 export interface Share { id: number; url: string; name: string; title: string; album: number; locked: boolean; ends: number; originals: boolean; by: string; made: number; views: number; count: number; first: number; waiting: number[]; /** Whether this person may change it. */ mine: boolean }
 export interface Terms { name?: string; password?: string; ends?: number; originals?: boolean }
+/** A link others send files with. They go to the library and album, or only to a private album. Into is the name of either. Most is in bytes, 0 for no limit. Files and bytes are what arrived. */
+export interface Inlet { id: number; url: string; name: string; album: number; private: number; into: string; locked: boolean; ends: number; most: number; by: string; made: number; files: number; bytes: number; last: number; /** Whether this person made it. */ mine: boolean }
+export interface InletTerms { name?: string; password?: string; ends?: number; most?: number; album?: number; private?: number }
+/** What a passkey was made on, and the address it works at. */
+export interface Passkey { id: number; name: string; site: string; made: number; used: number }
 /** Something the server is making. Progress goes from 0 to 1 and is -1 while waiting. */
 export interface Job { id: number; kind: "edit" | "copy" | "join" | "convert" | "compress" | "share" | "standin" | "studio"; file: number; edit: number; name: string; error?: string; progress: number; /** quick: frozen while a quick job runs. same: waits until its own video is compressed. */ held?: "quick" | "same" }
 /** Waiting counts every job that has not failed. Only the first few are listed. Made goes up with each one that ends. */
@@ -69,7 +74,7 @@ export interface Item {
   source: Related | null; copies: Related[];
   /** When it is deleted from the trash by itself, or 0. */
   until: number; /** Whether someone set its date. */ dated: boolean;
-  /** Whether it is in the locked album of whoever asks. */
+  /** Whether it is in the locked or a private album of whoever asks. dir is then the name of that. */
   locked: boolean;
 }
 /** What only the file itself says. size is of an edited video, bits are a second, and taken is on the clock where it was taken, or 0. */
@@ -91,7 +96,7 @@ export interface Imported {
 }
 export interface Importing { running: boolean; step: string; done: number; total: number; bytes: number; totalBytes: number; result?: Imported; error?: string }
 export type Layout = "month" | "year" | "day" | "none";
-export interface Session { user: User | null; setup?: boolean }
+export interface Session { user: User | null; setup?: boolean; /** Whether anyone has one. */ passkeys?: boolean }
 
 /** What a request ends with when it fails. status is missing if there was no answer. */
 export type Failed = Error & { status?: number };
@@ -117,9 +122,15 @@ const run = async (method: string, url: string, body?: unknown): Promise<void> =
 
 /** Albums and tags work the same way. */
 export type Kind = "albums" | "tags";
+/** So do private albums, as far as their names go. */
+export type Shelf = Kind | "private";
+/** Where files are kept that only one person sees: the locked album, or a private one by its number. */
+export type Apart = "locked" | `private/${number}`;
 
 /** The date of a file before it was changed. own is the one the file itself gives, or null if it was still shown. */
 export interface Dated { id: number; taken: number; own: number | null }
+
+let held: { tag: string; lib: Library } | null = null; // the library as it was last fetched
 
 /** Copies of the database, newest first. error: why the last try failed. */
 export interface Copies { copies: { name: string; made: number; size: number; why: "" | "update" | "restore" }[]; error?: string }
@@ -135,6 +146,13 @@ export const api = {
   /** Fails with 409 if they have locked files, unless those may go too. */
   removePerson: (id: number, locked = false) => run("DELETE", `/api/people/${id}${locked ? "?locked=delete" : ""}`),
   changePerson: (id: number, name: string, admin: boolean) => run("PATCH", `/api/people/${id}`, { name, admin }),
+  /** What signing in with a passkey starts with. */
+  passkeyStart: () => post<{ challenge: string }>("/api/passkey/start"),
+  passkeyIn: (answer: object) => post<Session>("/api/passkey", answer),
+  passkeys: () => get<Passkey[]>("/api/passkeys"),
+  newPasskey: (password: string) => post<{ challenge: string; user: string; have: string[] }>("/api/passkeys/start", { password }),
+  addPasskey: (answer: object) => run("POST", "/api/passkeys", answer),
+  removePasskey: (id: number) => run("DELETE", `/api/passkeys/${id}`),
   devices: () => get<Device[]>("/api/devices"),
   /** Signs out one device, or all but this one. */
   removeDevice: (id?: string) => run("DELETE", id ? `/api/devices/${id}` : "/api/devices"),
@@ -148,7 +166,12 @@ export const api = {
   library: async () => {
     // index.html asks for this early. An answer from before signing in is thrown away.
     const early = await fetch("/api/library").catch(() => null);
-    return early?.ok ? (early.json() as Promise<Library>) : get<Library>("/api/library");
+    if (!early?.ok) return get<Library>("/api/library");
+    const tag = early.headers.get("ETag") ?? "";
+    if (held && tag && held.tag === tag) { void early.body?.cancel(); return held.lib; } // the same object, so nothing is drawn again
+    const lib = (await early.json()) as Library;
+    held = tag ? { tag, lib } : null;
+    return lib;
   },
   trashed: () => get<Library>("/api/trash"),
   details: () => get<Details>("/api/library/details"),
@@ -199,6 +222,10 @@ export const api = {
   share: (s: Terms & { ids?: number[]; album?: number }) => post<Share>("/api/shares", s),
   changeShare: (id: number, t: Terms) => call("PATCH", `/api/shares/${id}`, t).then((r) => r.json() as Promise<Share>),
   removeShare: (id: number) => run("DELETE", `/api/shares/${id}`),
+  inlets: () => get<Inlet[]>("/api/inlets"),
+  addInlet: (t: InletTerms) => post<Inlet>("/api/inlets", t),
+  changeInlet: (id: number, t: InletTerms) => call("PATCH", `/api/inlets/${id}`, t).then((r) => r.json() as Promise<Inlet>),
+  removeInlet: (id: number) => run("DELETE", `/api/inlets/${id}`),
   dropJob: (id: number) => run("DELETE", `/api/jobs/${id}`),
 
   locked: () => get<{ pin: boolean; open: boolean }>("/api/locked"),
@@ -207,23 +234,26 @@ export const api = {
   stayOpen: () => run("PUT", "/api/locked/open"),
   /** Also gets there while the page is closing. If not, the server closes it by itself. */
   closeLocked: () => void fetch("/api/locked/open", { method: "DELETE", keepalive: true }).catch(() => {}),
-  lockedFiles: () => get<Library>("/api/locked/files"),
-  lockedDetails: () => get<Details>("/api/locked/details"),
-  lockedSearch: (q: string, s?: AbortSignal) => get<number[]>(`/api/locked/search?q=${encodeURIComponent(q)}`, s),
+  filesIn: (at: Apart, s?: AbortSignal) => get<Library>(`/api/${at}/files`, s),
+  detailsIn: (at: Apart) => get<Details>(`/api/${at}/details`),
+  searchIn: (at: Apart, q: string, s?: AbortSignal) => get<number[]>(`/api/${at}/search?q=${encodeURIComponent(q)}`, s),
   /** The answer counts the copies made from them too. */
   lock: (ids: number[]) => post<{ locked: number }>("/api/locked/add", { ids }),
-  unlock: (ids: number[]) => post<{ removed: number }>("/api/locked/remove", { ids }),
-  eraseLocked: (ids: number[]) => post<{ deleted: number }>("/api/locked/delete", { ids }),
+  /** Moves files into a private album. A name that is new makes one. */
+  hide: (to: { id: number } | { name: string }, ids: number[]) => post<Group & { moved: number }>("/api/private", { ...to, ids }),
+  /** Back to the library. */
+  takeOut: (at: Apart, ids: number[]) => post<{ removed: number }>(`/api/${at}/remove`, { ids }),
+  eraseIn: (at: Apart, ids: number[]) => post<{ deleted: number }>(`/api/${at}/delete`, { ids }),
 
-  groups: (kind: Kind) => get<Group[]>(`/api/${kind}`),
+  groups: (kind: Shelf) => get<Group[]>(`/api/${kind}`),
   automatic: () => get<Automatic>("/api/automatic"),
   setAutomatic: (on: boolean) => run("PUT", "/api/automatic", { on }),
   automaticFiles: (name: string, s?: AbortSignal) => get<number[]>(`/api/automatic/${encodeURIComponent(name)}/files`, s),
   members: (kind: Kind, id: number, s?: AbortSignal) => get<number[]>(`/api/${kind}/${id}/files`, s),
   put: (kind: Kind, name: string, ids: number[] = []) => post<Group>(`/api/${kind}`, { name, ids }),
   take: (kind: Kind, id: number, ids: number[]) => run("POST", `/api/${kind}/${id}/remove`, { ids }),
-  rename: (kind: Kind, id: number, name: string) => run("PATCH", `/api/${kind}/${id}`, { name }),
-  remove: (kind: Kind, id: number) => run("DELETE", `/api/${kind}/${id}`),
+  rename: (kind: Shelf, id: number, name: string) => run("PATCH", `/api/${kind}/${id}`, { name }),
+  remove: (kind: Shelf, id: number) => run("DELETE", `/api/${kind}/${id}`),
 
   favourites: () => get<number[]>("/api/favourites"),
   favourite: (ids: number[], on: boolean) => run("POST", `/api/favourites/${on ? "add" : "remove"}`, { ids }),
@@ -273,6 +303,8 @@ const month = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC"
 export const monthName = (t: number) => month.format(t * 1000);
 const short = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 export const dayShort = (t: number) => short.format(t * 1000);
+/** The day of a moment, on the clock here. Pictures keep the clock of where they were taken instead. */
+export const dayHere = (t: number) => dayShort(t - new Date(t * 1000).getTimezoneOffset() * 60);
 export const clock = (s: number) => {
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(Math.floor(s % 60)).padStart(2, "0");
   return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`;

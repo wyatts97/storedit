@@ -28,7 +28,7 @@ export async function load() {
   if (!now.open) return;
   const n = ++turn;
   try {
-    const lib = await api.lockedFiles();
+    const lib = await api.filesIn("locked");
     if (n === turn && now.open) set({ lib, why: "" });
   } catch (e) {
     if (n !== turn || !now.open) return;

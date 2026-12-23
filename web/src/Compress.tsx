@@ -23,7 +23,7 @@ const names: Record<Page, string> = { quality: "Quality", video: "Video", pictur
 const icons: Record<Page, FC<SVGProps<SVGSVGElement>>> = { quality: SlidersHorizontalIcon, video: FilmStripIcon, picture: FrameCornersIcon, audio: SpeakerHighIcon, other: DotsThreeIcon, photos: ImagesIcon };
 
 /** A menu with its settings beside it, as in Settings. On a phone the files and the quality are above the menu. An estimate is only made when asked for. */
-export default function Compress({ ids, lib, encoder, cards, paced, phone, locked, onStarted, onClose }: { ids: number[]; /** In the locked album, where the originals always stay. */ locked: boolean; phone: boolean; lib: Library; encoder?: string; cards?: string[]; paced?: boolean; onStarted: () => void; onClose: () => void }) {
+export default function Compress({ ids, lib, encoder, cards, paced, phone, locked, onStarted, onClose }: { ids: number[]; /** In the locked or a private album, where the originals always stay. */ locked: boolean; phone: boolean; lib: Library; encoder?: string; cards?: string[]; paced?: boolean; onStarted: () => void; onClose: () => void }) {
   const [l, setL] = useState(ids);
   const [s, setS] = useState<Settings>(() => { const s = lastSettings(); return encoder ? s : { ...s, video: change(s.video, { processor: true }) }; });
   const [known, setKnown] = useState<ReadonlyMap<number, { name: string; size: number }>>(new Map());

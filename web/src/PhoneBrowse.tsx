@@ -14,17 +14,17 @@ export default function PhoneBrowse({ what, more, onClose, ...lists }: ListsProp
   const [section, setSection] = useState<Section>(lists.view.at === "tags" || lists.view.at === "automatic" ? "tags" : lists.view.at === "folder" ? "folders" : "albums");
   const then = (f: () => void) => () => { setOpen(false); f(); };
   return (
-    <Sheet open={open} onOpen={setOpen} onGone={onClose} label={what === "lists" ? "Albums, folders and tags" : what === "links" ? "Shared links" : "More"}>
+    <Sheet open={open} onOpen={setOpen} onGone={onClose} label={what === "lists" ? "Albums, folders and tags" : what === "links" ? "Links" : "More"}>
       {what === "lists" ? (
         <>
           <Switch label="List" value={section} onChange={(v) => setSection(v as Section)} items={[["albums", "Albums"], ["folders", "Folders"], ["tags", "Tags"]]} />
-          <List section={section} {...lists} onGo={(v) => { setOpen(false); lists.onGo(v); }} />
+          <List section={section} {...lists} onGo={(v) => { setOpen(false); lists.onGo(v); }} onPrivate={then(lists.onPrivate)} />
         </>
-      ) : what === "links" ? <><h2>Shared links</h2><List section="links" {...lists} onLink={(x) => { setOpen(false); lists.onLink(x); }} /></> : (
+      ) : what === "links" ? <><h2>Links</h2><List section="links" {...lists} onLink={(x) => { setOpen(false); lists.onLink(x); }} onInlet={(x) => { setOpen(false); lists.onInlet(x); }} /></> : (
         <div className="list">
           <button className="item" onClick={then(more.onSelect)}><ListChecksIcon /><span>Select files</span></button>
           <button className="item" onClick={then(more.onBackup)}><UploadSimpleIcon /><span>Back up this phone</span></button>
-          <button className="item" onClick={more.onLinks}><LinkIcon /><span>Shared links</span></button>
+          <button className="item" onClick={more.onLinks}><LinkIcon /><span>Links</span></button>
           <button className="item" aria-current={lists.view.at === "locked" || undefined} onClick={then(() => lists.onGo({ at: "locked" }))}><LockIcon /><span>Locked album</span></button>
           <button className="item" aria-current={lists.view.at === "trash" || undefined} onClick={then(() => lists.onGo({ at: "trash" }))}><TrashIcon /><span>Trash</span><small>{more.trash || ""}</small></button>
           <button className="item" onClick={then(more.onSettings)}><GearIcon /><span>Settings</span></button>

@@ -115,7 +115,7 @@ func (s *Server) setDates(w http.ResponseWriter, r *http.Request) {
 		refuse(w, err)
 		return
 	}
-	s.stale.Store(true)
+	s.changed()
 	reply(w, map[string]any{"changed": len(before), "missed": missed, "before": before})
 }
 
@@ -145,7 +145,7 @@ func (s *Server) putDatesBack(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	s.stale.Store(true)
+	s.changed()
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -33,7 +33,7 @@ var pages = template.Must(template.New("").Funcs(template.FuncMap{"clock": clock
 // pageVersion is part of the addresses of the page's style and script.
 var pageVersion = func() string {
 	h := sha256.New()
-	for _, n := range []string{"page/share.css", "page/share.js"} {
+	for _, n := range []string{"page/share.css", "page/share.js", "page/upload.js"} {
 		b, _ := pageFiles.ReadFile(n)
 		h.Write(b)
 	}
@@ -53,9 +53,14 @@ func (s *Server) public(mux *http.ServeMux) {
 	mux.HandleFunc("GET /s/{token}", s.openShare)
 	mux.HandleFunc("POST /s/{token}", s.unlockShare)
 	mux.HandleFunc("GET /s/{token}/{id}/{what}", s.shareFile)
+	mux.HandleFunc("GET /u/{token}", s.openInlet)
+	mux.HandleFunc("POST /u/{token}", s.unlockInlet)
+	mux.HandleFunc("POST /u/{token}/files", s.inletStart)
+	mux.HandleFunc("PATCH /u/{token}/files/{id}", s.inletSend)
+	mux.HandleFunc("DELETE /u/{token}/files/{id}", s.inletCancel)
 	mux.HandleFunc("GET /s/page/{name}", func(w http.ResponseWriter, r *http.Request) {
 		n := r.PathValue("name")
-		if n != "share.css" && n != "share.js" {
+		if n != "share.css" && n != "share.js" && n != "upload.js" {
 			http.NotFound(w, r)
 			return
 		}
@@ -82,15 +87,22 @@ func (s *Server) findShare(r *http.Request) (share, error) {
 	return l[0], nil
 }
 
+// visit is a link as far as its password goes.
+type visit struct{ path, token, pass string }
+
+func (x share) visit() visit { return visit{"/s/" + x.Token, x.Token, x.pass} }
+
+func (x share) open(r *http.Request) bool { return x.visit().open(r) }
+
 // key is what the browser keeps after the right password. It stops working when
 // the password changes.
-func (x share) key() string {
+func (x visit) key() string {
 	m := hmac.New(sha256.New, []byte(x.pass))
-	m.Write([]byte(x.Token))
+	m.Write([]byte(x.token))
 	return hex.EncodeToString(m.Sum(nil))
 }
 
-func (x share) open(r *http.Request) bool {
+func (x visit) open(r *http.Request) bool {
 	if x.pass == "" {
 		return true
 	}
@@ -270,19 +282,23 @@ func (s *Server) unlockShare(w http.ResponseWriter, r *http.Request) {
 		s.ended(w, r, err)
 		return
 	}
+	s.unlockVisit(w, r, x.visit())
+}
+
+func (s *Server) unlockVisit(w http.ResponseWriter, r *http.Request, x visit) {
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 	password := r.PostFormValue("password")
 	if x.pass != "" {
 		// guess answers in plain text when it refuses; visitors get the page back instead.
 		no := &quietly{head: http.Header{}}
 		if !s.guess(no, r, "That password is not right. Try again.", func() bool { return matches(password, x.pass) }) {
-			s.page(w, r, no.status, "locked.html", page{Path: "/s/" + x.Token, Title: "Password needed", Wrong: strings.TrimSpace(no.text.String())})
+			s.page(w, r, no.status, "locked.html", page{Path: x.path, Title: "Password needed", Wrong: strings.TrimSpace(no.text.String())})
 			return
 		}
-		http.SetCookie(w, &http.Cookie{Name: "share", Value: x.key(), Path: "/s/" + x.Token, HttpOnly: true, Secure: secureVisit(r),
+		http.SetCookie(w, &http.Cookie{Name: "share", Value: x.key(), Path: x.path, HttpOnly: true, Secure: secureVisit(r),
 			SameSite: http.SameSiteLaxMode, MaxAge: 30 * 24 * 3600})
 	}
-	http.Redirect(w, r, "/s/"+x.Token, http.StatusSeeOther)
+	http.Redirect(w, r, x.path, http.StatusSeeOther)
 }
 
 // quietly keeps an answer instead of sending it.

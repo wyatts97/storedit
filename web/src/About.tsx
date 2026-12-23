@@ -39,7 +39,7 @@ export function About({ lib, i, item, facts, short, onDate }: { lib: Library; i:
       {video && lib.d[i] > 0 && <><dt>Length</dt><dd>{clock(lib.d[i] / 10)}</dd></>}
       {video && (!facts || facts.bits > 0) && <><dt>Bitrate</dt><dd>{facts ? rate(facts.bits) : "\u00a0"}</dd></>}
       <dt>Taken</dt><dd className="taken"><span>{day(at || lib.t[i])}{time && `, ${time}`}</span>{onDate && <Button look="small icon" aria-label="Change the date" title="Change the date" onClick={onDate}><PencilSimpleIcon /></Button>}</dd>
-      <dt>Folder</dt><dd>{item?.locked ? "Locked album" : lib.dirs[lib.f[i]] || "Top folder"}</dd>
+      <dt>Folder</dt><dd>{item?.locked ? item.dir : lib.dirs[lib.f[i]] || "Top folder"}</dd>
       {facts?.camera && <><dt>Camera</dt><dd>{facts.camera}</dd></>}
     </dl>
   );
@@ -53,7 +53,7 @@ export const marked = () => { const s = getSelection(); return !!s && !s.isColla
 /** A card beside the picture the mouse rests on. The mouse can go onto it, to copy the name or press a tag. Keys and scrolling close it. */
 export function Card({ lib, i, box, tags, onTag, onAutomatic, onStay, onLeave, onWheel, onClose }: {
   lib: Library; i: number; box: DOMRect;
-  /** Whether tags belong here, which they do not in the trash and the locked album. */
+  /** Whether tags belong here, which they do not in the trash and in private albums. */
   tags: boolean;
   onTag: (g: Group) => void; onAutomatic: (name: string) => void;
   /** The mouse came onto it, and left it. */

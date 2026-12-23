@@ -53,24 +53,26 @@ type Server struct {
 	scanMu  sync.Mutex
 	busy    atomic.Bool
 	found   atomic.Int64 // files seen by the scan now running
-	stale   atomic.Bool  // the library changed since it was last put together
+	stale   atomic.Bool  // the library changed since it was last put together. Set by changed
 	making  sync.Mutex
 	filling atomic.Bool
 
-	auth      auth
-	work      worker
-	waves     sync.Mutex
-	receiving sync.Map // uploads with a piece on its way
-	immich    importing
-	twins     duplicates
-	working   working
-	trying    sync.Mutex // one trial of compression at a time
-	finishing sync.Mutex // one edit is finalized at a time
-	learning  learning
-	copying   copying
-	zips      zips
-	rest      resting
-	locks     locking
+	auth       auth
+	work       worker
+	waves      sync.Mutex
+	receiving  sync.Map // uploads with a piece on its way
+	immich     importing
+	twins      duplicates
+	working    working
+	trying     sync.Mutex // one trial of compression at a time
+	finishing  sync.Mutex // one edit is finalized at a time
+	learning   learning
+	copying    copying
+	zips       zips
+	rest       resting
+	locks      locking
+	challenges challenges
+	live       living
 
 	allDetails kept[pressed]
 	allTrash   kept[pressed]
@@ -131,7 +133,12 @@ func (s *Server) Rescan(ctx context.Context) error {
 		s.last, s.checked = res, time.Now()
 	}
 	s.mu.Unlock()
-	return errors.Join(failed, s.Reload(ctx))
+	was := s.tag()
+	err := s.Reload(ctx)
+	if s.tag() != was { // the scan found something
+		s.live.tell()
+	}
+	return errors.Join(failed, err)
 }
 
 // Prepare makes missing thumbnails and looks for duplicates in the background.
@@ -156,6 +163,12 @@ func (s *Server) Prepare(ctx context.Context) {
 		log.Printf("made %d thumbnails in %v", n, time.Since(start).Round(time.Second))
 	}
 	s.seek(ctx, true) // from the thumbnails
+}
+
+func (s *Server) tag() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.library.etag
 }
 
 // Reload puts the library together again for the next visitor.
@@ -235,11 +248,13 @@ func shownDir(root int, dir string) string {
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	// Everything under /api needs a signed-in person, except these four.
+	// Everything under /api needs a signed-in person, except these six.
 	mux.HandleFunc("GET /api/session", s.session)
 	mux.HandleFunc("POST /api/session", s.login)
 	mux.HandleFunc("DELETE /api/session", s.logout)
 	mux.HandleFunc("POST /api/setup", s.setup)
+	mux.HandleFunc("POST /api/passkey/start", s.passkeyStart)
+	mux.HandleFunc("POST /api/passkey", s.passkeyIn)
 	for path, h := range s.routes() {
 		mux.HandleFunc(path, h)
 	}
@@ -294,6 +309,7 @@ func (s *Server) Settle(most time.Duration) bool {
 func (s *Server) routes() map[string]http.HandlerFunc {
 	m, a := s.member, s.admin
 	return map[string]http.HandlerFunc{
+		"GET /api/live":             m(s.listen),
 		"GET /api/library":          m(s.getLibrary),
 		"GET /api/trash":            m(s.getTrash),
 		"GET /api/library/details":  m(s.details),
@@ -337,6 +353,11 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"PATCH /api/shares/{id}":  m(s.changeShare),
 		"DELETE /api/shares/{id}": m(s.removeShare),
 
+		"GET /api/inlets":         m(s.listInlets),
+		"POST /api/inlets":        m(s.addInlet),
+		"PATCH /api/inlets/{id}":  m(s.changeInlet),
+		"DELETE /api/inlets/{id}": m(s.removeInlet),
+
 		"GET /api/locked":         m(s.lockedState),
 		"PUT /api/locked/pin":     m(s.setPIN),
 		"POST /api/locked/open":   m(s.openLocked),
@@ -348,6 +369,16 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"POST /api/locked/add":    m(s.addLocked),
 		"POST /api/locked/remove": s.opened(s.removeLocked),
 		"POST /api/locked/delete": s.opened(s.eraseLocked),
+
+		"GET /api/private":              m(s.privateAlbums),
+		"POST /api/private":             m(s.putPrivate),
+		"PATCH /api/private/{id}":       m(s.renamePrivate),
+		"DELETE /api/private/{id}":      m(s.removePrivate),
+		"GET /api/private/{id}/files":   m(s.lockedFiles),
+		"GET /api/private/{id}/details": m(s.lockedDetails),
+		"GET /api/private/{id}/search":  m(s.lockedSearch),
+		"POST /api/private/{id}/remove": m(s.removeLocked),
+		"POST /api/private/{id}/delete": m(s.eraseLocked),
 
 		"POST /api/uploads":        m(s.startUpload),
 		"POST /api/uploads/have":   m(s.haveUploads),
@@ -398,6 +429,10 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"POST /api/studio/picture":  m(s.savePicture),
 
 		"PUT /api/password":             m(s.changePassword),
+		"GET /api/passkeys":             m(s.listPasskeys),
+		"POST /api/passkeys/start":      m(s.newPasskey),
+		"POST /api/passkeys":            m(s.addPasskey),
+		"DELETE /api/passkeys/{id}":     m(s.removePasskey),
 		"GET /api/devices":              m(s.listDevices),
 		"DELETE /api/devices":           m(s.removeDevice),
 		"DELETE /api/devices/{id}":      m(s.removeDevice),
@@ -619,7 +654,8 @@ type Item struct {
 	body, ext string // what the edit is, and the kind of file a made video is
 	ew, eh    int
 	edur      int64
-	locked    int64 // whose locked album it is in, or 0
+	locked    int64 // whose locked or private album it is in, or 0
+	private   int64 // which private album, or 0 for the locked one
 }
 
 var types = map[string]string{".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".mkv": "video/x-matroska", ".webm": "video/webm",
@@ -627,10 +663,10 @@ var types = map[string]string{".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": 
 	".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".wav": "audio/wav", ".flac": "audio/flac", ".ogg": "audio/ogg", ".opus": "audio/ogg"}
 
 const items = `SELECT f.id, f.root, f.dir, f.name, coalesce(nullif(f.label, ''), f.name), f.size, f.mtime, f.kind, f.w, f.h, f.orient, f.dur, f.taken, f.edit,
-	coalesce(e.body, ''), coalesce(e.ext, ''), coalesce(e.w, 0), coalesce(e.h, 0), coalesce(e.dur, 0), f.locked FROM files f LEFT JOIN edits e ON e.id = f.edit`
+	coalesce(e.body, ''), coalesce(e.ext, ''), coalesce(e.w, 0), coalesce(e.h, 0), coalesce(e.dur, 0), f.locked, f.private FROM files f LEFT JOIN edits e ON e.id = f.edit`
 
 func scanItem(rows *sql.Rows) (i Item, err error) {
-	err = rows.Scan(&i.ID, &i.Root, &i.Dir, &i.disk, &i.Name, &i.Size, &i.MTime, &i.Kind, &i.W, &i.H, &i.Orient, &i.Dur, &i.Taken, &i.Edit, &i.body, &i.ext, &i.ew, &i.eh, &i.edur, &i.locked)
+	err = rows.Scan(&i.ID, &i.Root, &i.Dir, &i.disk, &i.Name, &i.Size, &i.MTime, &i.Kind, &i.W, &i.H, &i.Orient, &i.Dur, &i.Taken, &i.Edit, &i.body, &i.ext, &i.ew, &i.eh, &i.edur, &i.locked, &i.private)
 	i.Type = typeOf(filepath.Ext(i.Name))
 	return
 }
@@ -741,6 +777,9 @@ func (s *Server) item(w http.ResponseWriter, r *http.Request) {
 		out.Dir = "Locked album"
 	}
 	db, ctx := s.Store.R, r.Context()
+	if i.private > 0 {
+		db.QueryRowContext(ctx, `SELECT name FROM private WHERE id = ?`, i.private).Scan(&out.Dir)
+	}
 	if err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM favourites WHERE user = ? AND file = ?)`, who(r).ID, i.ID).Scan(&out.Favourite); err == nil {
 		out.Albums, err = collect(ctx, db, scanGroup, `SELECT a.id, a.name, 0 FROM album_files x JOIN albums a ON a.id = x.album WHERE x.file = ? ORDER BY a.name`, i.ID)
 	}

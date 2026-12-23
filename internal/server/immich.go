@@ -687,7 +687,7 @@ func (s *Server) runImport(ctx context.Context, im *immich, user int64) (*import
 	if err != nil {
 		return res, err
 	}
-	s.stale.Store(true)
+	s.changed()
 	s.ring() // a rule may be about the new files
 	s.soon()
 	return res, s.Reload(ctx)
@@ -706,7 +706,7 @@ func (s *Server) importOne(ctx context.Context, im *immich, a immichAsset, parti
 	if err != nil {
 		return 0, false, err
 	}
-	if id, err = s.same(ctx, tmp, fi.Size(), 0); err != nil {
+	if id, err = s.same(ctx, tmp, fi.Size(), `locked = 0`); err != nil {
 		return 0, false, err
 	}
 	if id == 0 {

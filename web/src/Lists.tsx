@@ -1,19 +1,23 @@
 import { createTreeCollection, TreeView } from "@ark-ui/react/tree-view";
-import { CaretRightIcon, FilmStripIcon, FolderIcon, FolderStarIcon, LockIcon, PaintBrushIcon, PlusIcon, TagIcon } from "./icons.tsx";
+import { CaretRightIcon, EyeSlashIcon, FilmStripIcon, FolderIcon, FolderStarIcon, LockIcon, PaintBrushIcon, PlusIcon, TagIcon, UploadSimpleIcon } from "./icons.tsx";
 import { useEffect, useMemo, useState } from "react";
-import { api, dayShort, files, type Automatic, type Group, type Kind, type Library, type Project, type Share } from "./api.ts";
+import { api, bytes, dayHere, files, type Automatic, type Group, type Inlet, type Kind, type Library, type Project, type Share, type Shelf } from "./api.ts";
 import type { View } from "./App.tsx";
 import { Button, Lost } from "./ui.tsx";
 
 export type Section = Kind | "folders" | "studio" | "links";
 export interface ListsProps {
   view: View;
-  groups: Record<Kind, Group[]>;
+  groups: Record<Shelf, Group[]>;
   automatic: Automatic | null;
   lib: Library | null;
   projects: Project[];
   onGo: (v: View) => void;
   onLink: (x: Share) => void;
+  /** Opens an upload link, or makes one. */
+  onInlet: (x?: Inlet) => void;
+  /** Makes a private album. */
+  onPrivate: () => void;
 }
 
 /** The albums, folders, tags or studio projects to choose from. */
@@ -23,6 +27,12 @@ export function List({ section, ...p }: ListsProps & { section: Section }) {
   if (section === "links") return <Links {...p} />;
   // The headers are only needed when there are tags of both sorts to tell apart.
   if (section === "tags" && p.automatic?.tags.length) return <><h3 className="kind">Automatic</h3><Autos {...p} /><h3 className="kind">User created</h3><Groups key={section} kind={section} {...p} /></>;
+  if (section === "albums") return <>
+    <Groups key={section} kind="albums" {...p} />
+    <h3 className="kind">Private, only for you</h3>
+    {p.groups.private.length > 0 && <Groups kind="private" {...p} />}
+    <div className="list"><button className="item" onClick={p.onPrivate}><PlusIcon /><span>New private album</span></button></div>
+  </>;
   return <Groups key={section} kind={section} {...p} />;
 }
 
@@ -36,13 +46,13 @@ function Autos({ automatic, view, onGo }: ListsProps) {
   );
 }
 
-function Groups({ kind, groups, view, onGo }: ListsProps & { kind: Kind }) {
+function Groups({ kind, groups, view, onGo }: ListsProps & { kind: Shelf }) {
   const [find, setFind] = useState("");
-  const all = groups[kind], Icon = kind === "albums" ? FolderStarIcon : TagIcon;
+  const all = groups[kind], Icon = kind === "private" ? EyeSlashIcon : kind === "albums" ? FolderStarIcon : TagIcon;
   if (!all.length) return <p className="hint">{kind === "albums" ? "No albums yet. Select some files and choose Album." : "No tags yet. Select some files and choose Tag."}</p>;
   return (
     <>
-      {all.length > 10 && <input className="input find" type="search" aria-label={`Find in ${kind}`} placeholder="Find" value={find} onChange={(e) => setFind(e.target.value)} />}
+      {all.length > 10 && <input className="input find" type="search" aria-label={`Find in ${kind === "private" ? "private albums" : kind}`} placeholder="Find" value={find} onChange={(e) => setFind(e.target.value)} />}
       <div className="list">
         {all.filter((g) => g.name.toLowerCase().includes(find.trim().toLowerCase())).map((g) => (
           <button key={g.id} className="item" aria-current={(view.at === kind && view.id === g.id) || undefined} onClick={() => onGo({ at: kind, id: g.id, name: g.name })}>
@@ -54,25 +64,37 @@ function Groups({ kind, groups, view, onGo }: ListsProps & { kind: Kind }) {
   );
 }
 
-function Links({ onLink }: ListsProps) {
-  const [l, setL] = useState<Share[] | null>(null);
+function Links({ onLink, onInlet }: ListsProps) {
+  const [both, setBoth] = useState<[Share[], Inlet[]] | null>(null);
   const [why, setWhy] = useState("");
-  const load = () => { setWhy(""); void api.shares().then(setL, (e) => setWhy(e.message)); };
+  const load = () => { setWhy(""); void Promise.all([api.shares(), api.inlets()]).then(setBoth, (e) => setWhy(e.message)); };
   useEffect(load, []);
   if (why) return <Lost title="Your links did not load" why={why} onAgain={load} />;
-  if (!l) return null;
-  if (!l.length) return <p className="hint">No links yet. Select some files and choose Share.</p>;
-  return (
-    <div className="list links">
+  if (!both) return null;
+  const [l, inlets] = both, until = (x: { ends: number }) => (x.ends ? `, until ${dayHere(x.ends)}` : "");
+  return (<>
+    {!l.length && <p className="hint">No links yet. Select some files and choose Share.</p>}
+    {l.length > 0 && <div className="list links">
       {l.map((x) => (
         <button key={x.id} className="item" onClick={() => onLink(x)}>
           {x.first ? <img src={`/api/thumb/${x.first}`} alt="" /> : <i />}
-          <span><b>{x.title || files(x.count)}</b><small>{x.views === 1 ? "Opened once" : x.views ? `Opened ${x.views.toLocaleString("en")} times` : "Not opened yet"}{x.ends ? `, until ${dayShort(x.ends)}` : ""}</small></span>
+          <span><b>{x.title || files(x.count)}</b><small>{x.views === 1 ? "Opened once" : x.views ? `Opened ${x.views.toLocaleString("en")} times` : "Not opened yet"}{until(x)}</small></span>
+          {x.locked && <LockIcon aria-label="Has a password" />}
+        </button>
+      ))}
+    </div>}
+    <h3 className="kind">For sending you files</h3>
+    <div className="list links">
+      {inlets.map((x) => (
+        <button key={x.id} className="item" onClick={() => onInlet(x)}>
+          <i><UploadSimpleIcon /></i>
+          <span><b>{x.name || (x.into ? `Into ${x.into}` : "Upload link")}</b><small>{x.files ? `${files(x.files)}, ${bytes(x.bytes)}` : "Nothing sent yet"}{until(x)}</small></span>
           {x.locked && <LockIcon aria-label="Has a password" />}
         </button>
       ))}
     </div>
-  );
+    <div className="list"><button className="item" onClick={() => onInlet()}><PlusIcon /><span>New upload link</span></button></div>
+  </>);
 }
 
 interface Node { path: string; name: string; count: number; children: Node[] }

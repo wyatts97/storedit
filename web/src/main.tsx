@@ -20,7 +20,10 @@ function Root() {
   useEffect(() => {
     const ask = () => void api.session().then(setSession, (e) => setError(e.message));
     ask();
-    const out = () => setSession((s) => (s?.user ? { user: null } : s));
+    const out = () => {
+      setSession((s) => (s?.user ? { user: null } : s));
+      void api.session().then((s) => { if (!s.user) setSession(s); }, () => {}); // whether there are passkeys
+    };
     addEventListener(SIGNED_OUT, out);
     return () => removeEventListener(SIGNED_OUT, out);
   }, []);
@@ -28,7 +31,7 @@ function Root() {
   if (session?.user && hash.startsWith("#/studio/")) return <Suspense><Studio place={hash.slice(9)} /></Suspense>;
   if (session?.user && hash.startsWith("#/design/")) return <Suspense><Design place={hash.slice(9)} /></Suspense>;
   if (session?.user) return <App key={session.user.id} user={session.user} />;
-  if (session) return <Suspense><SignIn setup={!!session.setup} onDone={(u) => setSession({ user: u })} /></Suspense>;
+  if (session) return <Suspense><SignIn setup={!!session.setup} passkeys={!!session.passkeys} onDone={(u) => setSession({ user: u })} /></Suspense>;
   return error ? <Note title="Storedit did not load">{error}</Note> : null;
 }
 

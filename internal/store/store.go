@@ -240,7 +240,33 @@ CREATE INDEX files_locked ON files (locked) WHERE locked > 0;
 ALTER TABLE users ADD COLUMN pin TEXT NOT NULL DEFAULT '';
 ALTER TABLE uploads ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;`
 
-const version = 13
+// Version 14: private albums, upload links and passkeys. files.private is which of their owner's
+// private albums a locked file is in, or 0 for the one behind a PIN.
+const receiving = `
+CREATE TABLE private (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, owner INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,
+  name TEXT NOT NULL COLLATE NOCASE, created INTEGER NOT NULL, UNIQUE (owner, name)
+);
+ALTER TABLE files ADD COLUMN private INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE inlets ( -- links that others send files with
+  id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT NOT NULL UNIQUE, name TEXT NOT NULL DEFAULT '',
+  owner INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,
+  album INTEGER REFERENCES albums ON DELETE SET NULL, -- where the files go besides the library
+  private INTEGER REFERENCES private ON DELETE CASCADE, -- where they go instead of it
+  pass TEXT NOT NULL DEFAULT '', ends INTEGER NOT NULL DEFAULT 0, made INTEGER NOT NULL,
+  most INTEGER NOT NULL DEFAULT 0, -- bytes in all, 0 for no limit
+  files INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL DEFAULT 0 -- what arrived, and when
+);
+ALTER TABLE uploads ADD COLUMN private INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE uploads ADD COLUMN inlet INTEGER REFERENCES inlets ON DELETE CASCADE;
+CREATE TABLE passkeys (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,
+  cred BLOB NOT NULL UNIQUE, key BLOB NOT NULL, site TEXT NOT NULL, -- the host name it works on
+  count INTEGER NOT NULL, name TEXT NOT NULL, made INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX passkeys_user ON passkeys (user);`
+
+const version = 14
 
 // migrate brings an older database up to date, or fills a new one.
 func migrate(ctx context.Context, db *sql.DB, path string) error {
@@ -267,7 +293,7 @@ func migrate(ctx context.Context, db *sql.DB, path string) error {
 		return err
 	}
 	defer tx.Rollback()
-	later := []string{editing, sharing, studio, hiding, backup, alike, compressed, automatic, dating, matroska, owning, locking} // versions 2 to 13
+	later := []string{editing, sharing, studio, hiding, backup, alike, compressed, automatic, dating, matroska, owning, locking, receiving} // versions 2 to 14
 	steps := append([]string{files, projects, rest}, later...)
 	if have > 0 {
 		steps = later[have-1:]

@@ -65,7 +65,7 @@ func (s *Server) compresses(i Item, in compression) string {
 	case in.Keep:
 		return ""
 	case i.locked > 0:
-		return "In your locked album. Choose Keep both, or take it out first."
+		return "In a private or locked album. Choose Keep both, or put it back in the library first."
 	case i.Root == store.Media && !s.Live:
 		return "In your media folder, which is read-only in sandboxed mode. Choose Keep both."
 	case i.Edit > 0:
@@ -81,7 +81,7 @@ func edited(i Item) string {
 	return "Edited here. Choose Keep both, or go back to the original first."
 }
 
-// here finds files in the library or a locked album.
+// here finds files in the library or a private or locked album.
 const here = `(` + shown + ` OR f.locked > 0 AND f.gone = 0 AND f.trashed = 0 AND f.kind < 3)`
 
 // untouched says whether a file is in the library and on disk as the index has it.
@@ -322,7 +322,7 @@ func (s *Server) replace(ctx context.Context, i Item, tmp, ext string, info meta
 		_, err := tx.ExecContext(ctx, `UPDATE files SET until = ? WHERE id = ?`, time.Now().Add(waits).Unix(), i.ID)
 		return err
 	})
-	s.stale.Store(true)
+	s.changed()
 	return id, err
 }
 

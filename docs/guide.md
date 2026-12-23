@@ -1,6 +1,8 @@
 # Using Storedit
 
 - [Organise](#organise)
+- [Locked album](#locked-album)
+- [Private albums](#private-albums)
 - [Watch videos](#watch-videos)
 - [Edit](#edit)
 - [Convert](#convert)
@@ -22,6 +24,9 @@
   only those.
 - **Make the pictures smaller or larger** with the magnifying glasses beside All, Photos and Videos, or `-` and `+`. On a
   phone, pinch with two fingers, or use Picture size in Sort and filter. Each device remembers its own size.
+- **New files show by themselves** as they arrive, also when they come from another device, another person or an
+  [upload link](#let-others-send-you-files). At the top of the timeline they slide in; further down, what you are looking at stays
+  where it is.
 - **Back, Forward and reloading** keep your place: the album or folder, the filters, the search, how far you had scrolled
   and the file that was open. The address can be bookmarked too; it holds the album, tag or folder, not the filters.
 - **Empty trash** is beside the title of the trash, for admins. It deletes everything in it at once, whatever is filtered.
@@ -96,6 +101,23 @@ It is a lock in the app, not encryption. Locked files move to `.locked` in the u
 media folder do not show them, but whoever can open that folder on the server can open the files. In
 [sandboxed mode](install.md#sandboxed-or-live) files in the media folder stay where they are, and only Storedit hides
 them. A browser may also have kept pictures it showed before you locked a file.
+
+## Private albums
+
+A private album is one that only you see in Storedit, admins included, and you can have as many as you like. It has no PIN,
+so anyone who picks up a device you are signed in on can open it. Use the [locked album](#locked-album) for what should not
+be seen that way either.
+
+- **Make one** under **Albums**, with **New private album**, or while you move files there.
+- **Put files in** with **Move to private album** in the menu of a file or a selection, or in the details of an opened file.
+  They leave everything else, as with the locked album: everyone's library, search, albums, tags and share links.
+- **Upload straight into it** while you are looking at it, or let others do that with an [upload link](#let-others-send-you-files).
+- **Take files out** and they return to the folder they came from.
+- **Inside** you can do the same as in the locked album. A private album cannot be shared with a link, and deleting a file in it
+  is for good.
+- **Delete album** deletes no files: they go back to the library, where everyone sees them.
+
+It is not encryption: the files are in the `.locked` folder on the server, as described above.
 
 ## Watch videos
 
@@ -204,7 +226,7 @@ select them, then choose More > Compress.
 ## Share
 
 **Share** makes a link for one file, several files or an album. Whoever has it needs no account. You can add a title, a
-password and an end date, allow downloads of the original files, and see how often it was opened. "Shared links" lists
+password and an end date, allow downloads of the original files, and see how often it was opened. **Links**, under More on a phone, lists
 them all, and removing one stops it at once. If you allow downloads, a link with several files has **Download all**, which
 gives one zip.
 
@@ -214,6 +236,22 @@ the place, are not in shared pictures unless you allow the originals.
 **Discord** plays the video in the chat if the link is an https address that Discord can reach, so set `-url` first. It
 remembers a link for about half an hour, so a new title can take that long to show. For a link with
 a password it shows neither the title nor a picture.
+
+### Let others send you files
+
+An upload link lets anyone who has it send you photos and videos, without an account. They see your name and the title of the
+link, and nothing of your library. Make one under **Links** with **New upload link**.
+
+- **Goes into** the library, an album, or a [private album](#private-albums) of yours that nobody else sees.
+- **Set limits**: an end date, a password, and how much it takes in all. It starts with 7 days and 10 GB. A link never fills the
+  server's disk completely: it stops when 1 GB is left.
+- **Only photos and videos** are taken. Someone whose connection drops can go on where it stopped.
+- **Links** shows how much each one received. Removing a link stops it at once and keeps what was sent.
+- **Deleting the album** a link goes into does not end the link: files then only go into the library. Deleting a private
+  album does remove its links.
+
+Whoever has the link can pass it on, so give it a password or a short time if that matters. For people outside your network,
+Storedit needs [an address they can reach](install.md#open-it-from-another-computer).
 
 ## Put videos together in the studio
 
@@ -320,13 +358,17 @@ If the picker still seems stuck:
 ## Accounts
 
 Everyone with an account sees the same library. In **Settings > People**, an admin adds people, changes their name, makes them
-an admin or removes them. Removing someone who has files in a [locked album](#locked-album) deletes those too; Storedit asks
+an admin or removes them. Removing someone who has files in a [locked](#locked-album) or [private album](#private-albums) deletes those too; Storedit asks
 first.
 
 - **Only admins** can delete files for good, compress, finalize an edit, rename files on disk and cancel everything in the
   list of what is being made.
 - **Albums, share links and projects** can be deleted by whoever made them and by admins. The same goes for changing a share
   link. Storedit did not remember who made albums and projects before this version, so only admins can delete those.
+- **Passkeys** let you sign in with your fingerprint, face or screen lock instead of your password. Add one in **Settings >
+  Account**, on each device or once if your passkeys follow you from device to device. Your password keeps working. They need
+  an [https address](install.md#open-it-from-another-computer) with a name, not just numbers, and only work at the address you made them at.
+  When an admin sets a new password for someone, that person's passkeys are removed.
 - **Devices** you are signed in on are in **Settings > Account**. Sign out one you lost or no longer use, or all the others
   at once.
 

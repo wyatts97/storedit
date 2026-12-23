@@ -40,7 +40,9 @@ type upload struct {
 	Key      string `json:"-"` // see keyOf
 	Offset   int64  `json:"offset"`
 	user     int64
-	locked   bool // goes in the locked album of user
+	locked   bool  // goes in the locked album of user
+	private  int64 // or in this private one
+	inlet    int64 // the upload link it came with, or 0. See inlet.go
 }
 
 func (s *Server) partial(id string) string { return filepath.Join(s.Uploads, ".partial", id) }
@@ -62,6 +64,7 @@ func (s *Server) startUpload(w http.ResponseWriter, r *http.Request) {
 		Size, Modified int64
 		Sample         string
 		Locked         bool
+		Private        int64
 	}
 	if !read(w, r, &in) {
 		return
@@ -85,14 +88,20 @@ func (s *Server) startUpload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if in.Private > 0 {
+		if _, err := s.privateOf(r.Context(), in.Private, who(r).ID); err != nil || meta.KindOf(name) == meta.Sound {
+			refuse(w, cmp.Or(err, error(problem("Only photos and videos can go in a private album."))))
+			return
+		}
+	}
 	if err := os.MkdirAll(filepath.Join(s.Uploads, ".partial"), 0o755); err != nil {
 		fail(w, err)
 		return
 	}
 	var u upload
-	err := s.Store.W.QueryRowContext(r.Context(), `INSERT INTO uploads (id, user, name, size, modified, created, key, locked) VALUES (?,?,?,?,?,unixepoch(),?,?)
-		ON CONFLICT (user, size, key) DO UPDATE SET created = excluded.created, locked = excluded.locked RETURNING id`,
-		strings.ToLower(rand.Text()), who(r).ID, name, in.Size, in.Modified, keyOf(in.Sample, name, in.Modified), in.Locked).Scan(&u.ID)
+	err := s.Store.W.QueryRowContext(r.Context(), `INSERT INTO uploads (id, user, name, size, modified, created, key, locked, private) VALUES (?,?,?,?,?,unixepoch(),?,?,?)
+		ON CONFLICT (user, size, key) DO UPDATE SET created = excluded.created, locked = excluded.locked, private = excluded.private RETURNING id`,
+		strings.ToLower(rand.Text()), who(r).ID, name, in.Size, in.Modified, keyOf(in.Sample, name, in.Modified), in.Locked, in.Private).Scan(&u.ID)
 	if err != nil {
 		fail(w, err)
 		return
@@ -105,11 +114,18 @@ func (s *Server) startUpload(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) sendUpload(w http.ResponseWriter, r *http.Request) {
 	u := upload{ID: r.PathValue("id"), user: who(r).ID}
-	err := s.Store.R.QueryRowContext(r.Context(), `SELECT name, size, modified, key, locked FROM uploads WHERE id = ? AND user = ?`, u.ID, u.user).Scan(&u.Name, &u.Size, &u.Modified, &u.Key, &u.locked)
+	err := s.Store.R.QueryRowContext(r.Context(), `SELECT name, size, modified, key, locked, private FROM uploads WHERE id = ? AND user = ? AND inlet IS NULL`, u.ID, u.user).Scan(&u.Name, &u.Size, &u.Modified, &u.Key, &u.locked, &u.private)
 	if err != nil {
 		fail(w, err)
 		return
 	}
+	if id, duplicate, done := s.receive(w, r, u); done {
+		reply(w, map[string]any{"done": true, "file": id, "duplicate": duplicate})
+	}
+}
+
+// receive takes one piece of an upload. It answers itself, unless the file is done.
+func (s *Server) receive(w http.ResponseWriter, r *http.Request, u upload) (id int64, duplicate, done bool) {
 	if _, busy := s.receiving.LoadOrStore(u.ID, true); busy {
 		http.Error(w, "Another piece of this file is still arriving.", http.StatusLocked)
 		return
@@ -168,12 +184,11 @@ func (s *Server) sendUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "The file changed while it was being sent, so it has to be sent again.", http.StatusPreconditionFailed)
 		return
 	}
-	id, duplicate, err := s.finish(context.WithoutCancel(r.Context()), u)
-	if err != nil {
+	if id, duplicate, err = s.finish(context.WithoutCancel(r.Context()), u); err != nil {
 		fail(w, err)
 		return
 	}
-	reply(w, map[string]any{"done": true, "file": id, "duplicate": duplicate})
+	return id, duplicate, true
 }
 
 // patient gives up on a sender that has gone quiet, rather than after a fixed time.
@@ -193,7 +208,7 @@ func (p *patient) Read(b []byte) (int, error) {
 
 func (s *Server) cancelUpload(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	res, err := s.Store.W.ExecContext(r.Context(), `DELETE FROM uploads WHERE id = ? AND user = ?`, id, who(r).ID)
+	res, err := s.Store.W.ExecContext(r.Context(), `DELETE FROM uploads WHERE id = ? AND user = ? AND inlet IS NULL`, id, who(r).ID)
 	if err != nil {
 		fail(w, err)
 		return
@@ -208,13 +223,13 @@ func (s *Server) cancelUpload(w http.ResponseWriter, r *http.Request) {
 // finish files a complete upload under its year and month and adds it to the index.
 func (s *Server) finish(ctx context.Context, u upload) (id int64, duplicate bool, err error) {
 	tmp := s.partial(u.ID)
-	if id, err = s.same(ctx, tmp, u.Size, u.user); err != nil {
+	if id, err = s.same(ctx, tmp, u.Size, u.among()); err != nil {
 		return 0, false, err
 	}
 	if duplicate = id > 0; duplicate {
 		os.Remove(tmp)
-		if u.locked { // it was in the library until now
-			if _, err := s.lock(ctx, u.user, []int64{id}); err != nil {
+		if u.locked || u.private > 0 { // it was in the library until now
+			if _, err := s.lock(ctx, u.user, u.private, []int64{id}); err != nil {
 				return 0, false, err
 			}
 		}
@@ -228,8 +243,8 @@ func (s *Server) finish(ctx context.Context, u upload) (id int64, duplicate bool
 		if !info.Taken.IsZero() {
 			at = info.Taken
 		}
-		if u.locked {
-			id, err = s.keepLocked(ctx, u.user, tmp, u.Name, info)
+		if u.locked || u.private > 0 {
+			id, err = s.keepLocked(ctx, u.user, u.private, tmp, u.Name, info)
 		} else {
 			id, err = s.keep(ctx, tmp, s.folder(ctx, "", at), u.Name, info)
 		}
@@ -243,10 +258,27 @@ func (s *Server) finish(ctx context.Context, u upload) (id int64, duplicate bool
 			log.Printf("sample of file %d: %v", id, err)
 		}
 	}
-	_, err = s.Store.W.ExecContext(ctx, `DELETE FROM uploads WHERE id = ?`, u.ID)
+	if u.inlet > 0 {
+		err = s.arrived(ctx, u, id)
+	} else {
+		_, err = s.Store.W.ExecContext(ctx, `DELETE FROM uploads WHERE id = ?`, u.ID)
+	}
 	s.ring() // a rule may be about it
 	s.soon()
 	return id, duplicate, err
+}
+
+// among finds the files that an upload may turn out to be: those in the library and what this
+// person locked. What strangers send changes nothing that is there already, so theirs has to be
+// where the upload is going.
+func (u upload) among() string {
+	switch {
+	case u.inlet == 0:
+		return fmt.Sprintf(`locked IN (0, %d)`, u.user)
+	case u.private > 0:
+		return fmt.Sprintf(`locked = %d AND private = %d AND trashed = 0 AND hidden = %d`, u.user, u.private, apartFrom)
+	}
+	return `locked = 0 AND trashed = 0 AND hidden = 0`
 }
 
 // erased is a file someone deleted for good that is still in the media folder. The other
@@ -254,17 +286,17 @@ func (s *Server) finish(ctx context.Context, u upload) (id int64, duplicate bool
 const erased = `hidden > 0 AND locked = 0 AND (trashed > 0 OR id NOT IN (SELECT file FROM imported))`
 
 // same looks for a file with the same contents. One in the trash comes back out, and
-// so does one that was deleted for good but is still in the media folder. What others than
-// user have locked is not mentioned: this one is then kept as another file.
-func (s *Server) same(ctx context.Context, p string, size, user int64) (int64, error) {
-	l, err := collect(ctx, s.Store.R, scanPlace, `SELECT id, root, dir, name FROM files WHERE size = ? AND gone = 0 AND locked IN (0, ?) ORDER BY trashed > 0, hidden, id LIMIT 50`, size, user)
+// so does one that was deleted for good but is still in the media folder. among says which
+// files to look at. The others are not mentioned: this one is then kept as another file.
+func (s *Server) same(ctx context.Context, p string, size int64, among string) (int64, error) {
+	l, err := collect(ctx, s.Store.R, scanPlace, `SELECT id, root, dir, name FROM files WHERE size = ? AND gone = 0 AND `+among+` ORDER BY trashed > 0, hidden, id LIMIT 50`, size)
 	if err != nil {
 		return 0, err
 	}
 	for _, i := range l {
 		if equal(p, s.path(i)) {
 			_, err := s.Store.W.ExecContext(ctx, `UPDATE files SET trashed = 0, until = 0, hidden = 0 WHERE id = ? AND locked = 0 AND (trashed > 0 OR `+erased+`)`, i.ID)
-			s.stale.Store(true)
+			s.changed()
 			return i.ID, err
 		}
 	}
@@ -348,7 +380,7 @@ func (s *Server) keepIn(ctx context.Context, base string, root int, tmp, dir, na
 		return 0, err
 	}
 	id, err := scan.Add(ctx, s.Store, root, dir, try, fi.Size(), fi.ModTime().UnixNano(), info)
-	s.stale.Store(true)
+	s.changed()
 	return id, err
 }
 
@@ -420,6 +452,7 @@ func (s *Server) tidy(ctx context.Context) {
 		os.Remove(s.partial(id))
 		os.Remove(s.sumPath(id))
 	}
+	s.tidyInlets(ctx)
 	if _, err := s.Store.W.ExecContext(ctx, `DELETE FROM sessions WHERE used < ?`, time.Now().Add(-staySigned).Unix()); err != nil {
 		log.Printf("old sessions: %v", err)
 	}

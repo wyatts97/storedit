@@ -273,7 +273,7 @@ func (s *Server) readHDR(ctx context.Context) error {
 					if _, err := tx.ExecContext(ctx, `UPDATE files SET w = ?, h = ?, orient = 1, dur = ? WHERE id = ?`, f.w, f.h, f.dur, i.ID); err != nil {
 						return err
 					}
-					s.stale.Store(true)
+					s.changed()
 				}
 			}
 			return nil

@@ -268,7 +268,7 @@ func (s *Server) trash(on bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if l, ok := s.ids(w, r); ok {
 			s.exec(w, r, q, l)
-			s.stale.Store(true)
+			s.changed()
 		}
 	}
 }
@@ -315,11 +315,11 @@ func (s *Server) eraseAll(ctx context.Context, found []Item) (done, removed []in
 	if _, err := s.Store.W.ExecContext(ctx, `DELETE FROM files WHERE id IN (SELECT value FROM json_each(?))`, pack(done)); err != nil {
 		return nil, nil, err
 	}
-	if _, err := s.Store.W.ExecContext(ctx, `UPDATE files SET hidden = 1, locked = 0 WHERE id IN (SELECT value FROM json_each(?))`, pack(removed)); err != nil {
+	if _, err := s.Store.W.ExecContext(ctx, `UPDATE files SET hidden = 1, locked = 0, private = 0 WHERE id IN (SELECT value FROM json_each(?))`, pack(removed)); err != nil {
 		return nil, nil, err
 	}
 	s.dropEdited(done)
-	s.stale.Store(true)
+	s.changed()
 	return done, removed, nil
 }
 

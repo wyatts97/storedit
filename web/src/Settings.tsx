@@ -3,7 +3,7 @@ import { Dialog } from "@ark-ui/react/dialog";
 import { Progress } from "@ark-ui/react/progress";
 import { Switch as Toggle } from "@ark-ui/react/switch";
 import { useEffect, useRef, useState, type FC, type ReactNode, type SVGProps } from "react";
-import { api, bytes, dayShort, files, type Automatic, type Copies, type Device, type Failed, type Importing, type Layout, type SaveTo, type Status, type Twins, type User } from "./api.ts";
+import { api, bytes, dayHere, files, type Automatic, type Copies, type Device, type Failed, type Importing, type Layout, type Passkey, type SaveTo, type Status, type Twins, type User } from "./api.ts";
 import { Choice } from "./Choice.tsx";
 import { Rules } from "./Convert.tsx";
 import { DuplicateSettings } from "./Duplicates.tsx";
@@ -12,6 +12,7 @@ import { Fold, useAction } from "./forms.tsx";
 import { ArrowsClockwiseIcon, CaretLeftIcon, CaretRightIcon, CheckIcon, CopyIcon, DownloadSimpleIcon, ImagesIcon, LockIcon, MoonIcon, PencilSimpleIcon, TagIcon, UploadSimpleIcon, UserIcon, UsersIcon } from "./icons.tsx";
 import { Pin } from "./Locked.tsx";
 import { look as lookLocked, useVault } from "./locked.ts";
+import { addPasskey, passkeysWork } from "./passkeys.ts";
 import { lastRun, type Run } from "./saved.ts";
 import { Card, Row } from "./Rows.tsx";
 import { StorageBars } from "./Storage.tsx";
@@ -208,16 +209,46 @@ function Account({ user }: { user: User }) {
           <Pin how={pin ? "change" : "choose"} onDone={() => { setN(n + 1); say("PIN saved"); }} />
         </Fold>}
       </Card>
+      <Passkeys user={user} />
       <h3>Signed in on</h3>
       {error}
       {on.length > 0 && <Card>
         {on.map((d) => (
-          <Row key={d.id} name={d.name || "Unknown device"} hint={d.here ? "This device" : `Last used ${dayShort(d.used)}`}>
-            {!d.here && <Button look="soft small" aria-label={`Sign out ${d.name || "unknown device"}, last used ${dayShort(d.used)}`} onClick={() => out(d.id)}>Sign out</Button>}
+          <Row key={d.id} name={d.name || "Unknown device"} hint={d.here ? "This device" : `Last used ${dayHere(d.used)}`}>
+            {!d.here && <Button look="soft small" aria-label={`Sign out ${d.name || "unknown device"}, last used ${dayHere(d.used)}`} onClick={() => out(d.id)}>Sign out</Button>}
           </Row>
         ))}
         {on.length > 2 && <Row name="All other devices"><Button look="soft small" aria-label="Sign out all other devices" onClick={() => out()}>Sign out</Button></Row>}
       </Card>}
+    </>
+  );
+}
+
+/** Signing in with a fingerprint, a face or a security key. */
+function Passkeys({ user }: { user: User }) {
+  const [l, setL] = useState<Passkey[]>([]), [n, setN] = useState(0);
+  const { run, error } = useAction();
+  const load = () => api.passkeys().then(setL);
+  useEffect(() => { void run(load); /* once */ }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <>
+      <h3>Passkeys</h3>
+      {error}
+      {l.length > 0 && <Card>
+        {l.map((k) => (
+          <Row key={k.id} name={k.name || "Passkey"} hint={`Added ${dayHere(k.made)}${k.used ? `, last used ${dayHere(k.used)}` : ""}${k.site === location.hostname ? "" : `. Works at ${k.site}`}`}>
+            <Button look="soft small" aria-label={`Remove the passkey ${k.name}, added ${dayHere(k.made)}`} onClick={() => void run(async () => { await api.removePasskey(k.id); await load(); say({ title: "Passkey removed", description: "You can delete it from your device too" }); })}>Remove</Button>
+          </Row>
+        ))}
+      </Card>}
+      {passkeysWork() ? <Card pad>
+        <Fold key={n} title="Add a passkey">
+          <Form button="Continue" act={async (v) => { await addPasskey(v("password"), user.name); await load(); setN(n + 1); say("Passkey added"); }}>
+            <p>Sign in with your fingerprint, face or screen lock. Your password keeps working.</p>
+            <PasswordField label="Current password" name="password" required autoComplete="current-password" />
+          </Form>
+        </Fold>
+      </Card> : <p className="hint">Sign in with your fingerprint, face or screen lock. To add one, open Storedit at an https address with a name.</p>}
     </>
   );
 }
@@ -242,7 +273,7 @@ function BackupPage({ onBackup }: { onBackup: () => void }) {
   useEffect(() => { void lastRun().then(setWas, () => {}); }, []);
   return (
     <Card>
-      <Row name="Photos and videos" hint={was ? `Last from this device on ${dayShort(was.started / 1000)}` : "Sends only what Storedit does not have yet."}>
+      <Row name="Photos and videos" hint={was ? `Last from this device on ${dayHere(was.started / 1000)}` : "Sends only what Storedit does not have yet."}>
         <Button look="soft small" onClick={onBackup}>Back up</Button>
       </Row>
     </Card>
@@ -427,7 +458,7 @@ function People({ user }: { user: User }) {
       <Card pad>
       {people.length > 1 && (
         <Fold title="Give someone a new password">
-          <Form button="Set password" act={async (v) => { await api.resetPerson(Number(v("who")), v("password")); say("Password set. They were signed out everywhere."); }}>
+          <Form button="Set password" act={async (v) => { await api.resetPerson(Number(v("who")), v("password")); say("Password set. They were signed out everywhere, and their passkeys were removed."); }}>
             <Choice label="Person" name="who" items={people.filter((p) => p.id !== user.id).map((p) => [String(p.id), p.name])} />
             <PasswordField label="New password" help="At least 10 characters." name="password" required minLength={10} autoComplete="new-password" />
           </Form>

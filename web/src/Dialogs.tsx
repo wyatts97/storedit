@@ -1,14 +1,15 @@
 import { Dialog } from "@ark-ui/react/dialog";
 import { createListCollection, Listbox } from "@ark-ui/react/listbox";
 import { Portal } from "@ark-ui/react/portal";
-import { ArrowDownIcon, ArrowUpIcon, DownloadSimpleIcon, FolderStarIcon, PlusIcon, TagIcon, XIcon } from "./icons.tsx";
+import { ArrowDownIcon, ArrowUpIcon, DownloadSimpleIcon, EyeSlashIcon, FolderStarIcon, PlusIcon, TagIcon, XIcon } from "./icons.tsx";
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
-import { api, bytes, clock, dayShort, files, placeOf, thumb, type Group, type Kind, type Library, type Status, type Twins, type User } from "./api.ts";
+import { api, bytes, clock, dayShort, files, placeOf, thumb, type Apart, type Group, type Library, type Shelf, type Status, type Twins, type User } from "./api.ts";
 import type { Ask } from "./App.tsx";
 import Compress from "./Compress.tsx";
 import Dates from "./Dates.tsx";
 import Convert from "./Convert.tsx";
 import Duplicates from "./Duplicates.tsx";
+import InletWindow from "./Inlet.tsx";
 import { LockFiles } from "./Locked.tsx";
 import { menuFirst } from "./player/index.tsx";
 import { useAction } from "./forms.tsx";
@@ -21,7 +22,7 @@ import { Button, say } from "./ui.tsx";
 interface Props {
   ask: Ask;
   user: User;
-  groups: Record<Kind, Group[]>;
+  groups: Record<Shelf, Group[]>;
   status: Status | null;
   lib: Library;
   phone: boolean;
@@ -32,8 +33,10 @@ interface Props {
   onRemoved: () => void;
   onErased: (ids: number[]) => void;
   onLocked: (ids: number[]) => void;
-  /** Whether lib is the locked album. */
-  locked: boolean;
+  /** Where the files of lib are, if nobody else sees them. */
+  apart: Apart | "";
+  /** Shows a private album that was just made. */
+  onMade: (g: Group) => void;
   onBackup: () => void;
   /** The whole library, whatever is shown. */
   all: Library;
@@ -48,7 +51,7 @@ interface Props {
   onTrashed: (ids: number[], left?: number) => void;
 }
 
-const word = { albums: "album", tags: "tag" };
+const word = { albums: "album", tags: "tag", private: "album" };
 
 /** The small windows, loaded the first time one is opened. */
 export default function Dialogs({ onClose, ...rest }: Props) {
@@ -62,7 +65,7 @@ export default function Dialogs({ onClose, ...rest }: Props) {
         <Dialog.Positioner className={ask.do === "settings" || ask.do === "compress" ? "full" : undefined}>
           <Dialog.Content className="float pop" style={ask.do === "settings" || ask.do === "twins" ? { "--wide": ask.do === "twins" ? "960px" : "880px" } as CSSProperties : undefined}>
             {ask.do === "pick" ? <Pick {...p} ask={ask} /> : ask.do === "settings" ? <Settings {...p} /> : ask.do === "backup" ? <Backup onClose={p.onClose} /> : ask.do === "twins" ? <Duplicates id={ask.id} lib={p.all} twins={p.twins} onTrashed={p.onTrashed} onChanged={p.onLook} onClose={p.onClose} /> : ask.do === "join" ? <Join {...p} ask={ask} />
-              : ask.do === "convert" ? <Convert {...p} ids={ask.ids} /> : ask.do === "compress" ? <Compress ids={ask.ids} lib={p.lib} encoder={p.status?.encoder} cards={p.status?.cards} paced={p.status?.paced} phone={p.phone} locked={p.locked} onStarted={p.onCompressed} onClose={p.onClose} /> : ask.do === "zip" ? <Zip {...p} ask={ask} /> : ask.do === "date" ? <Dates ids={ask.ids} lib={p.lib} onDated={p.onDated} onClose={p.onClose} /> : ask.do === "lock" ? <LockFiles ids={ask.ids} sandboxed={p.status?.mode !== "live"} onLocked={p.onLocked} onClose={p.onClose} /> : ask.do === "share" ? <ShareWindow {...ask} onClose={p.onClose} /> : <Sure {...p} ask={ask} />}
+              : ask.do === "convert" ? <Convert {...p} ids={ask.ids} /> : ask.do === "compress" ? <Compress ids={ask.ids} lib={p.lib} encoder={p.status?.encoder} cards={p.status?.cards} paced={p.status?.paced} phone={p.phone} locked={!!p.apart} onStarted={p.onCompressed} onClose={p.onClose} /> : ask.do === "zip" ? <Zip {...p} ask={ask} /> : ask.do === "date" ? <Dates ids={ask.ids} lib={p.lib} onDated={p.onDated} onClose={p.onClose} /> : ask.do === "lock" ? <LockFiles ids={ask.ids} sandboxed={p.status?.mode !== "live"} onLocked={p.onLocked} onClose={p.onClose} /> : ask.do === "share" ? <ShareWindow {...ask} onClose={p.onClose} /> : ask.do === "inlet" ? <InletWindow {...ask} groups={p.groups} onClose={p.onClose} /> : <Sure {...p} ask={ask} />}
             <Dialog.CloseTrigger className="btn icon shut" aria-label="Close"><XIcon /></Dialog.CloseTrigger>
           </Dialog.Content>
         </Dialog.Positioner>
@@ -124,18 +127,29 @@ function Join({ ask, lib, onClose }: Props & { ask: Extract<Ask, { do: "join" }>
   );
 }
 
-function Pick({ ask, groups, onClose, onChanged }: Props & { ask: Extract<Ask, { do: "pick" }> }) {
+function Pick({ ask, groups, status, onClose, onChanged, onLocked }: Props & { ask: Extract<Ask, { do: "pick" }> }) {
   const [name, setName] = useState("");
   const { busy, run, error } = useAction();
   const typed = name.trim().replace(/\s+/g, " ");
-  const Icon = ask.kind === "albums" ? FolderStarIcon : TagIcon;
+  const own = ask.kind === "private", Icon = own ? EyeSlashIcon : ask.kind === "albums" ? FolderStarIcon : TagIcon;
   const collection = useMemo(() => {
     const low = typed.toLowerCase(), found = groups[ask.kind].filter((g) => g.name.toLowerCase().includes(low));
     const items: (Group & { fresh?: boolean })[] = typed && !found.some((g) => g.name.toLowerCase() === low) ? [...found, { id: 0, name: typed, count: 0, mine: true, fresh: true }] : found;
     return createListCollection({ items, itemToValue: (g) => g.name, itemToString: (g) => g.name });
   }, [groups, ask.kind, typed]);
   const put = async (to: string) => {
-    if (to && await run(() => api.put(ask.kind, to, ask.ids))) {
+    if (!to) return;
+    if (ask.kind === "private") {
+      await run(async () => {
+        const { name, moved } = await api.hide({ name: to }, ask.ids);
+        onLocked(ask.ids);
+        say({ title: `Moved ${files(ask.ids.length)} to ${name}`, description: moved > ask.ids.length ? `And ${files(moved - ask.ids.length)} made from ${ask.ids.length === 1 ? "it" : "them"}` : undefined });
+        onClose();
+      });
+      return;
+    }
+    const kind = ask.kind;
+    if (await run(() => api.put(kind, to, ask.ids))) {
       say(ask.kind === "albums" ? `Added ${files(ask.ids.length)} to ${to}` : `Tagged ${files(ask.ids.length)} “${to}”`);
       onChanged();
       onClose();
@@ -143,7 +157,8 @@ function Pick({ ask, groups, onClose, onChanged }: Props & { ask: Extract<Ask, {
   };
   return (
     <>
-      <Dialog.Title>{ask.kind === "albums" ? "Add to an album" : "Add a tag"}</Dialog.Title>
+      <Dialog.Title>{own ? `Move ${files(ask.ids.length)} to a private album` : ask.kind === "albums" ? "Add to an album" : "Add a tag"}</Dialog.Title>
+      {own && <Dialog.Description>Only you will see {ask.ids.length === 1 ? "it" : "them"}. {ask.ids.length === 1 ? "It leaves" : "They leave"} everyone’s library, albums and shared links.{status?.mode !== "live" && " Files in your media folder stay there, and are only hidden in Storedit."}</Dialog.Description>}
       <Listbox.Root className="body stack" collection={collection} value={[]} disabled={busy} onSelect={(d) => void put(d.value)}>
         <Listbox.Input className="input" autoFocus autoHighlight maxLength={80} value={name} onChange={(e) => setName(e.target.value)} aria-label={`Name of the ${word[ask.kind]}`} placeholder={groups[ask.kind].length ? "Find one, or name a new one" : `Name your first ${word[ask.kind]}`} />
         {error}
@@ -159,14 +174,16 @@ function Pick({ ask, groups, onClose, onChanged }: Props & { ask: Extract<Ask, {
   );
 }
 
-function Sure({ ask, user, status, locked, onClose, onChanged, onRenamed, onRemoved, onErased, onFinal }: Props & { ask: Extract<Ask, { do: "rename" | "remove" | "erase" | "name" | "final" }> }) {
+function Sure({ ask, user, status, apart, onClose, onChanged, onRenamed, onRemoved, onErased, onFinal, onMade }: Props & { ask: Extract<Ask, { do: "private" | "rename" | "remove" | "erase" | "name" | "final" }> }) {
   const { busy, run, error } = useAction();
-  const dot = ask.do === "name" ? ask.name.lastIndexOf(".") : 0, names = ask.do === "rename" || ask.do === "name";
+  const dot = ask.do === "name" ? ask.name.lastIndexOf(".") : 0, names = ask.do === "rename" || ask.do === "name" || ask.do === "private";
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const name = String(new FormData(e.currentTarget).get("name") ?? "").trim();
     void run(async () => {
-      if (ask.do === "rename") {
+      if (ask.do === "private") {
+        onMade(await api.hide({ name }, []));
+      } else if (ask.do === "rename") {
         await api.rename(ask.kind, ask.id, name);
         onRenamed(name);
       } else if (ask.do === "name") {
@@ -178,8 +195,8 @@ function Sure({ ask, user, status, locked, onClose, onChanged, onRenamed, onRemo
       } else if (ask.do === "final") {
         await onFinal(ask.id, (await api.finalize(ask.id)).file);
         say({ title: "The edit is now the only file", description: "The original is in the trash for 30 days" });
-      } else if (locked) {
-        const { deleted } = await api.eraseLocked(ask.ids), left = ask.ids.length - deleted;
+      } else if (apart) {
+        const { deleted } = await api.eraseIn(apart, ask.ids), left = ask.ids.length - deleted;
         if (left > 0) say({ type: "error", title: `${files(left)} could not be deleted`, description: user.admin ? "The server log says why" : "Only an admin can delete files that came from the library. You can take them out instead.", duration: 10_000 });
         if (deleted) say(`Deleted ${files(deleted)}`);
         onErased(left ? [] : ask.ids);
@@ -193,10 +210,10 @@ function Sure({ ask, user, status, locked, onClose, onChanged, onRenamed, onRemo
       onClose();
     });
   };
-  const text = ask.do === "name" ? { title: "Rename file", yes: "Rename" } : ask.do === "rename" ? { title: `Rename ${word[ask.kind]}`, yes: "Rename" }
-    : ask.do === "remove" ? { title: `Delete “${ask.name}”?`, about: "The files in it stay in your library.", yes: `Delete ${word[ask.kind]}` }
+  const text = ask.do === "private" ? { title: "New private album", about: "Only you can see it and what is in it. It has no PIN, and the files on the server are not encrypted.", yes: "Create" } : ask.do === "name" ? { title: "Rename file", yes: "Rename" } : ask.do === "rename" ? { title: `Rename ${word[ask.kind]}`, yes: "Rename" }
+    : ask.do === "remove" ? { title: `Delete “${ask.name}”?`, about: ask.kind === "private" ? "Its files go back to the library, where everyone sees them. Upload links to it end." : "The files in it stay in your library.", yes: `Delete ${word[ask.kind]}` }
     : ask.do === "final" ? { title: "Finalize this edit?", about: `The edit you see becomes ${ask.name}. Other saved versions are deleted, and the original is deleted after 30 days in the trash.`, yes: "Finalize" }
-    : { title: ask.all ? `Empty the trash?` : `Delete ${files(ask.ids.length)} forever?`, about: (ask.all ? `${ask.ids.length === 1 ? "The only file in it is" : `All ${files(ask.ids.length)} in it are`} deleted forever, including originals kept after compressing or finalizing. ` : "") + (locked && status?.mode === "live" ? "This cannot be undone. Locked files do not go to the trash." : status?.mode === "live" ? "This cannot be undone. Files in your media folder are deleted there too."
+    : { title: ask.all ? `Empty the trash?` : `Delete ${files(ask.ids.length)} forever?`, about: (ask.all ? `${ask.ids.length === 1 ? "The only file in it is" : `All ${files(ask.ids.length)} in it are`} deleted forever, including originals kept after compressing or finalizing. ` : "") + (apart && status?.mode === "live" ? "This cannot be undone. Files in here do not go to the trash." : status?.mode === "live" ? "This cannot be undone. Files in your media folder are deleted there too."
       : "This cannot be undone. Files in your media folder are only removed from Storedit."), yes: ask.all ? "Empty trash" : "Delete forever" };
   return (
     <form onSubmit={submit}>
@@ -204,7 +221,7 @@ function Sure({ ask, user, status, locked, onClose, onChanged, onRenamed, onRemo
       {text.about && <Dialog.Description>{text.about}</Dialog.Description>}
       {(names || error) && (
         <div className="body stack" style={{ paddingBottom: 0 }}>
-          {names && <input className="input" name="name" aria-label="New name" defaultValue={ask.do === "name" ? ask.name.slice(0, dot) : ask.name} required maxLength={ask.do === "name" ? 145 : 80} autoFocus onFocus={(e) => e.currentTarget.select()} />}
+          {names && <input className="input" name="name" aria-label={ask.do === "private" ? "Name" : "New name"} defaultValue={ask.do === "private" ? "" : ask.do === "name" ? ask.name.slice(0, dot) : ask.name} required maxLength={ask.do === "name" ? 145 : 80} autoFocus onFocus={(e) => e.currentTarget.select()} />}
           {error}
         </div>
       )}

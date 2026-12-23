@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{template "head" .}}
+<meta property="og:site_name" content="Storedit">
+<meta property="og:title" content="{{.Title}}">
+<meta property="og:description" content="{{.About}}">
+</head>
+<body>
+<header>{{template "mark"}}<b>Storedit</b></header>
+<main class="send">
+<h1>{{.Title}}</h1>
+<p>{{.About}}You do not need an account.</p>
+<label class="pick">{{template "up"}}<b>Choose photos and videos</b><small>or drop them here</small><input type="file" multiple accept="image/*,video/*,.heic,.heif,.hif,.dng,.cr2,.cr3,.nef,.nrw,.arw,.raf,.orf,.rw2,.pef,.srw,.m4v,.mkv"></label>
+<div class="sum" hidden><p role="status"></p><progress max="1" value="0" aria-label="Sending"></progress><button type="button" class="btn" hidden>Try again</button></div>
+<ul></ul>
+<noscript><p>Sending files needs JavaScript.</p></noscript>
+</main>
+<script src="/s/page/upload.js?v={{.Version}}" defer></script>
+</body>
+</html>

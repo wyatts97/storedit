@@ -59,6 +59,33 @@ dialog nav button:disabled { visibility: hidden; }
 .ask .btn { height: 48px; padding: 0; }
 .ask .wrong { color: #ff8f86; }
 
+.send { display: grid; gap: 14px; width: min(560px, 100%); margin: 0 auto; padding: 4vh 20px max(32px, env(safe-area-inset-bottom)); }
+.send h1 { font-size: 26px; letter-spacing: -0.03em; }
+.send p { color: var(--dim); }
+.pick { position: relative; display: grid; justify-items: center; gap: 4px; margin-top: 8px; padding: 34px 16px; border: 1.5px dashed var(--edge); border-radius: 18px; background: #131314; text-align: center; cursor: pointer; }
+.pick svg { width: 30px; height: 30px; margin-bottom: 8px; color: var(--ink); }
+.pick b { font-size: 17px; font-weight: 650; }
+.pick small { color: var(--dim); font-size: 14px; }
+.pick input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.pick:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+.pick[data-over] { border-color: var(--accent); background: #211814; }
+@media (hover: hover) { .pick:hover { border-color: var(--accent); } }
+@media (pointer: coarse) { .pick small { display: none; } }
+.sum { display: grid; justify-items: start; gap: 8px; }
+.sum p { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+progress { width: 100%; height: 6px; border: 0; border-radius: 3px; background: var(--raise); overflow: hidden; appearance: none; }
+progress::-webkit-progress-bar { background: var(--raise); }
+progress::-webkit-progress-value { border-radius: 3px; background: var(--accent); }
+progress::-moz-progress-bar { border-radius: 3px; background: var(--accent); }
+.send ul { padding: 0; list-style: none; }
+.send li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; min-height: 58px; padding: 7px 0; border-top: 1px solid #232326; }
+.send li:first-child { border-top: 0; }
+.send li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.send li small { grid-row: 2; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+.send li button { grid-area: 1 / 2 / 3; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; color: var(--dim); }
+.send [data-state=done] small { color: #8fc79a; }
+.send [data-state=failed] small { color: #ff8f86; }
+
 @media (max-width: 600px) {
   header { padding: 12px 14px; }
   h1 { font-size: 18px; }

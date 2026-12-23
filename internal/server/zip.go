@@ -42,7 +42,7 @@ type bundle struct {
 	name string
 	ids  []int64
 	made time.Time
-	kept []int64 // without its locked files
+	kept []int64 // without those behind a PIN
 }
 
 const zipLasts = time.Hour
@@ -87,7 +87,7 @@ func (s *Server) startZip(w http.ResponseWriter, r *http.Request) {
 			delete(s.zips.m, t)
 		}
 	}
-	s.zips.m[token] = bundle{who(r).ID, name + ".zip", in.IDs, now, s.only(r, in.IDs, false)}
+	s.zips.m[token] = bundle{who(r).ID, name + ".zip", in.IDs, now, s.without(r.Context(), in.IDs, `locked > 0 AND private = 0`)}
 	s.zips.mu.Unlock()
 	size, about := int64(0), false
 	for _, p := range l {

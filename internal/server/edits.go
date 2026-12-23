@@ -180,7 +180,7 @@ func (s *Server) show(ctx context.Context, l []choice) error {
 	if err != nil {
 		return err
 	}
-	s.stale.Store(true)
+	s.changed()
 	s.dropStopped(ctx)
 	s.learn(ctx)
 	for _, c := range again {
@@ -245,7 +245,7 @@ func (s *Server) finalizeOne(ctx context.Context, i Item) (int64, error) {
 	}
 	switch {
 	case i.locked > 0:
-		return 0, clip.Message("Take this video out of the locked album first.")
+		return 0, clip.Message("Put this video back in the library first.")
 	case i.Kind != meta.Video || i.Edit == 0:
 		return 0, clip.Message("Only an edited video can be finalized.")
 	case i.Root == store.Media && !s.Live:
@@ -283,7 +283,7 @@ func (s *Server) finalizeOne(ctx context.Context, i Item) (int64, error) {
 		s.dropEdited([]int64{i.ID}) // the other versions
 		s.learn(ctx)
 	}
-	s.stale.Store(true)
+	s.changed()
 	return id, err
 }
 
@@ -369,7 +369,7 @@ func (s *Server) pasteEdits(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	s.stale.Store(true)
+	s.changed()
 	reply(w, map[string]any{"before": before})
 }
 
@@ -470,13 +470,13 @@ func (s *Server) keepMade(ctx context.Context, tmp, dir, name string, info meta.
 	info.Taken = time.Unix(taken, 0).UTC()
 	os.Chtimes(tmp, info.Taken, info.Taken) // so the date is right even if the index is ever made again
 	// What is made from a locked file is locked too.
-	owner, err := s.ownerOf(ctx, from)
+	owner, album, err := s.ownerOf(ctx, from)
 	if err != nil {
 		return 0, err
 	}
 	var id int64
 	if owner > 0 {
-		id, err = s.keepLocked(ctx, owner, tmp, name, info)
+		id, err = s.keepLocked(ctx, owner, album, tmp, name, info)
 	} else {
 		id, err = s.keep(ctx, tmp, dir, name, info)
 	}

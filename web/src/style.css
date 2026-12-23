@@ -111,11 +111,12 @@ svg .on, [data-liked] svg .off { display: none; }
 .fill { position: relative; height: 10px; margin-top: 10px; border-radius: 5px; background: var(--raise); overflow: hidden; }
 .fill i { position: absolute; inset: 0 auto 0 0; }
 
-.scroller { position: absolute; inset: 0; padding: 92px 92px 110px 100px; overflow-y: scroll; contain: strict; outline: 0; scrollbar-width: none; }
+.scroller { position: absolute; inset: 0; padding: 92px 92px 110px 100px; overflow-y: scroll; overflow-anchor: none; contain: strict; outline: 0; scrollbar-width: none; }
 .scroller { touch-action: pan-x pan-y; } /* two fingers change the size of the pictures */
 .scroller.bar { scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 .title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 52px; }
 .title h1 { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 32px; font-weight: 650; letter-spacing: -0.03em; }
+.title h1 svg { display: inline; width: 0.75em; height: 0.75em; margin-right: 0.3em; vertical-align: -0.04em; color: var(--dim); }
 .title p { margin: 8px 10px 0 8px; color: var(--dim); white-space: nowrap; }
 .kinds { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .zoom { display: flex; border: 1px solid var(--line); border-radius: 13px; background: var(--pane); }
@@ -270,6 +271,7 @@ svg .on, [data-liked] svg .off { display: none; }
 [data-scope="popover"][data-part="content"]:has(> .links) { width: 370px; }
 .links .item { min-height: 60px; }
 .links img, .links i { flex: none; width: 46px; height: 46px; border-radius: 9px; object-fit: cover; background: var(--raise); }
+.links i { display: grid; place-items: center; }
 .links .item span { display: grid; }
 .links b, .links small { overflow: hidden; text-overflow: ellipsis; }
 .links b { font-weight: 550; }
@@ -444,7 +446,7 @@ svg .on, [data-liked] svg .off { display: none; }
 .input:focus-visible, .input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .input:disabled { opacity: 0.5; cursor: default; }
 [data-scope="field"][data-part="root"] { display: grid; gap: 6px; }
-[data-scope="password-input"][data-part="root"] { display: grid; gap: 6px; }
+[data-scope="password-input"][data-part="root"] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 [data-part="label"] { font-weight: 600; }
 [data-scope="field"][data-part="helper-text"] { color: var(--dim); font-size: 13.5px; }
 [data-scope="password-input"][data-part="control"] { display: flex; align-items: center; padding: 0 4px 0 0; }
@@ -637,6 +639,7 @@ dd { overflow-wrap: anywhere; }
 .signin form { display: grid; gap: 18px; width: min(370px, 100%); }
 .signin h1 { margin-top: 20px; font-size: 34px; font-weight: 650; letter-spacing: -0.03em; }
 .signin p { color: var(--dim); }
+.signin .or { display: grid; gap: 10px; }
 .signin .btn { height: 50px; margin-top: 4px; font-size: 16px; }
 .error.error { color: var(--bad); }
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }

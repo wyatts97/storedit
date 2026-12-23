@@ -56,8 +56,9 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 - Daily copies of the database with your albums, tags and edits, and one before each update to it
 - Back up a phone's camera roll: only what is missing is sent, and an interrupted backup carries on where it stopped
 - Pictures as small or large as you like, with a pinch on a phone, and zoom into opened photos and videos, in the editor too
-- A locked album for each account, behind a PIN, that no one else can see
-- Several accounts, with a list of devices to sign out, installable on a phone's home screen, with sharing to Storedit from Android's gallery
+- New uploads slide into the timeline as they arrive, from any device, without a refresh
+- A locked album for each account, behind a PIN, and as many private albums as you like, that no one else sees in Storedit
+- Several accounts, passkeys to sign in with a fingerprint or face, a list of devices to sign out, installable on a phone's home screen, with sharing to Storedit from Android's gallery
 
 **Editing**
 - Photos: light, colour, filters, crop, straighten, turn and mirror
@@ -71,6 +72,7 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 - Turn HDR videos into SDR ones that look right on every screen
 - Hardware encoding on AMD and Intel graphics, and NVIDIA (not tried on a real card yet), with a queue that survives restarts
 - Share links for files and albums with password, expiry and downloads, all at once as a zip, with previews in Discord
+- Upload links, so that others can send you photos and videos without an account
 
 **Video studio and designs**
 - Multi-track timeline for video, photos, music and text, exported on the server up to 4K
