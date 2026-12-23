@@ -34,7 +34,8 @@
 - **Rest the mouse on a picture** to see its size, resolution, codec, bitrate, camera, folder and tags. Move the mouse onto these
   details to copy the name or press a tag, which shows everything that has it. On a phone, hold a picture: its name and size
   show above the buttons, and **ⓘ** opens the rest.
-- **On a phone**, swipe an opened file to go to the next one. On an iPhone, tap the clock to go back to the top.
+- **On a phone**, swipe an opened file sideways to go to the next one, or down to close it. On an iPhone, tap the
+  clock to go back to the top.
 - **Look at a detail** of an opened photo or video, up to 16 times as large: pinch with two fingers, or tap a photo twice.
   On a computer, use the wheel, the magnifying glasses under the picture or `-` and `+`, or click a photo. Drag to look
   around, and press `0` to see all of it again. The editor has the same, so that a crop can be placed exactly.
@@ -48,6 +49,8 @@
 - **Download several files** as one zip: select them, open the menu and press **Download**. An album, a tag, a folder, your
   favourites or a search has **Download all** beside its name, for everything that is shown. It tells you how large the zip
   is before it starts. Edited files come as you see them.
+- **On an iPhone or iPad, from the home screen**, a download opens the share sheet, to save it to Photos or Files. That needs
+  an https address, and files up to 400 MB. Larger ones are opened in the browser, which can download any size.
 - **Change a date** with the pencil beside "Taken" in the details, or for many files with **Change date** in the menu.
   "Put on one day" keeps the time of each file, "Move together" is for a camera whose clock was wrong, and "Read them from
   the names" finds dates such as the one in `IMG-20240512-WA0003.jpg`. "Back to the original" undoes it at any time. The

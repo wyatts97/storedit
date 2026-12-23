@@ -16,6 +16,7 @@ const TWICE = 300; // milliseconds between the two taps of a double tap
 const CLOSER = 2.5; // how much larger that makes a photo
 const HOLD = 300; // milliseconds a finger or the mouse rests on a live photo before it plays
 const GLIDE = 200; // milliseconds a swiped picture takes to get there, as in style.css
+const AWAY = 110, FLICK = 0.5; // pixels down, or pixels each millisecond, that put the file away
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 
 const opening = () => import("./edit/Editor.tsx");
@@ -34,7 +35,7 @@ interface Props extends PanelProps {
   onSaved: () => Promise<unknown>;
 }
 
-/** One opened file. Arrow keys, a swipe or the strip below move on; two fingers, the wheel, a click on a photo or two taps bring it closer. */
+/** One opened file. Arrow keys, a swipe or the strip below move on, and a swipe down closes it; two fingers, the wheel, a click on a photo or two taps bring it closer. */
 export default function Viewer({ order, phone, onMove, onClose, onInfo, editing, onEditing, leaving, onSaved, ...rest }: Props) {
   const edit = () => onEditing(true), details = { ...rest, onEdit: edit };
   const { lib, i, favourite, trashed, apart, onFavourite, onTrash } = rest;
@@ -47,7 +48,7 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
     room: (el) => el.querySelector("video")?.parentElement ?? el,
     size: ([w, h]) => (w / h > shape ? [h * shape, h] : [w, w / shape]),
     drags: (on) => !controls(on),
-    onTake: () => { down.current = null; clearTimeout(wait.current); shift(0); },
+    onTake: () => { down.current = null; clearTimeout(wait.current); shift(0); pull(0); },
   }), close = zoom.z > 1;
   const [sharp, setSharp] = useState(-1); // the photo that was brought closer, which then shows its real pixels
   if (close && !video && sharp !== id) setSharp(id);
@@ -79,12 +80,21 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
     b.toggleAttribute("data-glide", glide);
     if (x || glide) b.style.setProperty("--x", `${x}px`); else b.style.removeProperty("--x");
   };
-  useLayoutEffect(() => { clearTimeout(going.current); going.current = 0; shift(0); clearTimeout(wait.current); setPlaying(0); }, [id]);
+  // One downwards takes it away, and lets what is behind show through.
+  const pull = (y: number, glide = false) => {
+    const b = box.current, all = b?.closest<HTMLElement>(".viewer");
+    if (!b || !all) return;
+    b.toggleAttribute("data-glide", glide);
+    all.toggleAttribute("data-pull", y > 0);
+    all.style.setProperty("--y", `${y}px`);
+    all.style.setProperty("--gone", `${Math.min(1, y / (0.7 * innerHeight))}`);
+  };
+  useLayoutEffect(() => { clearTimeout(going.current); going.current = 0; shift(0); pull(0); clearTimeout(wait.current); setPlaying(0); }, [id]);
   useEffect(() => () => { clearTimeout(going.current); clearTimeout(wait.current); }, []);
-  const down = useRef<{ x: number; y: number; moved: boolean; across?: boolean } | null>(null);
+  const down = useRef<{ x: number; y: number; moved: boolean; way?: "across" | "down"; last: number; at: number; speed: number } | null>(null);
   const swipe = {
     onPointerDown: (e: React.PointerEvent) => {
-      down.current = controls(e.target as Element) || going.current || !e.isPrimary ? null : { x: e.clientX, y: e.clientY, moved: false };
+      down.current = controls(e.target as Element) || going.current || !e.isPrimary ? null : { x: e.clientX, y: e.clientY, moved: false, last: e.clientY, at: e.timeStamp, speed: 0 };
       clearTimeout(wait.current);
       held.current = false;
       if (live && !close && down.current && e.button === 0) wait.current = window.setTimeout(holding, HOLD);
@@ -96,12 +106,16 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
       if (e.pointerType !== "mouse") {
         const dx = e.clientX - d.x, dy = e.clientY - d.y;
         if (close || (visualViewport?.scale ?? 1) > 1.05) return;
-        if (!d.across && Math.hypot(dx, dy) > 8) {
-          if (Math.abs(dx) < Math.abs(dy)) { down.current = null; return; }
-          d.across = true;
-          setTouched(true);
+        if (!d.way && Math.hypot(dx, dy) > 8) {
+          if (Math.abs(dx) >= Math.abs(dy)) { d.way = "across"; setTouched(true); }
+          else if (dy > 0) d.way = "down";
+          else { down.current = null; return; }
         }
-        if (d.across) shift((dx < 0 ? after : before) < 0 ? dx / 4 : dx); // it gives way a little where there is nothing more
+        if (d.way === "down") {
+          const took = e.timeStamp - d.at;
+          if (took > 0) { d.speed = (d.speed + (e.clientY - d.last) / took) / 2; d.last = e.clientY; d.at = e.timeStamp; }
+          pull(Math.max(0, dy));
+        } else if (d.way) shift((dx < 0 ? after : before) < 0 ? dx / 4 : dx); // it gives way a little where there is nothing more
         return;
       }
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) d.moved = true;
@@ -111,18 +125,25 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
       const d = down.current;
       if (!d || e.pointerType === "mouse" || (visualViewport?.scale ?? 1) > 1.05) return;
       const dx = e.clientX - d.x, dy = e.clientY - d.y;
-      if (!d.across) {
+      if (!d.way) {
         if (!video && Math.hypot(dx, dy) < 10) tap(e);
         return;
       }
       down.current = null;
+      if (d.way === "down") {
+        const speed = e.timeStamp - d.at > 100 ? 0 : d.speed; // the finger came to rest
+        if (dy < 30 || speed < FLICK && (dy < AWAY || speed < -0.1)) { pull(0, true); return; }
+        pull(innerHeight, true);
+        going.current = window.setTimeout(onClose, still.matches ? 0 : GLIDE);
+        return;
+      }
       const to = dx < 0 ? after : before;
       if (Math.abs(dx) < 60 || to < 0) { shift(0, true); return; }
       shift(Math.sign(dx) * box.current!.clientWidth, true);
       going.current = window.setTimeout(onMove, still.matches ? 0 : GLIDE, to);
     },
     onContextMenu: (e: React.MouseEvent) => { if (held.current) e.preventDefault(); }, // a long press opens one on Android
-    onPointerCancel: () => { clearTimeout(wait.current); if (down.current?.across) shift(0, true); down.current = null; },
+    onPointerCancel: () => { clearTimeout(wait.current); if (down.current?.way === "across") shift(0, true); else if (down.current?.way) pull(0, true); down.current = null; },
   };
   const closer = (e: { clientX: number; clientY: number }) => { if (close) zoom.reset(); else zoom.by(CLOSER, e); };
   const tap = (e: React.PointerEvent) => {

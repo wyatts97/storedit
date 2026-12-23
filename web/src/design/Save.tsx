@@ -3,6 +3,7 @@ import { Portal } from "@ark-ui/react/portal";
 import { useState } from "react";
 import { api } from "../api.ts";
 import { Choice } from "../Choice.tsx";
+import { handOver, trapped } from "../downloads.ts";
 import type { Medium } from "../studio/state.ts";
 import { Button, fail, say } from "../ui.tsx";
 import { LARGEST, type Design } from "./design.ts";
@@ -23,7 +24,8 @@ export default function Save({ d, name, media, open, onClose }: { d: Design; nam
       if (how === "keep") {
         const r = await api.savePicture(file, b);
         say({ title: `${r.name} is in your library`, description: "In the folder Designs." });
-      } else {
+      } else if (trapped) handOver({ file: new File([b], file, { type: b.type }) });
+      else {
         const a = document.createElement("a");
         a.href = URL.createObjectURL(b);
         a.download = file;

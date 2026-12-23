@@ -283,6 +283,8 @@ export const api = {
   /** how: at a time, on a day, by seconds, from the name, or the file's own. */
   dates: (ids: number[], how: "at" | "day" | "by" | "name" | "own", value: number) => post<{ changed: number; missed: number; before: Dated[] }>("/api/dates", { ids, how, value }),
   datesBack: async (before: Dated[]) => { for (let k = 0; k < before.length; k += 20_000) await run("PUT", "/api/dates", { before: before.slice(k, k + 20_000) }); },
+  /** The answer itself, to follow how much has arrived. */
+  download: (url: string, s?: AbortSignal) => call("GET", url, undefined, s),
   /** Gets a zip ready to be downloaded from url. left is how many files could not be found. about says that size is a guess. */
   zip: (ids: number[], name = "") => post<{ url: string; files: number; left: number; size: number; about: boolean }>("/api/zip", { ids, name }),
   trash: (ids: number[]) => run("POST", "/api/trash", { ids }),
