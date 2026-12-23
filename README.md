@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="web/public/favicon.svg" width="112" height="112" alt="Storedit icon">
+
 # Storedit
 
 **Self-hosted photo and video library with editing built in.**
@@ -49,6 +51,7 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 - Automatic tags, if you turn them on: 4K, 1080p, HDR, Edited, Finalized, Compressed
 - Finds duplicates by itself, identical or only looking the same, and compares them side by side
 - JPEG, PNG, GIF, WebP, HEIC and RAW photos, with the HDR of iPhone photos; MP4, MOV, M4V, MKV and WebM videos
+- Live Photos of iPhones and motion photos of Android phones play with a press
 - A player with pictures above the seekbar, that also plays many files browsers cannot open by themselves, with no converting first
 - Resumable uploads that show every file with its picture and progress, filed by date in plain folders: year and month, year, day, or one folder
 - Download a selection or a whole album as one zip
@@ -77,6 +80,7 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 **Video studio and designs**
 - Multi-track timeline for video, photos, music and text, exported on the server up to 4K
 - Layered designs of photos, text and shapes for thumbnails, posts and banners
+- Remove the background of a photo in a design. Your browser does it, so photos go to no other service
 
 **Moving from Immich**
 - Copies every photo and video with albums, tags, favourites, archive and trash. See
@@ -112,9 +116,13 @@ Pick Storedit for a fast library you also edit, convert and share from.
 
 ## Roadmap
 
+- Descriptions for photos and videos, also from Immich, and found by search
+- On this day, and a slideshow
+- A ready-made Docker image, so that nobody has to build it
+- Backing up the photos and videos to another disk or a cloud
 - Design templates, brand colours, fonts and logos, and one design resized to many formats
 - Phone app with automatic backup
-- Optional local AI for captions and background removal
+- Optional local AI for captions
 - Developing RAW photos from the sensor's own data, and HDR in studio videos
 
 ## Documentation
@@ -132,3 +140,6 @@ network, you must offer them its source code.
 `internal/jpegscale` is adapted from Go's JPEG decoder and keeps its BSD licence. The icons in `web/src/icons.tsx` are
 from [Phosphor](https://phosphoricons.com), under the MIT licence.
 The player is [Video.js](https://videojs.org) (Apache-2.0), and [Mediabunny](https://mediabunny.dev) (MPL-2.0) repacks files for it.
+Backgrounds are removed by [BiRefNet lite](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX) (MIT), which the server
+downloads when it is first used, with [Transformers.js](https://github.com/huggingface/transformers.js) (Apache-2.0) and
+[ONNX Runtime](https://onnxruntime.ai) (MIT).

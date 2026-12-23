@@ -20,6 +20,7 @@ import { gone, measure, useHistory, useSaving, type Medium } from "../studio/sta
 import { Button, fail, Note, say, setTheme, theme } from "../ui.tsx";
 import { onArrival } from "../uploads.ts";
 import { Canvas, type Board } from "./Board.tsx";
+import { cutOut } from "./cutout.ts";
 import { add, change, empty, find, remove, shapeOf, shapes, step, type Design, type Item } from "./design.ts";
 import { Details, Layers, write } from "./Panel.tsx";
 import Save from "./Save.tsx";
@@ -135,6 +136,19 @@ function Editor({ id: begun, onCopy, name: first, rev, d: start, kept, mine }: O
     addEventListener("pointercancel", stop as (e: Event) => void);
   };
 
+  const [cutting, setCutting] = useState({ id: "", text: "" }), cutter = useRef<AbortController>(null);
+  useEffect(() => () => cutter.current?.abort(), []);
+  const cut = async (i: Item) => {
+    const m = media.get(i.file!), stop = cutter.current = new AbortController();
+    if (!m || m.missing) return;
+    setCutting({ id: i.id, text: "Getting ready" });
+    try {
+      const cutout = await cutOut(m, (text) => setCutting({ id: i.id, text }), stop.signal);
+      h.set((q) => (find(q, i.id)?.file === i.file ? change(q, i.id, { cutout }) : q));
+    } catch (e) { if (!stop.signal.aborted) fail(e); }
+    if (cutter.current === stop) setCutting({ id: "", text: "" });
+  };
+
   const drop = () => { h.set((q) => remove(q, chosen)); setPicked(none); };
   const paste = (l: Item[], by = 0.03) => {
     if (!l.length) return;
@@ -188,7 +202,7 @@ function Editor({ id: begun, onCopy, name: first, rev, d: start, kept, mine }: O
       <Canvas ref={board} {...{ h, d, media }} picked={chosen} onPick={setPicked} onDraft={setDraft} onWrite={() => setWriting((n) => n + 1)} />
       <aside className="details" aria-label="Change">
         <section className="stack"><h3>Layers</h3><Layers {...{ h, d, media }} picked={chosen} onPick={setPicked} /></section>
-        <Details {...{ h, d, writing }} picked={chosen} onStep={(by) => h.set((q) => step(q, chosen, by))} onTwin={() => paste(items())} onDrop={drop} onDelete={own ? () => setDeleting(true) : undefined} />
+        <Details {...{ h, d, writing }} cutting={{ ...cutting, start: (i) => void cut(i), stop: () => cutter.current?.abort() }} picked={chosen} onStep={(by) => h.set((q) => step(q, chosen, by))} onTwin={() => paste(items())} onDrop={drop} onDelete={own ? () => setDeleting(true) : undefined} />
       </aside>
       {ghost && <div className="ghost" style={{ left: ghost.x, top: ghost.y }}>{ghost.c.kind === "photo" ? <img src={ghost.c.f.image} alt="" /> : <span>{ghost.c.kind === "text" ? ghost.c.w[0] : ghost.c.s[0]}</span>}</div>}
       <Save d={h.p} name={name} media={media} open={saving} onClose={() => setSaving(false)} />

@@ -10,26 +10,45 @@ const height = (d: Design, i: Item, k: number, most: number) => {
   return Math.min(want, (most / Math.max(i.w * (i.scale ?? 1) * k, i.h * (i.scale ?? 1) * k, 1)) * want, short * 8);
 };
 
+const open = async (src: string) => {
+  const img = new Image();
+  img.decoding = "async";
+  img.src = src;
+  await img.decode();
+  return img;
+};
+
+/** A photo with its background taken away. */
+function without(of: CanvasImageSource, w: number, h: number, cutout: CanvasImageSource): HTMLCanvasElement {
+  const c = document.createElement("canvas"), g = c.getContext("2d")!;
+  c.width = w;
+  c.height = h;
+  g.drawImage(of, 0, 0, w, h);
+  g.globalCompositeOperation = "destination-in";
+  g.imageSmoothingQuality = "high";
+  g.drawImage(cutout, 0, 0, w, h);
+  return c;
+}
+
 /** Keeps the pictures the screen needs: photos at screen size, and words drawn about as large as they are shown. */
 export class Pictures {
-  private photos = new Map<string, { img: HTMLImageElement; ok: boolean }>();
+  private photos = new Map<string, { src: string; img?: HTMLImageElement | HTMLCanvasElement }>(); // by address, or by cutout
   private texts = new Map<string, { canvas: HTMLCanvasElement; key: string }>();
   constructor(private onLoad: () => void) {}
 
-  photo(m: Medium | undefined): Picture | undefined {
+  photo(m: Medium | undefined, cutout?: string): Picture | undefined {
     if (!m || m.missing) return;
     const src = `/api/studio/file/${m.id}?v=${m.v}`;
-    let p = this.photos.get(src);
-    if (!p) {
-      const img = new Image();
-      img.decoding = "async";
-      p = { img, ok: false };
-      this.photos.set(src, p);
-      const it = p;
-      img.onload = () => { it.ok = true; this.onLoad(); };
-      img.src = src;
+    let p = this.photos.get(cutout ?? src);
+    if (p?.src !== src) {
+      const it: typeof p = p = { src };
+      this.photos.set(cutout ?? src, p);
+      void Promise.all([open(src), cutout ? open(cutout) : null]).then(([img, c]) => {
+        it.img = c ? without(img, img.naturalWidth, img.naturalHeight, c) : img;
+        this.onLoad();
+      }, () => {});
     }
-    return p.ok ? { of: p.img, stamp: src, still: true } : undefined;
+    return p.img && { of: p.img, stamp: cutout ? `${src} cutout` : src, still: true };
   }
 
   words(d: Design, i: Item, k: number): Picture | undefined {
@@ -57,6 +76,12 @@ async function full(d: Design, i: Item, m: Medium, k: number, most: number): Pro
   return createImageBitmap(blob, { resizeWidth: Math.max(1, Math.round(w0 * s)), resizeHeight: Math.max(1, Math.round(h0 * s)), resizeQuality: "high" });
 }
 
+/** The same without its background, if that was removed. */
+async function finished(b: ImageBitmap, cutout: string | undefined): Promise<ImageBitmap> {
+  if (!cutout) return b;
+  try { return await createImageBitmap(without(b, b.width, b.height, await open(cutout))); } finally { b.close(); }
+}
+
 /** The design drawn k times its size, ready to be saved. */
 export async function render(d: Design, k: number, media: ReadonlyMap<number, Medium>): Promise<HTMLCanvasElement> {
   const canvas = document.createElement("canvas"), stage = new Stage(canvas, { seeThrough: !d.bg, keep: true }), opened: ImageBitmap[] = [];
@@ -67,7 +92,7 @@ export async function render(d: Design, k: number, media: ReadonlyMap<number, Me
       if (i.kind === "photo") {
         const m = media.get(i.file!);
         if (!m || m.missing) throw new Error(`${i.name} is no longer in the library. Remove it from the design first.`);
-        const b = await full(d, i, m, k, stage.most);
+        const b = await finished(await full(d, i, m, k, stage.most), i.cutout);
         opened.push(b);
         sprites.push(sprite(d, i, { of: b, stamp: m.id, still: true }));
       } else if (i.kind === "text") {

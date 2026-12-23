@@ -10,7 +10,8 @@ import { blob, render, type Format } from "./draw.ts";
 
 /** Makes the finished picture here, at full size, and keeps it in the library or downloads it. */
 export default function Save({ d, name, media, open, onClose }: { d: Design; name: string; media: ReadonlyMap<number, Medium>; open: boolean; onClose: () => void }) {
-  const [format, setFormat] = useState<Format>(d.bg ? "jpg" : "png"), [times, setTimes] = useState("1"), [busy, setBusy] = useState("");
+  const [liked, setFormat] = useState<Format>("jpg"), format = !d.bg && liked === "jpg" ? "png" : liked; // a JPEG cannot be see-through
+  const [times, setTimes] = useState("1"), [busy, setBusy] = useState("");
   const most = LARGEST / Math.max(d.w, d.h), scales = [0.5, 1, 2, 3].filter((k) => k <= most || k === 1);
   const missing = d.items.some((i) => i.file && media.get(i.file)?.missing), empty = !d.items.some((i) => !i.hidden);
   const problem = empty ? "There is nothing in the design yet." : missing ? "A photo in the design is no longer in the library. Remove it first." : "";

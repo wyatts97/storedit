@@ -4,7 +4,7 @@ import type { Facts, Item } from "./api.ts";
 import { brief, picture, rate, shape, sizeOf } from "./facts.ts";
 
 const item = (x: Partial<Item>) => ({ name: "IMG_1.MOV", kind: 2, w: 3840, h: 2160, size: 412e6, durationMs: 72_400, edit: 0, ...x }) as Item;
-const facts: Facts = { size: 0, codec: "hevc", fps: 59.94, hdr: true, bits: 0, camera: "", taken: 0 };
+const facts: Facts = { size: 0, codec: "hevc", fps: 59.94, hdr: true, bits: 0, camera: "", taken: 0, live: false };
 
 test("names the usual sizes of videos, upright too", () => {
   assert.equal(shape(3840, 2160, true), "4K");

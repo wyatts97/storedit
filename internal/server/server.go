@@ -60,6 +60,8 @@ type Server struct {
 	auth       auth
 	work       worker
 	waves      sync.Mutex
+	motions    sync.Mutex
+	cutouts    fetching
 	receiving  sync.Map // uploads with a piece on its way
 	immich     importing
 	twins      duplicates
@@ -323,6 +325,7 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"GET /api/thumb/{id}":       m(s.thumb),
 		"GET /api/preview/{id}":     m(s.preview),
 		"GET /api/file/{id}":        m(s.file),
+		"GET /api/motion/{id}":      m(s.motion),
 
 		"POST /api/items/{id}/edits": m(s.saveEdit),
 		"POST /api/items/{id}/copy":  m(s.saveCopy),
@@ -428,6 +431,9 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"GET /api/studio/wave/{id}": m(s.wave),
 		"POST /api/studio/export":   m(s.makeProject),
 		"POST /api/studio/picture":  m(s.savePicture),
+		"GET /api/cutout":           m(s.cutout),
+		"POST /api/cutout":          m(s.cutout),
+		"GET /api/cutout/model":     m(s.cutoutModel),
 
 		"PUT /api/password":             m(s.changePassword),
 		"GET /api/passkeys":             m(s.listPasskeys),
@@ -482,7 +488,7 @@ func (s *Server) site() http.Handler {
 	}))
 }
 
-var texts = map[string]string{".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".html": "text/html; charset=utf-8",
+var texts = map[string]string{".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".html": "text/html; charset=utf-8",
 	".svg": "image/svg+xml", ".webmanifest": "application/manifest+json", ".wasm": "application/wasm"}
 
 // smaller sends a file of the app the way the build compressed it, if it did and the browser can read that.
@@ -835,6 +841,7 @@ func (s *Server) facts(w http.ResponseWriter, r *http.Request) {
 		Bits   int     `json:"bits"` // a second, sound included
 		Camera string  `json:"camera"`
 		Taken  int64   `json:"taken"` // on the clock where it was taken, or 0
+		Live   bool    `json:"live"`  // a photo that moves: see motion.go
 	}
 	taken := time.Time{}
 	switch {
@@ -842,6 +849,10 @@ func (s *Server) facts(w http.ResponseWriter, r *http.Request) {
 		if f, err := os.Open(s.path(i)); err == nil {
 			out.Camera, taken = meta.Shot(f, i.Size, i.disk)
 			f.Close()
+		}
+		if out.Live, err = s.moves(r.Context(), i); err != nil {
+			fail(w, err)
+			return
 		}
 	case i.Kind == meta.Video && s.Clips.Ready():
 		c, err := s.Clips.Probe(r.Context(), s.current(i))

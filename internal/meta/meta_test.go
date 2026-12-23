@@ -73,25 +73,27 @@ func TestMP4WithIndexAtTheEnd(t *testing.T) {
 	}
 }
 
-func TestPhoneVideos(t *testing.T) {
+// phoneVideo is the header of a video with these tags: names and values in turn.
+func phoneVideo(mp4 bool, tags ...string) []byte {
 	be := binary.BigEndian
-	video := func(mp4 bool, tags ...string) []byte {
-		mvhd, tkhd := make([]byte, 100), make([]byte, 84)
-		be.PutUint32(mvhd[4:], uint32(2082844800+1_700_000_000)) // 14 November 2023, 22:13:20 UTC
-		be.PutUint32(tkhd[40:], 1<<16)
-		be.PutUint32(tkhd[76:], 1920<<16)
-		be.PutUint32(tkhd[80:], 1080<<16)
-		keys, list := be.AppendUint32(make([]byte, 4), uint32(len(tags)/2)), []byte{}
-		for n := 0; n < len(tags); n += 2 {
-			keys = append(keys, box("mdta", []byte(tags[n]))...)
-			list = append(list, box(string(be.AppendUint32(nil, uint32(n/2+1))), box("data", append([]byte{0, 0, 0, 1, 0, 0, 0, 0}, tags[n+1]...)))...)
-		}
-		m := append(append(box("hdlr", make([]byte, 24)), box("keys", keys)...), box("ilst", list)...)
-		if mp4 { // has a version in front
-			m = append(make([]byte, 4), m...)
-		}
-		return append(box("ftyp", []byte("isom")), box("moov", append(append(box("mvhd", mvhd), box("trak", box("tkhd", tkhd))...), box("meta", m)...))...)
+	mvhd, tkhd := make([]byte, 100), make([]byte, 84)
+	be.PutUint32(mvhd[4:], uint32(2082844800+1_700_000_000)) // 14 November 2023, 22:13:20 UTC
+	be.PutUint32(tkhd[40:], 1<<16)
+	be.PutUint32(tkhd[76:], 1920<<16)
+	be.PutUint32(tkhd[80:], 1080<<16)
+	keys, list := be.AppendUint32(make([]byte, 4), uint32(len(tags)/2)), []byte{}
+	for n := 0; n < len(tags); n += 2 {
+		keys = append(keys, box("mdta", []byte(tags[n]))...)
+		list = append(list, box(string(be.AppendUint32(nil, uint32(n/2+1))), box("data", append([]byte{0, 0, 0, 1, 0, 0, 0, 0}, tags[n+1]...)))...)
 	}
+	m := append(append(box("hdlr", make([]byte, 24)), box("keys", keys)...), box("ilst", list)...)
+	if mp4 { // has a version in front
+		m = append(make([]byte, 4), m...)
+	}
+	return append(box("ftyp", []byte("isom")), box("moov", append(append(box("mvhd", mvhd), box("trak", box("tkhd", tkhd))...), box("meta", m)...))...)
+}
+
+func TestPhoneVideos(t *testing.T) {
 	const apple, date = "com.apple.quicktime.make", "com.apple.quicktime.creationdate"
 	for _, x := range []struct {
 		tags          []string
@@ -106,7 +108,7 @@ func TestPhoneVideos(t *testing.T) {
 		{nil, "2023-11-14 22:13:20", ""},
 	} {
 		for _, mp4 := range []bool{false, true} {
-			b := video(mp4, x.tags...)
+			b := phoneVideo(mp4, x.tags...)
 			in, err := Read(bytes.NewReader(b), int64(len(b)), "a.mov")
 			show := func(t time.Time) string {
 				if t.IsZero() {

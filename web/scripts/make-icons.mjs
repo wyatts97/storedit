@@ -1,4 +1,4 @@
-// Draws the Storedit icon (a two-drawer cabinet whose top handle is a slider)
+// Draws the Storedit icon (three drawers whose handles are sliders, each set differently)
 // and writes icon.svg, favicon.svg, icon-192.png and icon-512.png to web/public.
 // No dependencies: shapes are rasterized here and encoded with node:zlib.
 // Run with: node web/scripts/make-icons.mjs
@@ -8,29 +8,38 @@ import { fileURLToPath } from "node:url";
 
 const out = (name) => fileURLToPath(new URL(`../public/${name}`, import.meta.url));
 
-const ink = "#161618";
-const rust = "#d97757";
-const deep = "#b45f3f";
-const cream = "#f1ece4";
+// Each colour is [dark, light]. Installed icons are always dark; the favicon follows the device.
+const colours = {
+  tile: ["#161618", "#e58360"],
+  drawer: ["#e58360", "#1c100a"],
+  empty: ["#a9502f", "#6b3a28"], // the track past the knob
+  full: ["#161618", "#e58360"], // the track up to it
+  ring: ["#161618", "#1c100a"],
+  knob: ["#f6f0e7", "#f6f0e7"],
+};
 
 // Everything is laid out on a 512 grid, inside the maskable safe zone.
-const tile = { kind: "rect", x: 0, y: 0, w: 512, h: 512, r: 0, fill: ink };
-const mark = [
-  { kind: "rect", x: 136, y: 140, w: 240, h: 108, r: 28, fill: rust },
-  { kind: "rect", x: 136, y: 264, w: 240, h: 108, r: 28, fill: deep },
-  { kind: "rect", x: 184, y: 184, w: 144, h: 20, r: 10, fill: ink },
-  { kind: "circle", cx: 290, cy: 194, r: 25, fill: cream },
-  { kind: "rect", x: 222, y: 308, w: 68, h: 20, r: 10, fill: ink },
-];
+const tile = { kind: "rect", x: 0, y: 0, w: 512, h: 512, r: 0, part: "tile" };
+const mark = [[110, 312], [212, 212], [314, 272]].flatMap(([y, knob]) => [
+  { kind: "rect", x: 104, y, w: 304, h: 88, r: 26, part: "drawer" },
+  { kind: "rect", x: 142, y: y + 35, w: 228, h: 18, r: 9, part: "empty" },
+  { kind: "rect", x: 142, y: y + 35, w: knob - 142, h: 18, r: 9, part: "full" },
+  { kind: "circle", cx: knob, cy: y + 44, r: 35, part: "ring" },
+  { kind: "circle", cx: knob, cy: y + 44, r: 27, part: "knob" },
+]);
 
-function svgShape(s) {
+function svgShape(s, themed) {
+  const paint = `${themed ? ` class="${s.part}"` : ""} fill="${colours[s.part][0]}"/>`;
   return s.kind === "circle"
-    ? `<circle cx="${s.cx}" cy="${s.cy}" r="${s.r}" fill="${s.fill}"/>`
-    : `<rect x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}"${s.r ? ` rx="${s.r}"` : ""} fill="${s.fill}"/>`;
+    ? `<circle cx="${s.cx}" cy="${s.cy}" r="${s.r}"${paint}`
+    : `<rect x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}"${s.r ? ` rx="${s.r}"` : ""}${paint}`;
 }
 
-function svg(shapes, viewBox) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}">${shapes.map(svgShape).join("")}</svg>\n`;
+/** Themed adds the light colours, for browsers that show a favicon to match the device. */
+function svg(shapes, viewBox, themed = false) {
+  const light = Object.entries(colours).map(([part, c]) => `.${part}{fill:${c[1]}}`).join("");
+  const style = themed ? `<style>@media (prefers-color-scheme: light){${light}}</style>` : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}">${style}${shapes.map((s) => svgShape(s, themed)).join("")}</svg>\n`;
 }
 
 function inside(s, x, y) {
@@ -43,11 +52,11 @@ function inside(s, x, y) {
 
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
-function raster(shapes, size, box) {
+function raster(shapes, size, box, light = false) {
   const n = 4; // n×n samples per pixel
   const scale = box.size / size;
   const px = Buffer.alloc(size * size * 4);
-  const fills = shapes.map((s) => rgb(s.fill));
+  const fills = shapes.map((s) => rgb(colours[s.part][+light]));
   for (let j = 0; j < size; j++) {
     for (let i = 0; i < size; i++) {
       let r = 0, g = 0, b = 0, a = 0;
@@ -107,18 +116,21 @@ function png(px, size) {
 }
 
 const full = [tile, ...mark];
-// The favicon drops the tile and crops tight to the cabinet so it reads at 16px.
-const crop = { x: 128, y: 128, size: 256 };
+// The favicon rounds the tile and crops close to the drawers so it reads at 16px.
+const crop = { x: 72, y: 72, size: 368 };
+const small = [{ ...tile, x: crop.x, y: crop.y, w: crop.size, h: crop.size, r: 69 }, ...mark];
 
 writeFileSync(out("icon.svg"), svg(full, "0 0 512 512"));
-writeFileSync(out("favicon.svg"), svg(mark, `${crop.x} ${crop.y} ${crop.size} ${crop.size}`));
+writeFileSync(out("favicon.svg"), svg(small, `${crop.x} ${crop.y} ${crop.size} ${crop.size}`, true));
 for (const size of [192, 512]) {
   writeFileSync(out(`icon-${size}.png`), png(raster(full, size, { x: 0, y: 0, size: 512 }), size));
 }
 if (process.argv.includes("--preview")) {
   const dir = process.argv[process.argv.indexOf("--preview") + 1];
   for (const size of [16, 32, 48]) {
-    writeFileSync(`${dir}/favicon-${size}.png`, png(raster(mark, size, crop), size));
+    for (const theme of ["dark", "light"]) {
+      writeFileSync(`${dir}/favicon-${theme}-${size}.png`, png(raster(small, size, crop, theme === "light"), size));
+    }
   }
 }
 console.log("icons written");

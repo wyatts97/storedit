@@ -1,9 +1,10 @@
 import { Dialog } from "@ark-ui/react/dialog";
 import { Portal } from "@ark-ui/react/portal";
-import { ArrowLeftIcon, ArrowsOutIcon, CameraIcon, CaretLeftIcon, CaretRightIcon, DownloadSimpleIcon, HeartStraightIcon, InfoIcon, SidebarSimpleIcon, SlidersHorizontalIcon, TrashIcon, XIcon } from "./icons.tsx";
+import { ArrowLeftIcon, ArrowsOutIcon, CameraIcon, CaretLeftIcon, CaretRightIcon, DownloadSimpleIcon, HeartStraightIcon, InfoIcon, RecordIcon, SidebarSimpleIcon, SlidersHorizontalIcon, TrashIcon, XIcon } from "./icons.tsx";
 import { memo, Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { api, dayName, dayShort, original, preview, sheet, thumb, type Library } from "./api.ts";
-import { useAbout } from "./About.tsx";
+import { api, dayName, dayShort, motion, original, preview, sheet, thumb, type Library } from "./api.ts";
+import { useAbout, useLive } from "./About.tsx";
+import { Moving } from "./Moving.tsx";
 import { Details, type PanelProps } from "./Panel.tsx";
 import { drop, useJobs } from "./jobs.ts";
 import { menuFirst, Player } from "./player/index.tsx";
@@ -13,6 +14,7 @@ import { placed, useZoom, Zoomer, zoomKey } from "./zoom.tsx";
 
 const TWICE = 300; // milliseconds between the two taps of a double tap
 const CLOSER = 2.5; // how much larger that makes a photo
+const HOLD = 300; // milliseconds a finger or the mouse rests on a live photo before it plays
 const GLIDE = 200; // milliseconds a swiped picture takes to get there, as in style.css
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -45,11 +47,22 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
     room: (el) => el.querySelector("video")?.parentElement ?? el,
     size: ([w, h]) => (w / h > shape ? [h * shape, h] : [w, w / shape]),
     drags: (on) => !controls(on),
-    onTake: () => { down.current = null; shift(0); },
+    onTake: () => { down.current = null; clearTimeout(wait.current); shift(0); },
   }), close = zoom.z > 1;
   const [sharp, setSharp] = useState(-1); // the photo that was brought closer, which then shows its real pixels
   if (close && !video && sharp !== id) setSharp(id);
   const [wide, setWide] = useState(false); // without the details
+
+  // A live photo plays from its button, or for as long as it is held.
+  const live = useLive(lib, i), [playing, setPlaying] = useState(0), wait = useRef(0), held = useRef(false);
+  if (close && playing) setPlaying(0);
+  const holding = () => {
+    held.current = true;
+    down.current = null; // so it is no swipe or tap any more
+    setPlaying(id);
+    const c = new AbortController(), stop = () => { c.abort(); setPlaying(0); };
+    for (const e of ["pointerup", "pointercancel", "blur"]) addEventListener(e, stop, { signal: c.signal, capture: true });
+  };
 
   // The next picture is ready before it is asked for.
   useEffect(() => {
@@ -66,16 +79,20 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
     b.toggleAttribute("data-glide", glide);
     if (x || glide) b.style.setProperty("--x", `${x}px`); else b.style.removeProperty("--x");
   };
-  useLayoutEffect(() => { clearTimeout(going.current); going.current = 0; shift(0); }, [id]);
-  useEffect(() => () => clearTimeout(going.current), []);
+  useLayoutEffect(() => { clearTimeout(going.current); going.current = 0; shift(0); clearTimeout(wait.current); setPlaying(0); }, [id]);
+  useEffect(() => () => { clearTimeout(going.current); clearTimeout(wait.current); }, []);
   const down = useRef<{ x: number; y: number; moved: boolean; across?: boolean } | null>(null);
   const swipe = {
     onPointerDown: (e: React.PointerEvent) => {
       down.current = controls(e.target as Element) || going.current || !e.isPrimary ? null : { x: e.clientX, y: e.clientY, moved: false };
+      clearTimeout(wait.current);
+      held.current = false;
+      if (live && !close && down.current && e.button === 0) wait.current = window.setTimeout(holding, HOLD);
     },
     onPointerMove: (e: React.PointerEvent) => {
       const d = down.current;
       if (!d) return;
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8) clearTimeout(wait.current);
       if (e.pointerType !== "mouse") {
         const dx = e.clientX - d.x, dy = e.clientY - d.y;
         if (close || (visualViewport?.scale ?? 1) > 1.05) return;
@@ -90,6 +107,7 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) d.moved = true;
     },
     onPointerUp: (e: React.PointerEvent) => {
+      clearTimeout(wait.current);
       const d = down.current;
       if (!d || e.pointerType === "mouse" || (visualViewport?.scale ?? 1) > 1.05) return;
       const dx = e.clientX - d.x, dy = e.clientY - d.y;
@@ -103,7 +121,8 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
       shift(Math.sign(dx) * box.current!.clientWidth, true);
       going.current = window.setTimeout(onMove, still.matches ? 0 : GLIDE, to);
     },
-    onPointerCancel: () => { if (down.current?.across) shift(0, true); down.current = null; },
+    onContextMenu: (e: React.MouseEvent) => { if (held.current) e.preventDefault(); }, // a long press opens one on Android
+    onPointerCancel: () => { clearTimeout(wait.current); if (down.current?.across) shift(0, true); down.current = null; },
   };
   const closer = (e: { clientX: number; clientY: number }) => { if (close) zoom.reset(); else zoom.by(CLOSER, e); };
   const tap = (e: React.PointerEvent) => {
@@ -112,7 +131,7 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
     if (twice) closer(e);
   };
   const toggle = (e: React.MouseEvent<HTMLImageElement>) => {
-    if (down.current?.moved || (e.nativeEvent as PointerEvent).pointerType !== "mouse") return; // fingers tap twice instead
+    if (held.current || down.current?.moved || (e.nativeEvent as PointerEvent).pointerType !== "mouse") return; // fingers tap twice instead
     closer(e);
   };
 
@@ -123,6 +142,7 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
     else if (e.key === "ArrowLeft" && before >= 0) onMove(before);
     else if (e.key === "f" && !trashed && !apart) onFavourite();
     else if (e.key === "e" && !trashed) { if (!phone) document.querySelector<HTMLElement>(".side .edit")?.click(); else if (editable) edit(); }
+    else if (e.key === "l" && live && !close) setPlaying(playing ? 0 : id);
     else if (e.key === "Delete" && !trashed) onTrash();
     else if (e.key === "F2" && !trashed) document.querySelector<HTMLElement>(".side [data-part=edit-trigger]")?.click();
     else if (zoomKey(zoom, e.key)) { /* 0 shows all of it */ }
@@ -173,12 +193,14 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
                 <Button look="icon" aria-label="Details" aria-pressed={!wide} title="Show or hide details (i)" onClick={() => setWide(!wide)}><SidebarSimpleIcon /></Button>
               </div>
             )}
-            <div className="look" data-near={close || undefined} ref={box} style={placed(zoom)} {...swipe}>
+            <div className="look" data-near={close || undefined} data-live={live || undefined} ref={box} style={placed(zoom)} {...swipe}>
               {video
                 ? <Player src={original(lib, i)} poster={thumb(lib, i)} sheet={sheet(lib, i)} download={`/api/file/${id}?download=1`} autoPlay />
                 // The same element all along, as fingers on one that goes away are lost.
                 : <img key={id} src={sharp === id ? original(lib, i) : preview(lib, i)} alt="" draggable={false} onClick={toggle} style={{ backgroundImage: `url(${sharp === id ? preview(lib, i) : thumb(lib, i)})` }}
                     onError={(e) => { const el = e.currentTarget, o = original(lib, i); if (!el.dataset.other) { el.dataset.other = "1"; el.src = el.src.endsWith(o) ? preview(lib, i) : o; } }} />}
+              {live && !close && playing === id && <Moving src={motion(lib, i)} onEnd={() => setPlaying(0)} />}
+              {live && !close && <Button look="soft small live" aria-pressed={playing === id} aria-label="Play the live photo" title="Play (l), or hold the photo" onClick={() => setPlaying(playing ? 0 : id)}><RecordIcon />Live</Button>}
               {touched && !close && [before, after].map((n, k) => n >= 0 && <img key={`${lib.id[n]} beside`} className="beside" data-after={k || undefined} src={lib.k[n] === 1 ? preview(lib, n) : thumb(lib, n)} alt="" draggable={false} style={{ backgroundImage: `url(${thumb(lib, n)})` }} onError={(e) => { e.currentTarget.hidden = true; }} />)}
             </div>
             {!phone && <>
@@ -203,8 +225,8 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
   );
 }
 
-/** Whether this belongs to the buttons of the player. */
-const controls = (on: Element) => !!on.closest(".player") && !on.matches("video, .media-container, .trouble, .trouble p");
+/** Whether this belongs to the buttons of the player, or is that of a live photo. */
+const controls = (on: Element) => !!on.closest(".live") || !!on.closest(".player") && !on.matches("video, .media-container, .trouble, .trouble p");
 
 /** Tells that a new version of this video is on its way. */
 function Making({ id }: { id: number }) {

@@ -27,6 +27,20 @@ export function useAbout(lib: Library, i: number, deep: boolean, changes = 0) {
   return { why: item?.id !== id && why.id === id ? why.error : "", item: item?.id === id ? item : null, setItem, facts: read.get(key) ?? (facts?.key === key ? facts.f : null) }; // never the last file's
 }
 
+/** Whether a photo moves. Known a moment after it is opened, so that going through many of them asks for nothing. */
+export function useLive(lib: Library, i: number): boolean {
+  const id = lib.id[i], key = `${id} ${lib.v[i]}`, photo = lib.k[i] === 1, [, setSeen] = useState("");
+  useEffect(() => {
+    if (!photo || read.has(key)) return;
+    const c = new AbortController(), t = setTimeout(() => {
+      if (read.has(key)) { setSeen(key); return; } // the details beside it asked
+      api.facts(id, c.signal).then((f) => { read.set(key, f); setSeen(key); }, () => {});
+    }, 150);
+    return () => { clearTimeout(t); c.abort(); };
+  }, [id, key, photo]);
+  return photo && !!read.get(key)?.live;
+}
+
 /** Size, length, codec, camera and so on. */
 export function About({ lib, i, item, facts, short, onDate }: { lib: Library; i: number; item: Item | null; facts: Facts | null; short?: boolean; onDate?: () => void }) {
   const video = lib.k[i] === 2, day = short ? dayShort : dayName, size = item && sizeOf(item, facts);

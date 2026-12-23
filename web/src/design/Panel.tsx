@@ -1,9 +1,9 @@
 import { ArrowDownIcon, ArrowUpIcon, CopySimpleIcon, EyeIcon, EyeSlashIcon, TextTIcon, TrashIcon } from "../icons.tsx";
-import { useState, type PointerEvent as Press } from "react";
+import { useEffect, useState, type PointerEvent as Press } from "react";
 import { Choice } from "../Choice.tsx";
 import { Slide } from "../edit/parts.tsx";
 import { Colour, Part, percent, Writing } from "../studio/Details.tsx";
-import { thumbOf } from "../api.ts";
+import { api, thumbOf } from "../api.ts";
 import { measure, type Medium, type Steps } from "../studio/state.ts";
 import { ready } from "../studio/words.ts";
 import type { Words } from "../studio/project.ts";
@@ -64,10 +64,12 @@ export function Layers({ h, d, picked, media, onPick }: { h: H; d: Design; picke
   );
 }
 
-interface DetailsProps { h: H; d: Design; picked: ReadonlySet<string>; writing: number; onStep: (by: -1 | 1) => void; onTwin: () => void; onDrop: () => void; onDelete?: () => void }
+/** Removing a background, which goes on while other layers are worked on. Text says how far it is with the layer id, if any. */
+export interface Cutting { id: string; text: string; start: (i: Item) => void; stop: () => void }
+interface DetailsProps { cutting: Cutting; h: H; d: Design; picked: ReadonlySet<string>; writing: number; onStep: (by: -1 | 1) => void; onTwin: () => void; onDrop: () => void; onDelete?: () => void }
 
 /** What can be changed about the chosen layer, or about the design when there is none. */
-export function Details({ h, d, picked, writing, onStep, onTwin, onDrop, onDelete }: DetailsProps) {
+export function Details({ cutting, h, d, picked, writing, onStep, onTwin, onDrop, onDelete }: DetailsProps) {
   const i = picked.size === 1 ? find(d, [...picked][0]) : undefined;
   const acts = picked.size > 0 && (
     <div className="shapes acts">
@@ -77,7 +79,7 @@ export function Details({ h, d, picked, writing, onStep, onTwin, onDrop, onDelet
       <Button look="small icon" aria-label="Delete" title="Delete (Del)" onClick={onDrop}><TrashIcon /></Button>
     </div>
   );
-  if (i) return <>{acts}<One key={i.id} {...{ h, d, i, writing }} /></>;
+  if (i) return <>{acts}<One key={i.id} {...{ h, d, i, writing, cutting }} /></>;
   if (picked.size) return <>{acts}<p className="hint">{picked.size} layers chosen</p></>;
   return <Whole {...{ h, d, onDelete }} />;
 }
@@ -108,7 +110,7 @@ function Whole({ h, d, onDelete }: { h: H; d: Design; onDelete?: () => void }) {
 
 type Set = (to: Partial<Item>, name?: string) => void;
 
-function One({ h, d, i, writing }: { h: H; d: Design; i: Item; writing: number }) {
+function One({ h, d, i, writing, cutting }: { h: H; d: Design; i: Item; writing: number; cutting: Cutting }) {
   const tabs: [string, string][] = i.kind === "text" ? [["words", "Text"], ["place", "Place"]] : i.kind === "shape" ? [["shape", "Shape"], ["place", "Place"]] : [["place", "Picture"], ["colour", "Colour"], ["mask", "Edges"]];
   const [tab, setTab] = useState(tabs[0][0]);
   const set: Set = (to, name = "") => h.set((q) => change(q, i.id, to), name && `${name} ${i.id}`);
@@ -118,6 +120,7 @@ function One({ h, d, i, writing }: { h: H; d: Design; i: Item; writing: number }
       <Switch label="Change" value={tab} items={tabs} onChange={setTab} />
       {tab === "words" && <Writing words={i.words!} writing={writing} onWords={(w) => write(h, i.id, w)} />}
       {tab === "place" && <Place {...{ d, i, set }} />}
+      {tab === "place" && i.kind === "photo" && <Background {...{ i, set, cutting }} />}
       {tab === "colour" && <Colour look={i.look} onLook={(look, name) => set({ look }, name)} />}
       {tab === "mask" && <Edges {...{ i, set }} />}
       {tab === "shape" && <Shape {...{ i, d, set }} />}
@@ -139,6 +142,23 @@ function Place({ d, i, set }: { d: Design; i: Item; set: Set }) {
         {i.crop && <Button look="small" onClick={() => set({ crop: undefined })}>Uncrop</Button>}
         <Button look="small" onClick={() => set({ x: undefined, y: undefined })}>Centre</Button>
       </div>
+    </Part>
+  );
+}
+
+function Background({ i, set, cutting }: { i: Item; set: Set; cutting: Cutting }) {
+  const [size, setSize] = useState(0), here = cutting.id === i.id;
+  useEffect(() => { if (!i.cutout) api.cutout().then((c) => setSize(c.ready ? 0 : c.size), () => {}); }, [i.cutout]);
+  return (
+    <Part title="Background">
+      {here ? <div className="extra"><span role="status">{cutting.text}</span><Button look="small" onClick={cutting.stop}>Cancel</Button></div> : (
+        <div className="shapes">
+          {i.cutout ? <Button look="small" onClick={() => set({ cutout: undefined })}>Put back</Button>
+            : <Button look="small" disabled={!!cutting.id} onClick={() => cutting.start(i)}>Remove</Button>}
+        </div>
+      )}
+      {!i.cutout && (here ? <p className="hint">This can take a minute. You can go on working.</p>
+        : size > 0 && <p className="hint">The first time, Storedit downloads the model for it from Hugging Face ({Math.round(size / 1e6)} MB). Your photos stay here.</p>)}
     </Part>
   );
 }

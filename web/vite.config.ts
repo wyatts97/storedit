@@ -1,8 +1,8 @@
 import react from "@vitejs/plugin-react";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
-import { defineConfig, type Plugin } from "vite";
+import { defaultClientConditions, defineConfig, type Plugin } from "vite";
 
 /**
  * Writes sw.js into the build with the files it keeps: the page, its first
@@ -25,7 +25,10 @@ function serviceWorker(): Plugin {
   };
 }
 
-/** Puts a compressed copy beside every script, style and page, for the server to send instead. */
+/**
+ * Puts a compressed copy beside every script, style and page, for the server to send instead.
+ * WebAssembly is only kept that way: it is large, and browsers that run it can read that.
+ */
 function compressed(): Plugin {
   let dir = "";
   return {
@@ -34,9 +37,12 @@ function compressed(): Plugin {
     configResolved: (c) => { dir = c.build.outDir; },
     closeBundle() {
       for (const f of readdirSync(dir, { recursive: true, encoding: "utf8" })) {
-        if (!/\.(js|css|html|svg|webmanifest|wasm)$/.test(f)) continue;
+        if (!/\.(js|css|html|svg|webmanifest|wasm|mjs)$/.test(f)) continue;
         const whole = readFileSync(`${dir}/${f}`), small = gzipSync(whole, { level: 9 });
-        if (small.length < 0.95 * whole.length) writeFileSync(`${dir}/${f}.gz`, small);
+        if (small.length < 0.95 * whole.length) {
+          writeFileSync(`${dir}/${f}.gz`, small);
+          if (f.endsWith(".wasm")) rmSync(`${dir}/${f}`);
+        }
       }
     },
   };
@@ -48,5 +54,7 @@ export default defineConfig({
   // Nothing is tucked into the styles as data: the server's security policy refuses fonts that are.
   build: { target: "es2023", emptyOutDir: true, assetsInlineLimit: 0 },
   worker: { format: "es" },
+  // Has ONNX Runtime take its parts from where cutout.worker.ts says, instead of holding a copy.
+  resolve: { conditions: ["onnxruntime-web-use-extern-wasm", ...defaultClientConditions] },
   server: { proxy: { "/api": "http://127.0.0.1:8420" } },
 });

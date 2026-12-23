@@ -486,6 +486,12 @@ svg .on, [data-liked] svg .off { display: none; }
 .trouble p { max-width: 38ch; text-wrap: balance; }
 .trouble div { display: flex; gap: 8px; }
 .look > * { translate: var(--x, none); }
+.look > .moving { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity 0.15s; }
+.look > .moving[data-on] { opacity: 1; }
+.look > .live { position: absolute; left: 12px; top: 12px; background: rgb(0 0 0 / 0.55); color: #fff; }
+.look > .live:hover { background: rgb(0 0 0 / 0.75); }
+.look > .live[aria-pressed="true"] { color: var(--accent); }
+.look[data-live] > img { -webkit-touch-callout: none; }
 .look[data-glide] > * { transition: translate 0.2s ease-out; } /* GLIDE in Viewer.tsx */
 .look > .beside { position: absolute; top: 0; left: calc(-100% - 12px); }
 .look > .beside[data-after] { left: calc(100% + 12px); }
@@ -863,6 +869,7 @@ dd { overflow-wrap: anywhere; }
   .twins:has(.player) { grid-template-columns: minmax(0, 1fr); } /* a narrower player has no seekbar */
   .viewer, .viewer.wide { display: block; background: #000; }
   .look { position: absolute; inset: 0; margin: 0; border-radius: 0; background: #000; }
+  .look > .live { top: calc(max(8px, env(safe-area-inset-top)) + 50px); }
   .look:has(> .player) { inset: calc(max(8px, env(safe-area-inset-top)) + 46px) 0 env(safe-area-inset-bottom); } /* its own buttons are at the top too */
   .viewer .top { position: absolute; z-index: 1; inset: 0 0 auto; display: flex; gap: 2px; padding: max(8px, env(safe-area-inset-top)) 8px 28px; background: linear-gradient(rgb(0 0 0 / 0.7), transparent); border: 0; pointer-events: none; }
   .viewer .top > * { pointer-events: auto; }

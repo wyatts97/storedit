@@ -78,7 +78,7 @@ export interface Item {
   locked: boolean;
 }
 /** What only the file itself says. size is of an edited video, bits are a second, and taken is on the clock where it was taken, or 0. */
-export interface Facts { size: number; codec: string; fps: number; hdr: boolean; bits: number; camera: string; taken: number }
+export interface Facts { size: number; codec: string; fps: number; hdr: boolean; bits: number; camera: string; taken: number; /** A photo that moves. */ live: boolean }
 /** Files that are the same, or look it. In each group the one most worth keeping comes first, and files with the same number in sets are the same file. */
 export interface Twins { checking: boolean; groups: { files: number[]; sets: number[]; sizes: number[] }[] }
 export interface Project { id: string; name: string; updated: number; kind: "video" | "design"; mine: boolean }
@@ -95,6 +95,7 @@ export interface Imported {
   skipped: string[]; failed: string[]; warnings: string[]; stopped: boolean;
 }
 export interface Importing { running: boolean; step: string; done: number; total: number; bytes: number; totalBytes: number; result?: Imported; error?: string }
+export interface Cutout { ready: boolean; busy: boolean; bytes: number; size: number; error: string }
 export type Layout = "month" | "year" | "day" | "none";
 export interface Session { user: User | null; setup?: boolean; /** Whether anyone has one. */ passkeys?: boolean }
 
@@ -191,6 +192,9 @@ export const api = {
   sounds: () => get<Medium[]>("/api/studio/sounds"),
   studioMedia: (ids: number[]) => get<Medium[]>(`/api/studio/media?ids=${ids.join()}`),
   makeVideo: (v: { name: string; project: Timeline; words: Record<string, string>; side: number; codec: string }) => post<{ job: number }>("/api/studio/export", v),
+  /** The model for removing backgrounds, which the server downloads when it is first asked for. */
+  cutout: (s?: AbortSignal) => get<Cutout>("/api/cutout", s),
+  getCutout: () => post<Cutout>("/api/cutout"),
   item: (id: number, s?: AbortSignal) => get<Item>(`/api/items/${id}`, s),
   facts: (id: number, s?: AbortSignal) => get<Facts>(`/api/items/${id}/facts`, s),
   /** For each file, by size and sample, the library file it already is (0 for none), and how much of it was sent before. At most 2,000 at once. */
@@ -288,6 +292,8 @@ export const thumbOf = (id: number, v: number) => `/api/thumb/${id}?v=${v}${made
 export const thumb = (lib: Library, i: number) => thumbOf(lib.id[i], lib.v[i]);
 export const preview = (lib: Library, i: number) => `/api/preview/${lib.id[i]}?v=${lib.v[i]}&made=3`;
 export const original = (lib: Library, i: number) => `/api/file/${lib.id[i]}?v=${lib.v[i]}`;
+/** The moving part of a live photo. */
+export const motion = (lib: Library, i: number) => `/api/motion/${lib.id[i]}?v=${lib.v[i]}`;
 /** Frames of a video in rows, for its seekbar. */
 export const sheet = (lib: Library, i: number) => `/api/items/${lib.id[i]}/sheet?v=${lib.v[i]}${made}`;
 

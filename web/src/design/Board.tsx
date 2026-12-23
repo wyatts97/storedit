@@ -41,7 +41,7 @@ export const Canvas = forwardRef<Board, Props>(function Canvas({ h, d, media, pi
     const s = stage.current;
     if (!s || !rw) return;
     const r = Math.max(1, Math.min(devicePixelRatio, d.w / cw)), f = requestAnimationFrame(() => {
-      const sprites: Sprite[] = d.items.toReversed().map((i) => sprite(d, i, i.kind === "photo" ? pics.photo(media.get(i.file!)) : pics.words(d, i, k * r)))
+      const sprites: Sprite[] = d.items.toReversed().map((i) => sprite(d, i, i.kind === "photo" ? pics.photo(media.get(i.file!), i.cutout) : pics.words(d, i, k * r)))
         .filter((s) => s.pic || s.fill !== undefined || s.line);
       s.paint(d.w, d.h, sprites, Math.round(cw * r), Math.round(ch * r), d.bg);
     });

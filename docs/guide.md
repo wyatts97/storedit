@@ -37,6 +37,8 @@
 - **Look at a detail** of an opened photo or video, up to 16 times as large: pinch with two fingers, or tap a photo twice.
   On a computer, use the wheel, the magnifying glasses under the picture or `-` and `+`, or click a photo. Drag to look
   around, and press `0` to see all of it again. The editor has the same, so that a crop can be placed exactly.
+- **Play a Live Photo** or motion photo with **Live** in its corner, with `l`, or by holding the photo. For an iPhone's, the
+  video has to be in the same folder as its photo; there it also keeps its own place in the library. An edited photo does not play.
 - **Double-click a name** in the details to change it, or press `F2`. Files in your media folder keep their name on disk: the
   new name is kept in Storedit, and downloads use it. In live mode an admin renames the file on disk too.
 - **Download several files** as one zip: select them, open the menu and press **Download**. An album, a tag, a folder, your
@@ -283,6 +285,10 @@ photos, the first fills the background and the others go along the bottom.
 - **On the picture**, drag a layer to move it, a corner to change its size and the top dot to turn it. Dragging a side
   crops a photo or stretches a shape. Layers hold on to the middle and edges of the design and of each other.
 - **Edges** of photos and shapes can be rounded, made into an ellipse, softened, or faded out towards one side.
+- **Remove the background** of a photo under **Picture**, and put it back whenever you like. The browser does this, in about a
+  minute on an older computer, and it needs some 1.5 GB of free memory. Over https it uses the graphics card if it can. The
+  first time, the server downloads the model for it (115 MB) from huggingface.co. It is deleted when nobody has used it
+  for a month, and downloaded again when needed.
 - **Sizes** for video thumbnails, posts, stories, banners and print, or your own up to 8000 pixels. Changing the size keeps
   every layer in place. The background is a colour, or see-through.
 - **Designs save by themselves**, and never change your photos. Reopen one from the list of projects to change the words.
@@ -405,7 +411,7 @@ What comes over:
 | Favourites | Favourites of whoever runs the import |
 | Archive | The tag Archived |
 | Trash | Trash |
-| The moving part of a live or motion photo | Copied and hidden; the photo is shown |
+| The moving part of a live or motion photo | Copied and hidden; it plays from the photo |
 
 A file the library has already, byte for byte, is not copied again: the album and tags go on the one you have. Kinds of
 file Storedit does not show stay in Immich and are listed.

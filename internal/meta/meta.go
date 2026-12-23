@@ -57,6 +57,7 @@ type Info struct {
 	Taken         time.Time // on the clock where it was taken, held as UTC; zero when the file does not say
 	Moment        time.Time // the same in real UTC, for videos of phones. Those of Android only have this one
 	Camera        string    // photos only
+	Live          string    // what an iPhone writes in both a live photo and its video
 }
 
 var errFormat = errors.New("unrecognised media header")
@@ -166,6 +167,7 @@ func readEXIF(t []byte, in *Info) {
 		bo = binary.BigEndian
 	}
 	var modified, original, maker, model string
+	var notes []byte
 	text := func(e []byte) string {
 		n, off := int64(bo.Uint32(e[4:])), int64(bo.Uint32(e[8:]))
 		if n <= 4 { // so short that it stands in place of the offset
@@ -206,13 +208,17 @@ func readEXIF(t []byte, in *Info) {
 				modified = str(e)
 			case 0x9003:
 				original = str(e)
+			case 0x927C:
+				if n, off := int64(bo.Uint32(e[4:])), int64(bo.Uint32(e[8:])); off < int64(len(t)) {
+					notes = t[off:min(off+n, int64(len(t)))]
+				}
 			case 0x8769:
 				walk(int64(bo.Uint32(e[8:])), depth+1)
 			}
 		}
 	}
 	walk(int64(bo.Uint32(t[4:])), 0)
-	in.Camera = Camera(maker, model)
+	in.Camera, in.Live = Camera(maker, model), appleLive(notes)
 	if original == "" {
 		original = modified
 	}
@@ -366,6 +372,7 @@ func parseMoov(b []byte, in *Info) {
 			})
 		}
 	})
+	in.Live = tags.live
 	// The time above should be in UTC. Phones keep to that, but many cameras put their own clock
 	// in it, so of all others it is taken as that.
 	if tags.phone {
@@ -390,6 +397,7 @@ func parseMoov(b []byte, in *Info) {
 type phoneTags struct {
 	phone   bool
 	created string // with the time zone it was in
+	live    string
 }
 
 func (t *phoneTags) read(b []byte) {
@@ -417,6 +425,8 @@ func (t *phoneTags) read(b []byte) {
 					switch v := string(b[8:]); names[n-1] {
 					case "com.apple.quicktime.creationdate":
 						t.phone, t.created = true, v
+					case "com.apple.quicktime.content.identifier":
+						t.live = v
 					case "com.apple.quicktime.make":
 						t.phone = t.phone || v == "Apple"
 					case "com.android.version":

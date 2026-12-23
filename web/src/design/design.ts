@@ -29,6 +29,8 @@ export interface Item {
   h: number;
   /** Parts of the photo cut away: left, top, right, bottom. */
   crop?: [number, number, number, number];
+  /** What is left of the photo without its background, as a data address of a picture that is see-through elsewhere. */
+  cutout?: string;
   /** Middle of the layer, as parts of the frame. */
   x?: number;
   y?: number;

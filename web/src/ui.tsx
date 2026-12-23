@@ -1,7 +1,7 @@
 import { ark } from "@ark-ui/react/factory";
 import { Portal } from "@ark-ui/react/portal";
 import { Tooltip } from "@ark-ui/react/tooltip";
-import { useId, type ComponentProps, type ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 /** A short explanation that shows on hover or focus, in place of text on the page. The child is one button. */
 export function Tip({ tip, children }: { tip: ReactNode; children: ReactNode }) {
@@ -24,20 +24,18 @@ export function Button({ look = "", busy, className = "", children, ...p }: Comp
   );
 }
 
-/** The app icon's two drawers (see scripts/make-icons.mjs), with the handles cut out so the page shows through. */
+/** The app icon's three drawers, without its background (see scripts/make-icons.mjs). */
 export function Mark() {
-  const id = useId();
   return (
-    <svg viewBox="128 128 256 256" aria-hidden>
-      <mask id={id}>
-        <rect x="128" y="128" width="256" height="256" fill="#fff" />
-        <rect x="184" y="184" width="144" height="20" rx="10" /><rect x="222" y="308" width="68" height="20" rx="10" />
-      </mask>
-      <g mask={`url(#${CSS.escape(id)})`}>
-        <rect x="136" y="140" width="240" height="108" rx="28" fill="#d97757" />
-        <rect x="136" y="264" width="240" height="108" rx="28" fill="#b45f3f" />
-      </g>
-      <circle cx="290" cy="194" r="25" fill="#f1ece4" />
+    <svg viewBox="104 104 304 304" aria-hidden>
+      {[[110, 312], [212, 212], [314, 272]].map(([y, knob]) => (
+        <g key={y}>
+          <rect x="104" y={y} width="304" height="88" rx="26" fill="#e58360" />
+          <rect x="142" y={y + 35} width="228" height="18" rx="9" fill="#a9502f" />
+          <rect x="142" y={y + 35} width={knob - 142} height="18" rx="9" fill="#161618" />
+          <circle cx={knob} cy={y + 44} r="31" fill="#f6f0e7" stroke="#161618" strokeWidth="8" />
+        </g>
+      ))}
     </svg>
   );
 }
