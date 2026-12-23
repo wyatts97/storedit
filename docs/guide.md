@@ -34,7 +34,7 @@
 - **Rest the mouse on a picture** to see its size, resolution, codec, bitrate, camera, folder and tags. Move the mouse onto these
   details to copy the name or press a tag, which shows everything that has it. On a phone, hold a picture: its name and size
   show above the buttons, and **ⓘ** opens the rest.
-- **On a phone**, swipe an opened file to go to the next one.
+- **On a phone**, swipe an opened file to go to the next one. On an iPhone, tap the clock to go back to the top.
 - **Look at a detail** of an opened photo or video, up to 16 times as large: pinch with two fingers, or tap a photo twice.
   On a computer, use the wheel, the magnifying glasses under the picture or `-` and `+`, or click a photo. Drag to look
   around, and press `0` to see all of it again. The editor has the same, so that a crop can be placed exactly.

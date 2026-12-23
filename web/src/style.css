@@ -24,6 +24,11 @@
 * { margin: 0; }
 html, body, #root { height: 100%; }
 #root { isolation: isolate; } /* windows and menus always land on top */
+@supports (-webkit-touch-callout: none) { /* iPhones: the page can scroll 2 pixels, which nobody sees. See top.ts */
+  body { height: calc(100% + 2px); }
+  #root { position: sticky; top: 0; height: calc(100% - 2px); }
+  body[data-scroll-lock] > #root { position: relative; top: 2px; } /* a window holds the page where it was */
+}
 body { background: var(--bg); color: var(--text); font: 15px/1.45 var(--font); -webkit-font-smoothing: antialiased; }
 button, input, select { font: inherit; color: inherit; letter-spacing: inherit; }
 button { padding: 0; border: 0; background: none; text-align: inherit; cursor: pointer; }

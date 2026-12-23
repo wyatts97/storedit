@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { api, SIGNED_OUT, type Session } from "./api.ts";
 import { App } from "./App.tsx";
 import { Missing, part, Safe } from "./parts.tsx";
+import { tapToTop } from "./top.ts";
 import { Note, setTheme, theme } from "./ui.tsx";
 import "./style.css";
 
@@ -11,6 +12,7 @@ const Studio = part(() => import("./studio/Studio.tsx"));
 const Design = part(() => import("./design/Design.tsx"));
 const SignIn = part(() => import("./SignIn.tsx"));
 setTheme(theme());
+tapToTop();
 
 const watchHash = (f: () => void) => { addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); };
 
