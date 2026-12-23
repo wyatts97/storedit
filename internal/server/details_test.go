@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"storedit/internal/clip"
 )
@@ -89,6 +90,10 @@ func TestFacts(t *testing.T) {
 		return id, b
 	}
 	id, b := ask("a.mov")
+	var taken int64
+	if s.Store.R.QueryRow(`SELECT taken FROM files WHERE name = 'a.mov'`).Scan(&taken); taken != 1715041800 {
+		t.Errorf("shown at %v", time.Unix(taken, 0).UTC())
+	}
 	for _, want := range []string{`"size":0`, `"codec":"h264"`, `"fps":30`, `"hdr":false`, `"camera":"iPhone 14 Pro"`, `"taken":1715041800`} { // 00:30 there
 		if !strings.Contains(b, want) {
 			t.Errorf("%s is not in %s", want, b)

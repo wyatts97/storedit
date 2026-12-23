@@ -2,7 +2,7 @@ import { useAbout } from "./About.tsx";
 import { brief } from "./facts.ts";
 import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, DotsThreeIcon, DownloadSimpleIcon, EyeSlashIcon, FilmStripIcon, FolderIcon, FolderStarIcon, FunnelSimpleIcon, HeartStraightIcon, ImagesIcon, InfoIcon, LinkIcon, ListChecksIcon, ListIcon, LockIcon, LockOpenIcon, MagnifyingGlassIcon, MagnifyingGlassMinusIcon, MagnifyingGlassPlusIcon, PlusIcon, SlidersHorizontalIcon, TagIcon, TrashIcon, UploadSimpleIcon, XIcon } from "./icons.tsx";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { api, bytes, files, placeOf, thumb, type Apart, type Choice, type Automatic, type Details, type Failed, type Group, type Inlet, type Kind, type Library, type Project, type Share, type Shelf, type Status, type Twins, type User } from "./api.ts";
+import { api, bytes, files, hereZone, placeOf, thumb, type Apart, type Choice, type Automatic, type Details, type Failed, type Group, type Inlet, type Kind, type Library, type Project, type Share, type Shelf, type Status, type Twins, type User } from "./api.ts";
 import type { Act, MenuFor } from "./FileMenu.tsx";
 import { Grid, type How } from "./Grid.tsx";
 import type { Section } from "./Lists.tsx";
@@ -196,6 +196,7 @@ export function App({ user }: { user: User }) {
       void api.status().then((s) => {
         setStatus(s);
         clearTimeout(timer);
+        if (!s.zone && user.admin) void api.zone(hereZone(), true).then(() => setStatus((s) => s && { ...s, zone: hereZone() }), () => {}); // the server cannot know where it is
         if (s.scanning) timer = window.setTimeout(follow, 500);
         else if (was || checked >= 0 && checked !== s.checked) refresh(); // it looked for new files
         was = s.scanning;
@@ -225,7 +226,7 @@ export function App({ user }: { user: User }) {
     };
     const deaf = live(news);
     return () => { deaf(); clearTimeout(calm); clearTimeout(timer); clearTimeout(due); clearTimeout(later.current); clearTimeout(reading.current); removeEventListener("focus", back); };
-  }, [refresh, loadFavourites, loadPrivate, fetchLibrary]);
+  }, [refresh, loadFavourites, loadPrivate, fetchLibrary, user.admin]);
 
   // Photos shared from a phone's gallery wait in the browser for the app. See sw.js.
   useEffect(() => {

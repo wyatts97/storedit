@@ -179,7 +179,7 @@ func Run(ctx context.Context, st *store.Store, place int, root string, files *at
 			}
 		}
 	})
-	touched, werr := write(ctx, st.W, place, done, &res)
+	touched, werr := write(ctx, st, place, done, &res)
 	if werr != nil {
 		for range done { // let the readers finish
 		}
@@ -313,7 +313,7 @@ func Add(ctx context.Context, st *store.Store, place int, dir, name string, size
 	if err := f.setAside(ctx, st.W, place); err != nil {
 		return 0, err
 	}
-	err = st.W.QueryRowContext(ctx, upsert(1)+` RETURNING id`, f.row(place)...).Scan(&id)
+	err = st.W.QueryRowContext(ctx, upsert(1)+` RETURNING id`, f.row(st, place)...).Scan(&id)
 	return id, err
 }
 
@@ -335,13 +335,20 @@ func Free(ctx context.Context, st *store.Store, place int, dir, name string) err
 	return err
 }
 
-func (f found) row(place int) []any {
-	taken := f.info.Taken
-	if taken.IsZero() {
-		taken = time.Unix(0, f.mtime)
-	}
+func (f found) row(st *store.Store, place int) []any {
 	return []any{place, f.dir, f.name, f.size, f.mtime, int64(f.kind), f.info.Width, f.info.Height,
-		max(1, f.info.Orientation), f.info.Duration.Milliseconds(), taken.Unix()}
+		max(1, f.info.Orientation), f.info.Duration.Milliseconds(), Taken(st, f.info, time.Unix(0, f.mtime)).Unix()}
+}
+
+// Taken is the date to show a file under. written is for those that do not say.
+func Taken(st *store.Store, info meta.Info, written time.Time) time.Time {
+	switch {
+	case !info.Taken.IsZero():
+		return info.Taken
+	case !info.Moment.IsZero():
+		return st.Wall(info.Moment)
+	}
+	return st.Wall(written)
 }
 
 const (
@@ -364,14 +371,14 @@ func upsert(rows int) string {
 }
 
 // write saves files as they arrive and returns the ids that already existed.
-func write(ctx context.Context, db *sql.DB, place int, in <-chan found, res *Result) (map[int64]struct{}, error) {
+func write(ctx context.Context, st *store.Store, place int, in <-chan found, res *Result) (map[int64]struct{}, error) {
 	touched := map[int64]struct{}{}
 	for more := true; more; {
-		tx, err := db.BeginTx(ctx, nil)
+		tx, err := st.W.BeginTx(ctx, nil)
 		if err != nil {
 			return touched, err
 		}
-		if more, err = writeTx(ctx, tx, place, in, touched, res); err != nil {
+		if more, err = writeTx(ctx, st, tx, place, in, touched, res); err != nil {
 			tx.Rollback()
 			return touched, err
 		}
@@ -382,7 +389,7 @@ func write(ctx context.Context, db *sql.DB, place int, in <-chan found, res *Res
 	return touched, nil
 }
 
-func writeTx(ctx context.Context, tx *sql.Tx, place int, in <-chan found, touched map[int64]struct{}, res *Result) (more bool, err error) {
+func writeTx(ctx context.Context, st *store.Store, tx *sql.Tx, place int, in <-chan found, touched map[int64]struct{}, res *Result) (more bool, err error) {
 	full, err := tx.PrepareContext(ctx, upsert(perStmt))
 	if err != nil {
 		return false, err
@@ -402,7 +409,7 @@ func writeTx(ctx context.Context, tx *sql.Tx, place int, in <-chan found, touche
 				return false, err
 			}
 		}
-		args = append(args, f.row(place)...)
+		args = append(args, f.row(st, place)...)
 		if f.id == 0 {
 			res.Added++
 		} else {

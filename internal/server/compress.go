@@ -291,7 +291,8 @@ func (s *Server) replace(ctx context.Context, i Item, tmp, ext string, info meta
 	}
 	named := func(n string) string { return strings.TrimSuffix(n, path.Ext(n)) + ext }
 	info.Taken = time.Unix(i.Taken, 0).UTC()
-	os.Chtimes(tmp, info.Taken, info.Taken)
+	at := s.Store.Moment(info.Taken)
+	os.Chtimes(tmp, at, at)
 	id, err := s.keepIn(ctx, base, i.Root, tmp, i.Dir, named(i.disk), info)
 	if err != nil {
 		return 0, err

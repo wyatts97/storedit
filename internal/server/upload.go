@@ -240,9 +240,7 @@ func (s *Server) finish(ctx context.Context, u upload) (id int64, duplicate bool
 			at = time.UnixMilli(u.Modified)
 			os.Chtimes(tmp, at, at)
 		}
-		if !info.Taken.IsZero() {
-			at = info.Taken
-		}
+		at = scan.Taken(s.Store, info, at)
 		if u.locked || u.private > 0 {
 			id, err = s.keepLocked(ctx, u.user, u.private, tmp, u.Name, info)
 		} else {

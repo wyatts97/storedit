@@ -477,7 +477,7 @@ func (s *Server) performProject(ctx context.Context, j job, tmp func(string) str
 	if err := s.Clips.Timeline(ctx, p, out, clip.Spec{Codec: codec, Level: clip.High}, done); err != nil {
 		return err
 	}
-	return s.keepVideo(ctx, out, "Studio", j.Name, Item{Taken: time.Now().Unix()})
+	return s.keepVideo(ctx, out, "Studio", j.Name, Item{Taken: s.Store.Wall(time.Now()).Unix()})
 }
 
 // savePicture keeps a finished design, which the browser draws at full size.

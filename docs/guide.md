@@ -299,6 +299,14 @@ Uploads and imports go in Storedit's uploads folder, filed by the date they were
 **Settings > Files and folders**. In [live mode](install.md#sandboxed-or-live), **Save in** there can put
 them in your media folder instead. That changes where new files go; files already saved stay where they are.
 
+Files without a date of their own, such as screenshots, get the date they were last changed. **Time zone** there decides which day
+that was. It is set from the browser of the first admin who opens Storedit. If you change it, the dates of such files that are
+already in the library move along. Dates from a camera, and dates you set yourself, stay as they are.
+
+Videos from an iPhone show the time where they were made. Those from Android phones only say when that was in UTC, so they follow
+the time zone too. Other videos show the time in the file as it is, because many cameras put their own clock there. If one is
+off, [change its date](#organise).
+
 | Layout | A photo from 6 May 2024 |
 | --- | --- |
 | Year and month (the first choice) | `2024/05/IMG_1234.jpg` |

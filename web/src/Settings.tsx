@@ -3,7 +3,7 @@ import { Dialog } from "@ark-ui/react/dialog";
 import { Progress } from "@ark-ui/react/progress";
 import { Switch as Toggle } from "@ark-ui/react/switch";
 import { useEffect, useRef, useState, type FC, type ReactNode, type SVGProps } from "react";
-import { api, bytes, dayHere, files, type Automatic, type Copies, type Device, type Failed, type Importing, type Layout, type Passkey, type SaveTo, type Status, type Twins, type User } from "./api.ts";
+import { api, bytes, dayHere, files, hereZone, type Automatic, type Copies, type Device, type Failed, type Importing, type Layout, type Passkey, type SaveTo, type Status, type Twins, type User } from "./api.ts";
 import { Choice } from "./Choice.tsx";
 import { Rules } from "./Convert.tsx";
 import { DuplicateSettings } from "./Duplicates.tsx";
@@ -113,6 +113,9 @@ function Mode({ status }: { status: Status }) {
   );
 }
 
+/** New York, for America/New_York. */
+const zoneName = (z: string) => z.split("/").pop()!.replaceAll("_", " ");
+
 /** 5 minutes ago, and so on. */
 function ago(at: number) {
   const s = Math.max(0, Date.now() / 1000 - at), f = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
@@ -123,7 +126,7 @@ function Files({ status, setStatus, admin, onScanned }: { status: Status | null;
   const { busy, run, error } = useAction();
   if (!status) return null;
   // The choice shows at once, and goes back if the server refuses it.
-  const keep = <K extends "layout" | "saveTo">(k: K, v: Status[K], send: Promise<unknown>) => {
+  const keep = <K extends "layout" | "saveTo" | "zone">(k: K, v: Status[K], send: Promise<unknown>) => {
     const was = status[k];
     setStatus({ ...status, [k]: v });
     void send.catch((e) => { setStatus((s) => s && { ...s, [k]: was }); say((e as Error).message); });
@@ -150,6 +153,9 @@ function Files({ status, setStatus, admin, onScanned }: { status: Status | null;
           </Row>
           <Row wide name="Save in" hint={status.mode !== "live" && "The media folder needs live mode."}>
             <Switch label="Save new files in" value={status.saveTo} disabled={status.mode !== "live"} items={[["data", "Data folder"], ["media", "Media folder"]]} onChange={(v) => keep("saveTo", v as SaveTo, api.saveTo(v as SaveTo))} />
+          </Row>
+          <Row name="Time zone" hint={`${zoneName(status.zone || "UTC")}. For files without a date of their own, such as screenshots.`}>
+            {hereZone() !== (status.zone || "UTC") && <Button look="soft small" onClick={() => keep("zone", hereZone(), api.zone(hereZone()).then(() => say("Dates are being corrected")))}>Use {zoneName(hereZone())}</Button>}
           </Row>
         </Card>
         <DatabaseCopies />

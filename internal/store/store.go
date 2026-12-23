@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -22,6 +24,8 @@ type Store struct {
 	mu   sync.Mutex
 	eye  *sql.Conn // only looks whether something changed
 	eyes int64     // how many there were
+
+	zone atomic.Pointer[time.Location] // see zone.go
 }
 
 // Version is another one after every change to the database.
@@ -266,7 +270,12 @@ CREATE TABLE passkeys (
 );
 CREATE INDEX passkeys_user ON passkeys (user);`
 
-const version = 14
+// Version 15: videos of phones show the time where they were made, not UTC. The files that are
+// there already are looked at once: see server/zone.go. In a new database there is nothing to do.
+const phones = `
+INSERT OR REPLACE INTO settings (name, value) SELECT 'phones', 'due' WHERE EXISTS (SELECT 1 FROM files);`
+
+const version = 15
 
 // migrate brings an older database up to date, or fills a new one.
 func migrate(ctx context.Context, db *sql.DB, path string) error {
@@ -293,7 +302,7 @@ func migrate(ctx context.Context, db *sql.DB, path string) error {
 		return err
 	}
 	defer tx.Rollback()
-	later := []string{editing, sharing, studio, hiding, backup, alike, compressed, automatic, dating, matroska, owning, locking, receiving} // versions 2 to 14
+	later := []string{editing, sharing, studio, hiding, backup, alike, compressed, automatic, dating, matroska, owning, locking, receiving, phones} // versions 2 to 15
 	steps := append([]string{files, projects, rest}, later...)
 	if have > 0 {
 		steps = later[have-1:]
@@ -333,7 +342,8 @@ func Open(path string) (*Store, error) {
 	}
 	r.SetMaxOpenConns(runtime.NumCPU() + 1) // one is the eye
 	r.SetMaxIdleConns(runtime.NumCPU())
-	return &Store{W: w, R: r, Path: path}, nil
+	s := &Store{W: w, R: r, Path: path}
+	return s, s.loadZone()
 }
 
 func (s *Store) Close() {

@@ -468,7 +468,8 @@ func (s *Server) keepBytes(ctx context.Context, b []byte, folder, name string, i
 // keepMade adds a file made from another one, on the same day.
 func (s *Server) keepMade(ctx context.Context, tmp, dir, name string, info meta.Info, from, taken int64) (int64, error) {
 	info.Taken = time.Unix(taken, 0).UTC()
-	os.Chtimes(tmp, info.Taken, info.Taken) // so the date is right even if the index is ever made again
+	at := s.Store.Moment(info.Taken)
+	os.Chtimes(tmp, at, at) // so the date is right even if the index is ever made again
 	// What is made from a locked file is locked too.
 	owner, album, err := s.ownerOf(ctx, from)
 	if err != nil {

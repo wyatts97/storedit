@@ -54,7 +54,8 @@ type Info struct {
 	Width, Height int // as displayed, after rotation
 	Orientation   int // EXIF 1..8, photos only
 	Duration      time.Duration
-	Taken         time.Time // zero when the file does not say
+	Taken         time.Time // on the clock where it was taken, held as UTC; zero when the file does not say
+	Moment        time.Time // the same in real UTC, for videos of phones. Those of Android only have this one
 	Camera        string    // photos only
 }
 
@@ -318,6 +319,7 @@ func boxes(b []byte, f func(kind string, body []byte)) {
 }
 
 func parseMoov(b []byte, in *Info) {
+	var tags phoneTags
 	boxes(b, func(k string, b []byte) {
 		switch k {
 		case "mvhd":
@@ -353,6 +355,74 @@ func parseMoov(b []byte, in *Info) {
 					w, h = h, w
 				}
 				in.Width, in.Height = w, h
+			})
+		case "meta":
+			tags.read(b)
+		case "udta": // ffmpeg puts it in here
+			boxes(b, func(k string, b []byte) {
+				if k == "meta" {
+					tags.read(b)
+				}
+			})
+		}
+	})
+	// The time above should be in UTC. Phones keep to that, but many cameras put their own clock
+	// in it, so of all others it is taken as that.
+	if tags.phone {
+		in.Moment, in.Taken = in.Taken, time.Time{}
+	}
+	for _, f := range []string{"2006-01-02T15:04:05-0700", time.RFC3339} {
+		d, err := time.Parse(f, tags.created)
+		if err != nil || d.Year() <= 1970 {
+			continue
+		}
+		if strings.HasSuffix(tags.created, "Z") { // no word of where that was
+			in.Moment, in.Taken = d.UTC(), time.Time{}
+		} else {
+			in.Taken = time.Date(d.Year(), d.Month(), d.Day(), d.Hour(), d.Minute(), d.Second(), 0, time.UTC)
+		}
+		break
+	}
+}
+
+// phoneTags is what phones write beside the picture: names in one box, and values that go by
+// their number in another.
+type phoneTags struct {
+	phone   bool
+	created string // with the time zone it was in
+}
+
+func (t *phoneTags) read(b []byte) {
+	if len(b) >= 8 && string(b[4:8]) != "hdlr" { // MP4 has a version first, MOV does not
+		b = b[4:]
+	}
+	var names []string
+	boxes(b, func(k string, b []byte) {
+		switch k {
+		case "keys":
+			if len(b) >= 8 {
+				boxes(b[8:], func(_ string, name []byte) { names = append(names, string(name)) })
+			}
+		case "ilst":
+			// The kind of each box here is the number of its name, from 1.
+			boxes(b, func(k string, b []byte) {
+				n := int64(binary.BigEndian.Uint32([]byte(k)))
+				if n < 1 || n > int64(len(names)) {
+					return
+				}
+				boxes(b, func(k string, b []byte) {
+					if k != "data" || len(b) < 8 {
+						return
+					}
+					switch v := string(b[8:]); names[n-1] {
+					case "com.apple.quicktime.creationdate":
+						t.phone, t.created = true, v
+					case "com.apple.quicktime.make":
+						t.phone = t.phone || v == "Apple"
+					case "com.android.version":
+						t.phone = true
+					}
+				})
 			})
 		}
 	})

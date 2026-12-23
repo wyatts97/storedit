@@ -714,9 +714,7 @@ func (s *Server) importOne(ctx context.Context, im *immich, a immichAsset, parti
 		info, _ := scan.Info(tmp, name, fi.Size()) // an unreadable header still leaves a file worth keeping
 		at := a.taken()
 		os.Chtimes(tmp, at, at) // so the date is right even if the index is ever made again
-		if info.Taken.IsZero() {
-			info.Taken = at
-		}
+		info.Taken = scan.Taken(s.Store, info, at)
 		if id, err = s.keep(ctx, tmp, s.folder(ctx, importFolder, info.Taken), name, info); err != nil {
 			return 0, false, err
 		}

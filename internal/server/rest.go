@@ -30,8 +30,11 @@ func (q *resting) door() chan struct{} {
 
 // Watch looks for new files until ctx ends, or once when every is 0.
 func (s *Server) Watch(ctx context.Context, every time.Duration) {
-	for {
+	for first := true; ; first = false {
 		s.look(ctx)
+		if first {
+			s.finishZone(ctx)
+		}
 		copied := s.CopyDaily(ctx)
 		if every <= 0 {
 			return

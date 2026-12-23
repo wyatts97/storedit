@@ -73,6 +73,7 @@ type Server struct {
 	locks      locking
 	challenges challenges
 	live       living
+	zoning     sync.Mutex // dates move to another time zone
 
 	allDetails kept[pressed]
 	allTrash   kept[pressed]
@@ -440,6 +441,7 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"POST /api/import/immich":       a(s.startImport),
 		"DELETE /api/import/immich":     a(s.stopImport),
 		"PUT /api/layout":               a(s.setLayout),
+		"PUT /api/zone":                 a(s.setZone),
 		"PUT /api/save-to":              a(s.setSaveTo),
 		"GET /api/copies":               a(s.listCopies),
 		"POST /api/copies":              a(s.makeCopy),
@@ -576,7 +578,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	if !s.checked.IsZero() {
 		checked = s.checked.Unix()
 	}
-	reply(w, map[string]any{"layout": layout, "checked": checked, "files": s.last.Files, "added": s.last.Added, "changed": s.last.Changed, "removed": s.last.Removed,
+	reply(w, map[string]any{"layout": layout, "zone": s.zoneName(r.Context()), "checked": checked, "files": s.last.Files, "added": s.last.Added, "changed": s.last.Changed, "removed": s.last.Removed,
 		"unreadable": s.last.Unreadable, "ms": s.last.Took.Milliseconds(), "scanning": s.busy.Load(), "found": s.found.Load(),
 		"convert": s.Clips.Ready(), "encoder": s.Clips.Engine().String(), "cards": s.Clips.Engine().Makes(), "paced": s.Clips.Engine().Paced(), "public": len(s.URLs) > 0,
 		"mode": map[bool]string{false: "sandboxed", true: "live"}[s.Live], "readOnly": s.ReadOnly, "saveTo": saveTo})

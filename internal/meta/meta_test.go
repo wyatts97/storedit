@@ -73,6 +73,54 @@ func TestMP4WithIndexAtTheEnd(t *testing.T) {
 	}
 }
 
+func TestPhoneVideos(t *testing.T) {
+	be := binary.BigEndian
+	video := func(mp4 bool, tags ...string) []byte {
+		mvhd, tkhd := make([]byte, 100), make([]byte, 84)
+		be.PutUint32(mvhd[4:], uint32(2082844800+1_700_000_000)) // 14 November 2023, 22:13:20 UTC
+		be.PutUint32(tkhd[40:], 1<<16)
+		be.PutUint32(tkhd[76:], 1920<<16)
+		be.PutUint32(tkhd[80:], 1080<<16)
+		keys, list := be.AppendUint32(make([]byte, 4), uint32(len(tags)/2)), []byte{}
+		for n := 0; n < len(tags); n += 2 {
+			keys = append(keys, box("mdta", []byte(tags[n]))...)
+			list = append(list, box(string(be.AppendUint32(nil, uint32(n/2+1))), box("data", append([]byte{0, 0, 0, 1, 0, 0, 0, 0}, tags[n+1]...)))...)
+		}
+		m := append(append(box("hdlr", make([]byte, 24)), box("keys", keys)...), box("ilst", list)...)
+		if mp4 { // has a version in front
+			m = append(make([]byte, 4), m...)
+		}
+		return append(box("ftyp", []byte("isom")), box("moov", append(append(box("mvhd", mvhd), box("trak", box("tkhd", tkhd))...), box("meta", m)...))...)
+	}
+	const apple, date = "com.apple.quicktime.make", "com.apple.quicktime.creationdate"
+	for _, x := range []struct {
+		tags          []string
+		taken, moment string
+	}{
+		{[]string{apple, "Apple", date, "2023-11-14T16:13:20-0600"}, "2023-11-14 16:13:20", "2023-11-14 22:13:20"},
+		{[]string{date, "2022-01-02T03:04:05+01:00"}, "2022-01-02 03:04:05", "2023-11-14 22:13:20"}, // sent on later
+		{[]string{date, "2022-01-02T03:04:05Z"}, "", "2022-01-02 03:04:05"},
+		{[]string{apple, "Apple", date, "yesterday"}, "", "2023-11-14 22:13:20"},
+		{[]string{"com.android.capture.fps", "\x41\xf0\x00\x00", "com.android.version", "14"}, "", "2023-11-14 22:13:20"},
+		{[]string{apple, "Canon"}, "2023-11-14 22:13:20", ""},
+		{nil, "2023-11-14 22:13:20", ""},
+	} {
+		for _, mp4 := range []bool{false, true} {
+			b := video(mp4, x.tags...)
+			in, err := Read(bytes.NewReader(b), int64(len(b)), "a.mov")
+			show := func(t time.Time) string {
+				if t.IsZero() {
+					return ""
+				}
+				return t.UTC().Format(time.DateTime)
+			}
+			if err != nil || show(in.Taken) != x.taken || show(in.Moment) != x.moment {
+				t.Errorf("%q, mp4 %v: %q %q, %v", x.tags, mp4, show(in.Taken), show(in.Moment), err)
+			}
+		}
+	}
+}
+
 // Headers come from files we did not make, so no input may crash the scan.
 func FuzzRead(f *testing.F) {
 	f.Add([]byte("\xff\xd8\xff\xe1\x00\x10Exif\x00\x00II*\x00\x08\x00\x00\x00"), true)

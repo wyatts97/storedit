@@ -82,7 +82,7 @@ export interface Facts { size: number; codec: string; fps: number; hdr: boolean;
 /** Files that are the same, or look it. In each group the one most worth keeping comes first, and files with the same number in sets are the same file. */
 export interface Twins { checking: boolean; groups: { files: number[]; sets: number[]; sizes: number[] }[] }
 export interface Project { id: string; name: string; updated: number; kind: "video" | "design"; mine: boolean }
-export interface Status { layout: Layout; files: number; added: number; removed: number; unreadable: number; ms: number; /** When it last looked for files, in unix seconds, or 0. */ checked: number; convert: boolean; encoder: string; /** The codecs that the graphics card can make. */ cards: string[]; /** Whether that card can be told to go faster or slower. */ paced: boolean; scanning: boolean; found: number; mode: "sandboxed" | "live"; readOnly: boolean; saveTo: SaveTo }
+export interface Status { layout: Layout; /** The time zone of files without a date of their own, or nothing before anyone chose. */ zone: string; files: number; added: number; removed: number; unreadable: number; ms: number; /** When it last looked for files, in unix seconds, or 0. */ checked: number; convert: boolean; encoder: string; /** The codecs that the graphics card can make. */ cards: string[]; /** Whether that card can be told to go faster or slower. */ paced: boolean; scanning: boolean; found: number; mode: "sandboxed" | "live"; readOnly: boolean; saveTo: SaveTo }
 /** A disk the server keeps files on, in bytes. The one new files go to comes first. */
 export interface Disk { used: number; free: number; total: number; media: boolean }
 export type SaveTo = "data" | "media";
@@ -160,6 +160,8 @@ export const api = {
   importing: () => get<Importing>("/api/import/immich"),
   importImmich: (url: string, key: string) => run("POST", "/api/import/immich", { url, key }),
   stopImport: () => run("DELETE", "/api/import/immich"),
+  /** With first only if there is none yet. */
+  zone: (zone: string, first = false) => run("PUT", "/api/zone", { zone, first }),
   layout: (layout: Layout) => run("PUT", "/api/layout", { layout }),
   saveTo: (saveTo: SaveTo) => run("PUT", "/api/save-to", { saveTo }),
 
@@ -303,6 +305,8 @@ const month = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC"
 export const monthName = (t: number) => month.format(t * 1000);
 const short = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 export const dayShort = (t: number) => short.format(t * 1000);
+/** The time zone of this device, such as Europe/Paris. */
+export const hereZone = () => new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 /** The day of a moment, on the clock here. Pictures keep the clock of where they were taken instead. */
 export const dayHere = (t: number) => dayShort(t - new Date(t * 1000).getTimezoneOffset() * 60);
 export const clock = (s: number) => {
