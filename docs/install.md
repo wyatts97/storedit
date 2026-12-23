@@ -31,7 +31,13 @@ never overwrite an original in either mode.
 
 ## Run it with Docker
 
-You need Docker with Compose, and this folder. Open `compose.yaml`, put in your media folder, then:
+You need Docker with Compose, and this folder. Copy the example settings:
+
+```
+cp compose.example.yaml compose.yaml
+```
+
+Open `compose.yaml`, put in your media folder, then:
 
 ```
 docker compose up -d
@@ -39,7 +45,17 @@ docker compose logs storedit
 ```
 
 The log has a link for creating your account. Put your server's address in place of `ADDRESS-OF-THIS-SERVER`. To update,
-get the new version of this folder and run `docker compose up -d --build`.
+get the new version of this folder and run `docker compose up -d --build`. Your `compose.yaml` is left as it is; new
+settings are in `compose.example.yaml`.
+
+If you installed Storedit when `compose.yaml` was still part of it, keep yours aside for the first update:
+
+```
+cp compose.yaml my-compose.yaml
+git checkout compose.yaml
+git pull
+mv my-compose.yaml compose.yaml
+```
 
 It is one container. The image is about 162 MB compressed and 427 MB on disk, or 65 MB compressed without graphics
 drivers. The choices are in `compose.yaml`:

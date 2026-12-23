@@ -26,6 +26,7 @@ You need Docker with Compose.
 
 ```sh
 git clone https://github.com/wyatts97/storedit && cd storedit
+cp compose.example.yaml compose.yaml
 # edit compose.yaml: replace /path/to/your/media with your photos folder
 docker compose up -d
 docker compose logs storedit   # shows the link to create your account

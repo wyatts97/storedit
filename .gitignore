@@ -4,5 +4,6 @@ web/dist/*
 !web/dist/.gitkeep
 /data/
 /bin/
+/compose.yaml
 /.claude/launch.json
 *.exe

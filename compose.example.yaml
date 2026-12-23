@@ -1,4 +1,5 @@
-# Storedit. Set your media folder below, then:   docker compose up -d
+# Storedit. Copy this file to compose.yaml:      cp compose.example.yaml compose.yaml
+# Set your media folder in the copy, then:       docker compose up -d
 # The link for creating your account is in:      docker compose logs storedit
 services:
   storedit:

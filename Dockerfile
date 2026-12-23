@@ -1,5 +1,5 @@
 # Storedit in one small container: the app, ffmpeg and the drivers for your graphics card.
-# The choices are in compose.yaml.
+# The choices are in compose.example.yaml.
 
 FROM node:26-alpine AS web
 WORKDIR /src/web
