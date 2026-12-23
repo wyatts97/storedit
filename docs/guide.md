@@ -25,8 +25,9 @@
 - **Back, Forward and reloading** keep your place: the album or folder, the filters, the search, how far you had scrolled
   and the file that was open. The address can be bookmarked too; it holds the album, tag or folder, not the filters.
 - **Empty trash** is beside the title of the trash, for admins. It deletes everything in it at once, whatever is filtered.
-- **Rest the mouse on a picture** to see its size, resolution, codec, bitrate, camera and folder. On a phone, hold a picture:
-  its name and size show above the buttons, and **ⓘ** opens the rest.
+- **Rest the mouse on a picture** to see its size, resolution, codec, bitrate, camera, folder and tags. Move the mouse onto these
+  details to copy the name or press a tag, which shows everything that has it. On a phone, hold a picture: its name and size
+  show above the buttons, and **ⓘ** opens the rest.
 - **On a phone**, swipe an opened file to go to the next one.
 - **Look at a detail** of an opened photo or video, up to 16 times as large: pinch with two fingers, or tap a photo twice.
   On a computer, use the wheel, the magnifying glasses under the picture or `-` and `+`, or click a photo. Drag to look

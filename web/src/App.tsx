@@ -713,7 +713,7 @@ export function App({ user }: { user: User }) {
             : lost ? <Lost title={view.at === "trash" ? "The trash did not load" : locked ? "The locked album did not load" : "The library did not load"} why={lost} onAgain={retry} />
             : shown && <Grid lib={shown} order={order} heads={headings} current={at} picked={picked} favourites={favourites} twins={doubled} zoom={zoom} onZoom={toZoom} place={listOf(now.current)} start={start} ready={ready} where={where} onRest={note} onMany={many}
                 onPress={press} onPick={pick} onTwin={compare} onOpen={open} onMove={move}
-                onMenu={(i, at, from) => { const id = shown.id[i]; showMenu(picked.has(id) ? chosen : [id], at, from); }} empty={empty} title={title} />}
+                onMenu={(i, at, from) => { const id = shown.id[i]; showMenu(picked.has(id) ? chosen : [id], at, from); }} tags={view.at !== "trash" && !locked} onTag={(g) => go({ at: "tags", id: g.id, name: g.name })} onAutomatic={(name) => go({ at: "automatic", name })} empty={empty} title={title} />}
         </main>
         <header className="head">
           <strong className="brand"><Mark /><span>Storedit</span></strong>

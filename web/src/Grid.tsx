@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Card } from "./About.tsx";
-import { bytes, clock, dayHead, dayMark, dayName, files, monthName, original, placeOf, preview, thumb, year, type Library } from "./api.ts";
+import { Card, marked } from "./About.tsx";
+import { bytes, clock, dayHead, dayMark, dayName, files, monthName, original, placeOf, preview, thumb, year, type Group, type Library } from "./api.ts";
 import { CaretUpDownIcon, CopySimpleIcon, FileIcon, FolderIcon } from "./icons.tsx";
 import { GAP, HEADING, layout, moved, rowAt, rowOf, runEnd, type Layout } from "./layout.ts";
 import type { Top } from "./place.ts";
@@ -11,6 +11,7 @@ const AHEAD = 700; // pixels drawn above and below the window
 const CORNER = 44; // clicking this corner of a picture adds it to the selection
 const HEAD = 92, FOOT = 110; // covered by what floats above and below
 const REST = 500; // milliseconds the mouse rests on a picture before its details show
+const GRACE = 250; // and how long they stay, for the mouse to get to them
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 
 export type How = "toggle" | "range";
@@ -50,12 +51,16 @@ interface Props {
   onMove: (i: number) => void;
   /** A right click, or the menu key, on a picture. */
   onMenu: (i: number, at: { x: number; y: number }, from: HTMLElement) => void;
+  /** Whether the details show tags, and a click on one of them. */
+  tags: boolean;
+  onTag: (g: Group) => void;
+  onAutomatic: (name: string) => void;
   empty: ReactNode;
   /** What scrolls along above the first heading. */
   title: ReactNode;
 }
 
-export function Grid({ lib, order, heads, current, picked, favourites, twins, zoom, onZoom, place, start, ready, where, onRest, onPress, onPick, onMany, onTwin, onOpen, onMove, onMenu, empty, title }: Props) {
+export function Grid({ lib, order, heads, current, picked, favourites, twins, zoom, onZoom, place, start, ready, where, onRest, onPress, onPick, onMany, onTwin, onOpen, onMove, onMenu, tags, onTag, onAutomatic, empty, title }: Props) {
   const box = useRef<HTMLDivElement>(null), body = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const target = Math.round((width < 600 ? 170 : 250) * SIZES[zoom]);
@@ -91,7 +96,7 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, zo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [place]);
   const pinch = useRef<{ x: number; y: number } | null>(null); // between the fingers
-  const last = useRef({ y: 0, at: 0, timer: 0, hover: 0, rest: 0 });
+  const last = useRef({ y: 0, at: 0, timer: 0, hover: 0, rest: 0, close: 0 });
   const put = useRef(-1), before = useRef<Layout | null>(null); // where show left the list, and how it was laid out
   const show = useRef((_: Top) => {});
   show.current = (t) => {
@@ -147,16 +152,25 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, zo
   };
 
   // Resting the mouse on a picture shows its details, and on a video plays it there too.
-  const quiet = useCallback(() => { clearTimeout(last.current.rest); setAbout(null); }, []);
+  const quiet = useCallback(() => { clearTimeout(last.current.rest); clearTimeout(last.current.close); setAbout(null); }, []);
   const stop = () => { clearTimeout(last.current.hover); setPlaying(-1); quiet(); };
+  const stay = () => clearTimeout(last.current.close);
+  const leave = () => { // on the way to the details, maybe
+    clearTimeout(last.current.hover);
+    clearTimeout(last.current.rest);
+    setPlaying(-1);
+    stay();
+    if (!marked()) last.current.close = window.setTimeout(() => setAbout(null), GRACE);
+  };
   const onOver = (e: React.PointerEvent) => {
     const t = (e.target as Element).closest<HTMLElement>("[data-i]");
-    if (e.pointerType !== "mouse" || t?.contains(e.relatedTarget as Node | null)) return;
-    stop();
-    if (!t) return;
+    if (e.pointerType !== "mouse" || e.buttons || t?.contains(e.relatedTarget as Node | null)) return;
+    leave();
+    if (!t || marked()) return;
     const i = Number(t.dataset.i);
+    if (i === about?.i) stay();
     if (t.dataset.video && !still.matches) last.current.hover = window.setTimeout(() => setPlaying(i), 300);
-    last.current.rest = window.setTimeout(() => setAbout({ i, box: t.getBoundingClientRect() }), REST);
+    if (i !== about?.i) last.current.rest = window.setTimeout(() => { stay(); setAbout({ i, box: t.getBoundingClientRect() }); }, REST);
   };
   useEffect(() => quiet, [quiet, l]); // what it is about may have moved or gone
 
@@ -274,13 +288,14 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, zo
   }
   return (
     <>
-      <div className={long ? "scroller" : "scroller bar"} ref={box} onScroll={onScroll} onKeyDown={onKey} onClick={onClick} onPointerOver={onOver} onPointerLeave={stop}
+      <div className={long ? "scroller" : "scroller bar"} ref={box} onScroll={onScroll} onKeyDown={onKey} onClick={onClick} onPointerOver={onOver} onPointerLeave={leave}
         onPointerDown={onDown} onPointerUp={release} onPointerCancel={release} onContextMenu={onContext} tabIndex={-1}>
         {title}
         {order.length === 0 && empty}
         <div ref={body} style={{ height: l?.total ?? 0, position: "relative" }}>{rows}</div>
       </div>
-      {about && <Card key={lib.id[about.i]} lib={lib} {...about} onClose={quiet} />}
+      {about && <Card key={lib.id[about.i]} lib={lib} {...about} tags={tags} onTag={(g) => { quiet(); onTag(g); }} onAutomatic={(name) => { quiet(); onAutomatic(name); }}
+        onStay={stay} onLeave={leave} onWheel={(by) => box.current!.scrollBy(0, by)} onClose={quiet} />}
       {long && <Dates lib={lib} l={l} heads={heads} box={box} body={body} />}
     </>
   );

@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { api, clock, dayName, dayShort, type Facts, type Item, type Library } from "./api.ts";
-import { PencilSimpleIcon } from "./icons.tsx";
+import { useEffect, useRef, useState } from "react";
+import { api, clock, dayName, dayShort, type Facts, type Group, type Item, type Library } from "./api.ts";
+import { CheckIcon, CopyIcon, PencilSimpleIcon } from "./icons.tsx";
 import { Button } from "./ui.tsx";
 import { picture, rate, sizeOf } from "./facts.ts";
 
@@ -47,18 +47,59 @@ export function About({ lib, i, item, facts, short, onDate }: { lib: Library; i:
 
 const WIDE = 272, APART = 10;
 
-/** A card beside the picture the mouse rests on. It takes no clicks, and any key or scrolling closes it. */
-export function Card({ lib, i, box, onClose }: { lib: Library; i: number; box: DOMRect; onClose: () => void }) {
+/** Whether text on the card is selected. It then stays until something else is pressed. */
+export const marked = () => { const s = getSelection(); return !!s && !s.isCollapsed && !!s.anchorNode?.parentElement?.closest(".card"); };
+
+/** A card beside the picture the mouse rests on. The mouse can go onto it, to copy the name or press a tag. Keys and scrolling close it. */
+export function Card({ lib, i, box, tags, onTag, onAutomatic, onStay, onLeave, onWheel, onClose }: {
+  lib: Library; i: number; box: DOMRect;
+  /** Whether tags belong here, which they do not in the trash and the locked album. */
+  tags: boolean;
+  onTag: (g: Group) => void; onAutomatic: (name: string) => void;
+  /** The mouse came onto it, and left it. */
+  onStay: () => void; onLeave: () => void;
+  onWheel: (by: number) => void; onClose: () => void;
+}) {
   const { item, facts } = useAbout(lib, i, true);
+  const card = useRef<HTMLDivElement>(null), name = useRef<HTMLElement>(null);
+  const [copied, setCopied] = useState(false);
   useEffect(() => {
-    addEventListener("keydown", onClose);
+    const key = (e: KeyboardEvent) => { // Ctrl+C is for the name
+      if (["Control", "Meta", "Shift"].includes(e.key) || (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") return;
+      onClose();
+    };
+    const press = (e: PointerEvent) => { if (!card.current?.contains(e.target as Node)) onClose(); };
+    addEventListener("keydown", key);
+    addEventListener("pointerdown", press);
     addEventListener("blur", onClose);
-    return () => { removeEventListener("keydown", onClose); removeEventListener("blur", onClose); };
+    return () => { removeEventListener("keydown", key); removeEventListener("pointerdown", press); removeEventListener("blur", onClose); };
   }, [onClose]);
+  const away = (e: React.PointerEvent) => { // selecting the name may take the mouse off the card
+    if (e.buttons) addEventListener("pointerup", () => { if (!card.current?.matches(":hover")) onLeave(); }, { once: true });
+    else onLeave();
+  };
+  const copy = async () => {
+    getSelection()?.selectAllChildren(name.current!);
+    try { await navigator.clipboard.writeText(item!.name); } catch { if (!document.execCommand("copy")) return; } // browsers offer the first on https only
+    getSelection()?.removeAllRanges();
+    setCopied(true);
+  };
   if (!item) return null;
   const right = box.right + APART + WIDE <= innerWidth - 8, left = box.left - APART - WIDE;
   const x = right ? box.right + APART : left >= 8 ? left : innerWidth - WIDE - 24; // over a picture as wide as the window
   // It grows away from the nearer edge, so it always fits.
   const y = box.top + box.height / 2 < innerHeight / 2 ? { top: Math.max(12, box.top) } : { bottom: Math.max(12, innerHeight - box.bottom) };
-  return <div className="card" role="tooltip" style={{ left: x, width: WIDE, ...y }}><strong>{item.name}</strong><About lib={lib} i={i} item={item} facts={facts} short /></div>;
+  return (
+    <div className="card" role="group" aria-label={`Details of ${item.name}`} ref={card} style={{ left: x, width: WIDE, ...y }} onPointerEnter={onStay} onPointerLeave={away} onWheel={(e) => { const t = (e.target as Element).closest(".tags"); if (!t || t.scrollHeight <= t.clientHeight) onWheel(e.deltaY); }}>
+      <header>
+        <strong ref={name}>{item.name}</strong>
+        <Button look="small icon" aria-label={copied ? "Copied" : "Copy the name"} title={copied ? "Copied" : "Copy the name"} onClick={() => void copy()}>{copied ? <CheckIcon /> : <CopyIcon />}</Button>
+      </header>
+      <About lib={lib} i={i} item={item} facts={facts} short />
+      {tags && item.automatic.length + item.tags.length > 0 && <div className="tags">
+        {item.automatic.map((t) => <span className="chip" key={t}><button title="Automatic tag" onClick={() => onAutomatic(t)}>{t}</button></span>)}
+        {item.tags.map((g) => <span className="chip" key={g.id}><button title={`Show everything tagged ${g.name}`} onClick={() => onTag(g)}>{g.name}</button></span>)}
+      </div>}
+    </div>
+  );
 }
