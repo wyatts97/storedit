@@ -59,6 +59,11 @@ func (p pressed) send(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
+	p.write(w)
+}
+
+func (p pressed) write(w http.ResponseWriter) {
+	h := w.Header()
 	h.Set("Content-Type", "application/json")
 	h.Set("Content-Encoding", "gzip")
 	h.Set("Content-Length", strconv.Itoa(len(p.b)))

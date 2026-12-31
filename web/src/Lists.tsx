@@ -1,7 +1,7 @@
 import { createTreeCollection, TreeView } from "@ark-ui/react/tree-view";
 import { CaretRightIcon, EyeSlashIcon, FilmStripIcon, FolderIcon, FolderStarIcon, LockIcon, PaintBrushIcon, PlusIcon, TagIcon, UploadSimpleIcon } from "./icons.tsx";
 import { useEffect, useMemo, useState } from "react";
-import { api, bytes, dayHere, files, type Automatic, type Group, type Inlet, type Kind, type Library, type Project, type Share, type Shelf } from "./api.ts";
+import { api, bytes, dayHere, files, placeOf, thumb, thumbOf, type Automatic, type Group, type Inlet, type Kind, type Library, type Project, type Share, type Shelf } from "./api.ts";
 import type { View } from "./App.tsx";
 import { Button, Lost } from "./ui.tsx";
 
@@ -18,6 +18,7 @@ export interface ListsProps {
   onInlet: (x?: Inlet) => void;
   /** Makes a private album. */
   onPrivate: () => void;
+  onAlbum: () => void;
 }
 
 /** The albums, folders, tags or studio projects to choose from. */
@@ -28,12 +29,20 @@ export function List({ section, ...p }: ListsProps & { section: Section }) {
   // The headers are only needed when there are tags of both sorts to tell apart.
   if (section === "tags" && p.automatic?.tags.length) return <><h3 className="kind">Automatic</h3><Autos {...p} /><h3 className="kind">User created</h3><Groups key={section} kind={section} {...p} /></>;
   if (section === "albums") return <>
+    {p.groups.albums.length + p.groups.private.length > 0 && <div className="list"><button className="item" onClick={() => p.onGo({ at: "shelf" })}><FolderStarIcon /><span>All albums</span></button></div>}
     <Groups key={section} kind="albums" {...p} />
+    <div className="list"><button className="item" onClick={p.onAlbum}><PlusIcon /><span>New album</span></button></div>
     <h3 className="kind">Private, only for you</h3>
     {p.groups.private.length > 0 && <Groups kind="private" {...p} />}
     <div className="list"><button className="item" onClick={p.onPrivate}><PlusIcon /><span>New private album</span></button></div>
   </>;
   return <Groups key={section} kind={section} {...p} />;
+}
+
+/** The picture of an album: its newest file. What the library says is newer than what came with the album. */
+export function coverOf(g: Group, lib: Library | null) {
+  const i = lib && g.cover ? placeOf(lib, g.cover) : -1;
+  return i >= 0 ? thumb(lib!, i) : thumbOf(g.cover!, g.v!);
 }
 
 /** Tags Storedit gives by itself, apart from those people made. */
@@ -46,17 +55,17 @@ function Autos({ automatic, view, onGo }: ListsProps) {
   );
 }
 
-function Groups({ kind, groups, view, onGo }: ListsProps & { kind: Shelf }) {
+function Groups({ kind, groups, view, lib, onGo }: ListsProps & { kind: Shelf }) {
   const [find, setFind] = useState("");
   const all = groups[kind], Icon = kind === "private" ? EyeSlashIcon : kind === "albums" ? FolderStarIcon : TagIcon;
-  if (!all.length) return <p className="hint">{kind === "albums" ? "No albums yet. Select some files and choose Album." : "No tags yet. Select some files and choose Tag."}</p>;
+  if (!all.length) return <p className="hint">{kind === "albums" ? "No albums yet." : "No tags yet. Select some files and choose Tag."}</p>;
   return (
     <>
       {all.length > 10 && <input className="input find" type="search" aria-label={`Find in ${kind === "private" ? "private albums" : kind}`} placeholder="Find" value={find} onChange={(e) => setFind(e.target.value)} />}
       <div className="list">
         {all.filter((g) => g.name.toLowerCase().includes(find.trim().toLowerCase())).map((g) => (
           <button key={g.id} className="item" aria-current={(view.at === kind && view.id === g.id) || undefined} onClick={() => onGo({ at: kind, id: g.id, name: g.name })}>
-            <Icon /><span>{g.name}</span><small>{g.count.toLocaleString("en")}</small>
+            {g.cover ? <img className="cover" src={coverOf(g, lib)} alt="" loading="lazy" /> : <Icon />}<span>{g.name}</span><small>{g.count.toLocaleString("en")}</small>
           </button>
         ))}
       </div>

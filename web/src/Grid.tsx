@@ -1,8 +1,8 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Card, marked } from "./About.tsx";
-import { bytes, clock, dayHead, dayMark, dayName, files, monthName, original, placeOf, preview, thumb, year, type Group, type Library } from "./api.ts";
+import { bytes, clock, dayBeside, dayHead, dayHeadShort, dayMark, dayName, files, monthName, original, placeOf, preview, thumb, year, type Group, type Library } from "./api.ts";
 import { CaretUpDownIcon, CopySimpleIcon, FileIcon, FolderIcon } from "./icons.tsx";
-import { GAP, HEADING, layout, moved, rowAt, rowOf, runEnd, type Layout } from "./layout.ts";
+import { HEADING, layout, moved, rowAt, rowOf, runs, type Layout } from "./layout.ts";
 import type { Top } from "./place.ts";
 import { slide } from "./slide.ts";
 import type { Heads } from "./sorting.ts";
@@ -59,13 +59,18 @@ interface Props {
   empty: ReactNode;
   /** What scrolls along above the first heading. */
   title: ReactNode;
+  /** Whether the buttons of the title float beside the first date. */
+  beside: boolean;
 }
 
-export function Grid({ lib, order, heads, current, picked, favourites, twins, zoom, onZoom, place, start, ready, where, onRest, onPress, onPick, onMany, onTwin, onOpen, onMove, onMenu, tags, onTag, onAutomatic, empty, title }: Props) {
+export function Grid({ lib, order, heads, current, picked, favourites, twins, zoom, onZoom, place, start, ready, where, onRest, onPress, onPick, onMany, onTwin, onOpen, onMove, onMenu, tags, onTag, onAutomatic, empty, title, beside }: Props) {
   const box = useRef<HTMLDivElement>(null), body = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const target = Math.round((width < 600 ? 170 : 250) * SIZES[zoom]);
-  const l = useMemo(() => (width ? layout(lib, order, width, target, heads?.of) : null), [lib, order, heads, width, target]);
+  const l = useMemo(() => {
+    const small = width < 600, first = beside ? width - 440 : width; // 440 as in style.css
+    return width ? layout(lib, order, width, target, heads?.of, heads ? undefined : { label: small ? 138 : 200, gap: small ? 14 : 24, first, least: small ? 0.58 : 0.8 }) : null;
+  }, [lib, order, heads, width, target, beside]);
   const [range, setRange] = useState<[number, number]>([0, 0]);
   const [fast, setFast] = useState(false);
   const [playing, setPlaying] = useState(-1);
@@ -125,7 +130,7 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, zo
     } else if (was && l && was.target !== l.target && was.order === l.order) { // what is under the fingers stays there, or else what is in the middle
       const el = box.current!, top = body.current!.offsetTop, at = pinch.current ?? { x: l.width / 2, y: el.clientHeight / 2 };
       if (pinch.current || el.scrollTop > 8) {
-        el.scrollTop = top + moved(lib, was, l, at.x, el.scrollTop - top + at.y) - at.y;
+        el.scrollTop = top + moved(was, l, at.x, el.scrollTop - top + at.y) - at.y;
         last.current.y = el.scrollTop; // or it would seem to fly past
         update();
       }
@@ -204,7 +209,7 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, zo
     const x = tile(e), s = space.current, held = hold.current.done;
     space.current = hold.current.done = false;
     const day = (e.target as Element).closest<HTMLElement>("[data-run]");
-    if (day && l) { const r = Number(day.dataset.run); onMany(l.order.subarray(l.start[r], runEnd(l, r)), day.ariaChecked !== "true"); return; }
+    if (day && l) { onMany(l.order.subarray(Number(day.dataset.run), Number(day.dataset.to)), day.ariaChecked !== "true"); return; }
     if (!x || held) return;
     clicked.current = performance.now();
     const r = x.t.getBoundingClientRect();
@@ -281,10 +286,10 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, zo
   if (l) for (let r = range[0]; r < Math.min(range[1], l.count); r++) {
     let mark = "", here = -1;
     if (l.start[r] === l.end[r] && picked.size) { // a heading is marked when all under it is picked
-      const end = runEnd(l, r);
-      let k = l.start[r];
-      while (k < end && picked.has(lib.id[l.order[k]])) k++;
-      if (k === end) mark = "1";
+      for (let [k, end] of runs(l, r)) {
+        while (k < end && picked.has(lib.id[l.order[k]])) k++;
+        mark += k === end ? 1 : 0;
+      }
     }
     for (let k = l.start[r]; k < l.end[r]; k++) {
       const id = lib.id[l.order[k]];
@@ -308,18 +313,21 @@ export function Grid({ lib, order, heads, current, picked, favourites, twins, zo
   );
 }
 
-/** mark has one digit per picture: 1 when picked, plus 2 for a favourite and 4 for a duplicate. Of a heading it is 1 or nothing. */
+/** mark has one digit per picture: 1 when picked, plus 2 for a favourite and 4 for a duplicate. For a heading it has one for each run under it, or none. */
 const Row = memo(function Row({ lib, l, heads, r, fast, mark, playing }: { lib: Library; l: Layout; heads: Heads | null; r: number; fast: boolean; mark: string; playing: number }) {
   const [show, setShow] = useState(!fast), sharp = l.target * devicePixelRatio > 700; // the small pictures would look soft
   if (!fast && !show) setShow(true); // once shown, stays shown
   const a = l.start[r], b = l.end[r], h = l.height[r];
-  if (a === b) return <Heading lib={lib} l={l} heads={heads} r={r} on={mark === "1"} />;
+  if (a === b) {
+    const all = runs(l, r);
+    return all.map(([from, to], n) => <Heading key={from} lib={lib} l={l} heads={heads} r={r} from={from} to={to} room={all.length > 1 ? (all[n + 1] ? l.x[all[n + 1][0]] - 14 : l.width) - l.x[from] : 0} on={mark[n] === "1"} />);
+  }
   const tiles = [];
-  for (let k = a, x = 0; k < b; k++) {
+  for (let k = a; k < b; k++) {
     const i = l.order[k], w = (lib.r[i] / 1000) * h, video = lib.k[i] === 2, small = thumb(lib, i), m = Number(mark[k - a]), size = heads?.size && bytes(heads.size[i] * 1000);
     tiles.push(
       <button key={lib.id[i]} data-i={i} data-video={video || undefined} className={w < 76 ? "tile thin" : "tile"} data-on={(m & 1) > 0 || undefined}
-        aria-label={`${video ? "Video" : "Photo"}, ${dayName(lib.t[i])}${size ? `, ${size}` : ""}${m & 2 ? ", favourite" : ""}${m & 4 ? ", may be a duplicate" : ""}${m & 1 ? ", selected" : ""}`} style={{ left: x, width: w }}>
+        aria-label={`${video ? "Video" : "Photo"}, ${dayName(lib.t[i])}${size ? `, ${size}` : ""}${m & 2 ? ", favourite" : ""}${m & 4 ? ", may be a duplicate" : ""}${m & 1 ? ", selected" : ""}`} style={{ left: l.x[k], width: w }}>
         {show && <img src={sharp && !video ? preview(lib, i) : small} style={sharp ? { background: `center / cover url(${small})` } : undefined} alt="" decoding="async" draggable={false} onError={(e) => { if (e.currentTarget.src.endsWith(small)) e.currentTarget.hidden = true; else e.currentTarget.src = small; }} />}
         {i === playing && <video src={original(lib, i)} autoPlay muted loop playsInline disablePictureInPicture onPlaying={(e) => { e.currentTarget.style.opacity = "1"; }} />}
         {(video || size && w >= 60) && <span className={video ? "time video" : "time"}>{w < 60 ? "" : size || (lib.d[i] > 0 && clock(lib.d[i] / 10))}</span>}
@@ -327,17 +335,16 @@ const Row = memo(function Row({ lib, l, heads, r, fast, mark, playing }: { lib: 
         {(m & 2) > 0 && <svg className="heart" viewBox="0 0 256 256" aria-hidden><path d="M240,98a57.63,57.63,0,0,1-17,41L133.7,229.62a8,8,0,0,1-11.4,0L33,139a58,58,0,0,1,82-82.1L128,69.05l13.09-12.19A58,58,0,0,1,240,98Z" /></svg>}
       </button>,
     );
-    x += w + GAP;
   }
   return <div className="row" style={{ top: l.top[r], height: h }}>{tiles}</div>;
 });
 
-/** A day or what else they have in common, how many files there are, and their folder when they share one. Its circle picks them all. */
-function Heading({ lib, l, heads, r, on }: { lib: Library; l: Layout; heads: Heads | null; r: number; on: boolean }) {
-  const from = l.start[r], to = runEnd(l, r), folder = lib.f[l.order[from]], name = heads ? heads.head(l.order[from]) : dayHead(lib.t[l.order[from]]);
-  let shared = lib.dirs[folder].split("/").pop();
+/** A day or what else they have in common, how many files there are, and their folder when they share one. Its circle picks them all. With room given it stands beside others, and only has the date. */
+function Heading({ lib, l, heads, r, from, to, room, on }: { lib: Library; l: Layout; heads: Heads | null; r: number; from: number; to: number; room: number; on: boolean }) {
+  const folder = lib.f[l.order[from]], name = heads ? heads.head(l.order[from]) : (room ? l.width < 600 ? dayMark : dayBeside : l.width < 600 ? dayHeadShort : dayHead)(lib.t[l.order[from]]);
+  let shared = room ? "" : lib.dirs[folder].split("/").pop();
   for (let k = from; k < to && shared; k++) if (lib.f[l.order[k]] !== folder) shared = "";
-  return <div className="day" data-first={!r || undefined} style={{ top: l.top[r] }}><button className="whole" role="checkbox" aria-checked={on} aria-label={`Select ${name}`} title={on ? "Unselect all of these" : "Select all of these"} data-run={r}><i /></button><h2>{name}</h2>{shared && <span className="meta folder"><FolderIcon aria-label="Folder" /><span>{shared}</span></span>}<span className="meta"><FileIcon aria-hidden />{files(to - from)}</span></div>;
+  return <div className={room ? "day beside" : "day"} data-first={!r && !room || undefined} style={room ? { top: l.top[r], left: l.x[from], width: room } : { top: l.top[r] }}><button className="whole" role="checkbox" aria-checked={on} aria-label={`Select ${name}`} title={on ? "Unselect all of these" : "Select all of these"} data-run={from} data-to={to}><i /></button><h2>{name}</h2>{shared && <span className="meta folder"><FolderIcon aria-label="Folder" /><span>{shared}</span></span>}{!room && <span className="meta"><FileIcon aria-hidden />{files(to - from)}</span>}</div>;
 }
 
 const APART = 24; // pixels between two dates
@@ -358,11 +365,12 @@ const Dates = memo(function Dates({ lib, l, heads, box, body }: { lib: Library; 
   const marks = useMemo(() => {
     const years: { y: number; text: string; big: boolean }[] = [], months: typeof years = [];
     let was = "";
-    for (let r = 0; r < l.count && height; r++) {
-      if (l.start[r] !== l.end[r]) continue;
-      const y = Math.min(1, l.top[r] / reach) * height;
-      if (heads) { if (y - (years.at(-1)?.y ?? -APART) >= APART) years.push({ y, text: heads.mark(l.order[l.start[r]]), big: true }); continue; }
-      const t = lib.t[l.order[l.start[r]]], now = `${year(t)}`, m = now + monthName(t);
+    for (let k = 0, r = 0; k < l.order.length && height; k++) {
+      if (!l.fresh[k]) continue;
+      while (l.end[r] <= k) r++; // to its pictures; the heading is the row before
+      const y = Math.min(1, l.top[r - 1] / reach) * height;
+      if (heads) { if (y - (years.at(-1)?.y ?? -APART) >= APART) years.push({ y, text: heads.mark(l.order[k]), big: true }); continue; }
+      const t = lib.t[l.order[k]], now = `${year(t)}`, m = now + monthName(t);
       if (m === was) continue;
       if (!was.startsWith(now)) { if (y - (years.at(-1)?.y ?? -APART) >= APART) years.push({ y, text: now, big: true }); }
       else months.push({ y, text: monthName(t), big: false });

@@ -436,7 +436,7 @@ func (s *Server) keepOne(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	s.changed()
+	s.changed(ids...)
 	reply(w, map[string]any{"trashed": ids})
 }
 

@@ -53,6 +53,17 @@ func (r Recipe) WithLook(l Recipe) Recipe {
 	return l
 }
 
+// Turned adds quarter turns clockwise to what is seen, crop included.
+func (r Recipe) Turned(quarters int) Recipe {
+	for range (quarters%4 + 4) % 4 {
+		r.Turn = (r.Turn + 1) % 4
+		if c := r.Crop; c != nil {
+			r.Crop = &[4]float64{max(0, 1-c[1]-c[3]), c[0], c[3], c[2]}
+		}
+	}
+	return r
+}
+
 // String is the form kept in the database; an edit that changes nothing is "{}".
 func (r Recipe) String() string { b, _ := json.Marshal(r); return string(b) }
 

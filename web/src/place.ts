@@ -15,6 +15,7 @@ const home: Place = { view: { at: "all" }, kind: "0", sort: newest, filters: eve
 /** The end of the address for a view. An album goes by its number, as its name can change. */
 export function toHash(v: View): string {
   if (v.at === "all") return "";
+  if (v.at === "shelf") return "#/albums";
   if (v.at === "folder") return `#/folder/${v.folder.split("/").map(encodeURIComponent).join("/")}`;
   if (v.at === "automatic") return `#/automatic/${encodeURIComponent(v.name)}`;
   return "id" in v ? `#/${v.at}/${v.id}` : `#/${v.at}`;
@@ -24,6 +25,7 @@ export function toView(hash: string): View {
   const [, at, ...rest] = hash.split("/");
   try {
     if ((at === "favourites" || at === "trash" || at === "locked") && !rest.length) return { at };
+    if (at === "albums" && !rest.length) return { at: "shelf" };
     const of = rest.map(decodeURIComponent).join("/");
     if (at === "folder" && of) return { at, folder: of };
     if (at === "automatic" && of) return { at, name: of };

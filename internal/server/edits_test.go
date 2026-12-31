@@ -434,3 +434,55 @@ func TestFinalizeInStep(t *testing.T) {
 	}
 	must(t, "POST", api+"items/2/final", "{}")
 }
+
+func TestTurningMany(t *testing.T) {
+	h, s, pic := start(t)
+	api := h.URL + "/api/"
+	other := put(t, s, "trip", "b.jpg", append(pic, 1))
+	must(t, "POST", api+"items/1/edits", `{"exposure":20,"crop":[0.1,0.2,0.3,0.4]}`)
+	shape := func(id int64) string {
+		return fmt.Sprint(must(t, "GET", fmt.Sprintf("%sitems/%d", api, id), "")["recipe"])
+	}
+	was := shape(1)
+	first := must(t, "POST", api+"edits/turn", fmt.Sprintf(`{"ids":[1,%d,999],"turn":1}`, other))
+	if l := first["before"].([]any); len(l) != 2 || first["making"] != 0.0 {
+		t.Fatalf("turned %v", first)
+	}
+	if got := shape(1); got != "map[crop:[0.4 0.1 0.4 0.3] exposure:20 turn:1]" {
+		t.Errorf("the crop did not turn along: %s", got)
+	}
+	if x := must(t, "GET", fmt.Sprintf("%sitems/%d", api, other), ""); x["w"] != 600.0 || x["h"] != 900.0 {
+		t.Errorf("turned to %v by %v", x["w"], x["h"])
+	}
+	must(t, "POST", api+"edits/turn", fmt.Sprintf(`{"ids":[%d],"turn":3}`, other)) // back again
+	if x := must(t, "GET", fmt.Sprintf("%sitems/%d", api, other), ""); x["edit"] != 0.0 {
+		t.Errorf("turning back left edit %v", x["edit"])
+	}
+	back, _ := json.Marshal(map[string]any{"set": first["before"]})
+	must(t, "POST", api+"edits", string(back))
+	if got := shape(1); got != was {
+		t.Errorf("undoing gave %s", got)
+	}
+	for _, bad := range []string{"0", "4", "-1"} {
+		if c, _, _ := do(t, "POST", api+"edits/turn", `{"ids":[1],"turn":`+bad+`}`); c != 422 {
+			t.Errorf("turning by %s gave %d", bad, c)
+		}
+	}
+}
+
+func TestTurningVideosTwiceAddsUp(t *testing.T) {
+	api, _, id := lanes(t) // nothing takes from the queue here
+	v := id("b.mp4")
+	for range 2 {
+		if x := must(t, "POST", api+"edits/turn", fmt.Sprintf(`{"ids":[%d],"turn":1}`, v)); x["making"] != 1.0 {
+			t.Fatalf("turned %v", x)
+		}
+	}
+	if q := must(t, "GET", api+"jobs", ""); q["waiting"] != 1.0 {
+		t.Errorf("the queue is %v", q)
+	}
+	l := must(t, "GET", fmt.Sprintf("%sitems/%d", api, v), "")["history"].([]any)
+	if got := fmt.Sprint(l[0].(map[string]any)["recipe"]); got != "map[turn:2]" {
+		t.Errorf("two turns gave %s", got)
+	}
+}

@@ -43,8 +43,10 @@ func (l *living) tell() {
 	l.n++
 }
 
-// changed is called when the library is not what it was. It is put together again when it is asked for.
-func (s *Server) changed() {
+// changed is called when the library is not what it was, after that is in the database. It is put
+// together again when it is asked for. With ids, only those files can be different.
+func (s *Server) changed(ids ...int64) {
+	s.news.add(ids)
 	s.stale.Store(true)
 	s.live.tell()
 }

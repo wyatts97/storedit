@@ -9,7 +9,7 @@ import { Button, fail, say } from "../ui.tsx";
 import { Cropper, CropPanel } from "./Crop.tsx";
 import { within, type KindProps } from "./Editor.tsx";
 import { Before, LightPanel, sampled } from "./Light.tsx";
-import { Paint } from "./paint.ts";
+import { painter, type Painter } from "./paint.ts";
 import { Zoomer } from "../zoom.tsx";
 import { Frame, useCloser, useEdits, useKeys, useRoom, type Closer } from "./parts.tsx";
 import { copies, joined, kept, lasts, LOOK, place, split, tidy, turned, type Box, type Part, type Recipe } from "./recipe.ts";
@@ -268,7 +268,7 @@ function useSample({ now, n }: Moments, on: boolean, r: Recipe, w: number, h: nu
 
 /** Draws the video over itself in its new light and colour. The browser goes on playing the one below. */
 function usePainted(video: React.RefObject<HTMLVideoElement | null>, { now, n }: Moments, on: boolean, r: Recipe, close: Closer, [w, h]: [number, number]) {
-  const canvas = useRef<HTMLCanvasElement>(null), paint = useRef<Paint>(null), draw = useRef(() => {});
+  const canvas = useRef<HTMLCanvasElement>(null), paint = useRef<Painter>(null), draw = useRef(() => {});
   const [used, setUsed] = useState(false); // from then on it stays, as starting takes a moment
   if (on && !used) setUsed(true);
   useLayoutEffect(() => {
@@ -279,7 +279,7 @@ function usePainted(video: React.RefObject<HTMLVideoElement | null>, { now, n }:
   useEffect(() => { // a moment to stand still on
     const m = on && now();
     if (!m) return;
-    try { if (paint.current) paint.current.load(m); else paint.current = new Paint(canvas.current!, m, w, h); } catch (e) { fail(e); }
+    try { if (paint.current) paint.current.load(m); else paint.current = painter(canvas.current!, m, w, h); } catch (e) { fail(e); }
     draw.current();
   }, [now, n, on, w, h]);
   useEffect(() => { // and those that go by

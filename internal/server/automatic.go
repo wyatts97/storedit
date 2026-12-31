@@ -260,6 +260,7 @@ func (s *Server) readHDR(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		var sized []int64
 		if err := s.tx(ctx, func(tx *sql.Tx) error {
 			for n, i := range todo {
 				f := found[n]
@@ -273,12 +274,15 @@ func (s *Server) readHDR(ctx context.Context) error {
 					if _, err := tx.ExecContext(ctx, `UPDATE files SET w = ?, h = ?, orient = 1, dur = ? WHERE id = ?`, f.w, f.h, f.dur, i.ID); err != nil {
 						return err
 					}
-					s.changed()
+					sized = append(sized, i.ID)
 				}
 			}
 			return nil
 		}); err != nil {
 			return err
+		}
+		if len(sized) > 0 {
+			s.changed(sized...)
 		}
 		total += len(part)
 	}

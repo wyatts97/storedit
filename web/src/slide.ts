@@ -1,23 +1,20 @@
 // Moves the pictures on the screen to their new places when files arrive, and fades the new
 // ones in. Only what is on the screen is looked at, so it costs the same in a library of any size.
 import type { Library } from "./api.ts";
-import { rowAt, rowOf, GAP, type Layout } from "./layout.ts";
+import { rowAt, rowOf, runs, type Layout } from "./layout.ts";
 
 interface Drawn { l: Layout; lib: Library }
 interface Spot { x: number; y: number }
 
 const DAY = 86400, EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
-const headed = ({ l, lib }: Drawn, r: number) => `day ${Math.floor(lib.t[l.order[l.start[r]]] / DAY)}`;
+const headed = ({ l, lib }: Drawn, k: number) => `day ${Math.floor(lib.t[l.order[k]] / DAY)}`;
 
 /** Where the pictures and headings of some rows are. Headings go by their day. */
 export function spots(d: Drawn, from: number, to: number): Map<number | string, Spot> {
   const { l, lib } = d, out = new Map<number | string, Spot>();
   for (let r = rowAt(l, from); r < l.count && l.top[r] < to; r++) {
-    if (l.start[r] === l.end[r]) { out.set(headed(d, r), { x: 0, y: l.top[r] }); continue; }
-    for (let k = l.start[r], x = 0; k < l.end[r]; k++) {
-      out.set(lib.id[l.order[k]], { x, y: l.top[r] });
-      x += (lib.r[l.order[k]] / 1000) * l.height[r] + GAP;
-    }
+    if (l.start[r] === l.end[r]) { for (const [k] of runs(l, r)) out.set(headed(d, k), { x: l.x[k], y: l.top[r] }); continue; }
+    for (let k = l.start[r]; k < l.end[r]; k++) out.set(lib.id[l.order[k]], { x: l.x[k], y: l.top[r] });
   }
   return out;
 }
@@ -41,7 +38,7 @@ export function slide(box: HTMLElement, body: HTMLElement, old: Drawn, now: Draw
   requestAnimationFrame(() => { // drawn by then, and not on the screen yet
     const to = box.scrollTop - body.offsetTop, there = spots(now, to, to + tall), tiles = new Map<number | string, HTMLElement>(), fresh = new Set<number>();
     for (const t of body.querySelectorAll<HTMLElement>("[data-i]")) tiles.set(now.lib.id[Number(t.dataset.i)], t);
-    for (const t of body.querySelectorAll<HTMLElement>("[data-run]")) if (Number(t.dataset.run) < now.l.count) tiles.set(headed(now, Number(t.dataset.run)), t.parentElement!);
+    for (const t of body.querySelectorAll<HTMLElement>("[data-run]")) if (Number(t.dataset.run) < now.l.order.length) tiles.set(headed(now, Number(t.dataset.run)), t.parentElement!);
     for (const [id, p] of there) {
       const o = was.get(id), t = tiles.get(id);
       if (!o) { if (typeof id === "number") fresh.add(id); continue; }

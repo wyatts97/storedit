@@ -35,6 +35,13 @@ top. Import each one by itself, as in `@ark-ui/react/popover`.
 Load larger ones only when they are first needed, as `Dialogs.tsx` and `Viewer.tsx` are. The photo grid is
 custom: never put a component inside each tile, because thousands of them scroll past.
 
+## How a change reaches the page
+
+The page holds a list of the whole library, and after a change only fetches what is different
+(`internal/server/library.go`, `web/src/changes.ts`). Code that changes what the list shows, such as a file's date, folder,
+size or edit, has to call `s.changed(ids...)` once that is in the database. Without ids, every file is read again, which is
+right but slower. A page that has an old list gets all of it, so nothing depends on the short way.
+
 ## Test it
 
 ```

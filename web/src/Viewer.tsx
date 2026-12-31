@@ -1,6 +1,6 @@
 import { Dialog } from "@ark-ui/react/dialog";
 import { Portal } from "@ark-ui/react/portal";
-import { ArrowLeftIcon, ArrowsOutIcon, CameraIcon, CaretLeftIcon, CaretRightIcon, DownloadSimpleIcon, HeartStraightIcon, InfoIcon, RecordIcon, SidebarSimpleIcon, SlidersHorizontalIcon, TrashIcon, XIcon } from "./icons.tsx";
+import { ArrowLeftIcon, ArrowsOutIcon, CameraIcon, CaretLeftIcon, CaretRightIcon, DownloadSimpleIcon, HeartStraightIcon, InfoIcon, LinkIcon, RecordIcon, SidebarSimpleIcon, SlidersHorizontalIcon, TrashIcon, XIcon } from "./icons.tsx";
 import { memo, Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { api, dayName, dayShort, motion, original, preview, sheet, thumb, type Library } from "./api.ts";
 import { useAbout, useLive } from "./About.tsx";
@@ -29,6 +29,8 @@ interface Props extends PanelProps {
   onClose: () => void;
   /** Shows the details, which have no room of their own on a phone. */
   onInfo: () => void;
+  /** Shows what each key does. */
+  onKeys: () => void;
   editing: boolean;
   onEditing: (on: boolean) => void;
   leaving: RefObject<(() => boolean) | null>;
@@ -36,7 +38,7 @@ interface Props extends PanelProps {
 }
 
 /** One opened file. Arrow keys, a swipe or the strip below move on, and a swipe down closes it; two fingers, the wheel, a click on a photo or two taps bring it closer. */
-export default function Viewer({ order, phone, onMove, onClose, onInfo, editing, onEditing, leaving, onSaved, ...rest }: Props) {
+export default function Viewer({ order, phone, onMove, onClose, onInfo, onKeys, editing, onEditing, leaving, onSaved, ...rest }: Props) {
   const edit = () => onEditing(true), details = { ...rest, onEdit: edit };
   const { lib, i, favourite, trashed, apart, onFavourite, onTrash } = rest;
   const at = order.indexOf(i), id = lib.id[i], video = lib.k[i] === 2;
@@ -167,6 +169,8 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
     else if (e.key === "Delete" && !trashed) onTrash();
     else if (e.key === "F2" && !trashed) document.querySelector<HTMLElement>(".side [data-part=edit-trigger]")?.click();
     else if (zoomKey(zoom, e.key)) { /* 0 shows all of it */ }
+    else if (e.key.toLowerCase() === "r" && editable) rest.onTurn(e.shiftKey ? 3 : 1);
+    else if (e.key === "?") onKeys();
     else if (e.key === "i") { if (phone) onInfo(); else setWide(!wide); }
     else return;
     e.preventDefault();
@@ -204,8 +208,6 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
               <div className="top">
                 <Button look="icon" aria-label="Close" onClick={onClose}><XIcon /></Button>
                 <strong>{dayShort(lib.t[i])}</strong>
-                {editable && <Button look="icon" aria-label="Edit" onClick={edit}><SlidersHorizontalIcon /></Button>}
-                {like}{download}{bin}
                 <Button look="icon" aria-label="Details" onClick={onInfo}><InfoIcon /></Button>
               </div>
             ) : (
@@ -225,6 +227,13 @@ export default function Viewer({ order, phone, onMove, onClose, onInfo, editing,
               {live && !close && <Button look="soft small live" aria-pressed={playing === id} aria-label="Play the live photo" title="Play (l), or hold the photo" onClick={() => setPlaying(playing ? 0 : id)}><RecordIcon />Live</Button>}
               {touched && !close && [before, after].map((n, k) => n >= 0 && <img key={`${lib.id[n]} beside`} className="beside" data-after={k || undefined} src={lib.k[n] === 1 ? preview(lib, n) : thumb(lib, n)} alt="" draggable={false} style={{ backgroundImage: `url(${thumb(lib, n)})` }} onError={(e) => { e.currentTarget.hidden = true; }} />)}
             </div>
+            {phone && (
+              <div className="handy">
+                {!trashed && !apart && <Button look="icon" aria-label="Share" onClick={rest.onShare}><LinkIcon /></Button>}
+                {editable && <Button look="icon" aria-label="Edit" onClick={edit}><SlidersHorizontalIcon /></Button>}
+                {like}{download}{bin}
+              </div>
+            )}
             {!phone && <>
               <div className="tools">
                 <div>{like}{download}{frame}{bin}</div>

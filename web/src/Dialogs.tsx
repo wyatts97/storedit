@@ -14,6 +14,7 @@ import { LockFiles } from "./Locked.tsx";
 import { menuFirst } from "./player/index.tsx";
 import { useAction } from "./forms.tsx";
 import { follow } from "./jobs.ts";
+import Keys from "./Keys.tsx";
 import Backup from "./Backup.tsx";
 import ShareWindow from "./Share.tsx";
 import Settings from "./Settings.tsx";
@@ -35,9 +36,10 @@ interface Props {
   onLocked: (ids: number[]) => void;
   /** Where the files of lib are, if nobody else sees them. */
   apart: Apart | "";
-  /** Shows a private album that was just made. */
-  onMade: (g: Group) => void;
+  /** Shows an album that was just made. */
+  onMade: (at: "albums" | "private", g: Group) => void;
   onBackup: () => void;
+  onKeys: () => void;
   /** The whole library, whatever is shown. */
   all: Library;
   twins: Twins;
@@ -51,6 +53,7 @@ interface Props {
   onTrashed: (ids: number[], left?: number) => void;
 }
 
+const wide: Partial<Record<Ask["do"], string>> = { settings: "880px", twins: "960px", keys: "760px" };
 const word = { albums: "album", tags: "tag", private: "album" };
 
 /** The small windows, loaded the first time one is opened. */
@@ -63,8 +66,8 @@ export default function Dialogs({ onClose, ...rest }: Props) {
       <Portal>
         <Dialog.Backdrop />
         <Dialog.Positioner className={ask.do === "settings" || ask.do === "compress" ? "full" : undefined}>
-          <Dialog.Content className="float pop" style={ask.do === "settings" || ask.do === "twins" ? { "--wide": ask.do === "twins" ? "960px" : "880px" } as CSSProperties : undefined}>
-            {ask.do === "pick" ? <Pick {...p} ask={ask} /> : ask.do === "settings" ? <Settings {...p} /> : ask.do === "backup" ? <Backup onClose={p.onClose} /> : ask.do === "twins" ? <Duplicates id={ask.id} lib={p.all} twins={p.twins} onTrashed={p.onTrashed} onChanged={p.onLook} onClose={p.onClose} /> : ask.do === "join" ? <Join {...p} ask={ask} />
+          <Dialog.Content className="float pop" style={ask.do in wide ? { "--wide": wide[ask.do] } as CSSProperties : undefined}>
+            {ask.do === "pick" ? <Pick {...p} ask={ask} /> : ask.do === "settings" ? <Settings {...p} /> : ask.do === "backup" ? <Backup onClose={p.onClose} /> : ask.do === "keys" ? <Keys /> : ask.do === "twins" ? <Duplicates id={ask.id} lib={p.all} twins={p.twins} onTrashed={p.onTrashed} onChanged={p.onLook} onClose={p.onClose} /> : ask.do === "join" ? <Join {...p} ask={ask} />
               : ask.do === "convert" ? <Convert {...p} ids={ask.ids} /> : ask.do === "compress" ? <Compress ids={ask.ids} lib={p.lib} encoder={p.status?.encoder} cards={p.status?.cards} paced={p.status?.paced} phone={p.phone} locked={!!p.apart} onStarted={p.onCompressed} onClose={p.onClose} /> : ask.do === "zip" ? <Zip {...p} ask={ask} /> : ask.do === "date" ? <Dates ids={ask.ids} lib={p.lib} onDated={p.onDated} onClose={p.onClose} /> : ask.do === "lock" ? <LockFiles ids={ask.ids} sandboxed={p.status?.mode !== "live"} onLocked={p.onLocked} onClose={p.onClose} /> : ask.do === "share" ? <ShareWindow {...ask} onClose={p.onClose} /> : ask.do === "inlet" ? <InletWindow {...ask} groups={p.groups} onClose={p.onClose} /> : <Sure {...p} ask={ask} />}
             <Dialog.CloseTrigger className="btn icon shut" aria-label="Close"><XIcon /></Dialog.CloseTrigger>
           </Dialog.Content>
@@ -174,15 +177,20 @@ function Pick({ ask, groups, status, onClose, onChanged, onLocked }: Props & { a
   );
 }
 
-function Sure({ ask, user, status, apart, onClose, onChanged, onRenamed, onRemoved, onErased, onFinal, onMade }: Props & { ask: Extract<Ask, { do: "private" | "rename" | "remove" | "erase" | "name" | "final" }> }) {
+function Sure({ ask, user, status, groups, apart, onClose, onChanged, onRenamed, onRemoved, onErased, onFinal, onMade }: Props & { ask: Extract<Ask, { do: "private" | "album" | "rename" | "remove" | "erase" | "name" | "final" }> }) {
   const { busy, run, error } = useAction();
-  const dot = ask.do === "name" ? ask.name.lastIndexOf(".") : 0, names = ask.do === "rename" || ask.do === "name" || ask.do === "private";
+  const fresh = ask.do === "private" || ask.do === "album";
+  const dot = ask.do === "name" ? ask.name.lastIndexOf(".") : 0, names = ask.do === "rename" || ask.do === "name" || fresh;
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const name = String(new FormData(e.currentTarget).get("name") ?? "").trim();
     void run(async () => {
       if (ask.do === "private") {
-        onMade(await api.hide({ name }, []));
+        onMade("private", await api.hide({ name }, []));
+      } else if (ask.do === "album") {
+        const same = name.replace(/\s+/g, " ").toLowerCase();
+        if (groups.albums.some((g) => g.name.toLowerCase() === same)) throw new Error("There is an album with that name already.");
+        onMade("albums", await api.put("albums", name, []));
       } else if (ask.do === "rename") {
         await api.rename(ask.kind, ask.id, name);
         onRenamed(name);
@@ -210,7 +218,7 @@ function Sure({ ask, user, status, apart, onClose, onChanged, onRenamed, onRemov
       onClose();
     });
   };
-  const text = ask.do === "private" ? { title: "New private album", about: "Only you can see it and what is in it. It has no PIN, and the files on the server are not encrypted.", yes: "Create" } : ask.do === "name" ? { title: "Rename file", yes: "Rename" } : ask.do === "rename" ? { title: `Rename ${word[ask.kind]}`, yes: "Rename" }
+  const text = ask.do === "private" ? { title: "New private album", about: "Only you can see it and what is in it. It has no PIN, and the files on the server are not encrypted.", yes: "Create" } : ask.do === "album" ? { title: "New album", about: "Everyone with an account here can see it.", yes: "Create" } : ask.do === "name" ? { title: "Rename file", yes: "Rename" } : ask.do === "rename" ? { title: `Rename ${word[ask.kind]}`, yes: "Rename" }
     : ask.do === "remove" ? { title: `Delete “${ask.name}”?`, about: ask.kind === "private" ? "Its files go back to the library, where everyone sees them. Upload links to it end." : "The files in it stay in your library.", yes: `Delete ${word[ask.kind]}` }
     : ask.do === "final" ? { title: "Finalize this edit?", about: `The edit you see becomes ${ask.name}. Other saved versions are deleted, and the original is deleted after 30 days in the trash.`, yes: "Finalize" }
     : { title: ask.all ? `Empty the trash?` : `Delete ${files(ask.ids.length)} forever?`, about: (ask.all ? `${ask.ids.length === 1 ? "The only file in it is" : `All ${files(ask.ids.length)} in it are`} deleted forever, including originals kept after compressing or finalizing. ` : "") + (apart && status?.mode === "live" ? "This cannot be undone. Files in here do not go to the trash." : status?.mode === "live" ? "This cannot be undone. Files in your media folder are deleted there too."
@@ -221,7 +229,7 @@ function Sure({ ask, user, status, apart, onClose, onChanged, onRenamed, onRemov
       {text.about && <Dialog.Description>{text.about}</Dialog.Description>}
       {(names || error) && (
         <div className="body stack" style={{ paddingBottom: 0 }}>
-          {names && <input className="input" name="name" aria-label={ask.do === "private" ? "Name" : "New name"} defaultValue={ask.do === "private" ? "" : ask.do === "name" ? ask.name.slice(0, dot) : ask.name} required maxLength={ask.do === "name" ? 145 : 80} autoFocus onFocus={(e) => e.currentTarget.select()} />}
+          {names && <input className="input" name="name" aria-label={fresh ? "Name" : "New name"} defaultValue={fresh ? "" : ask.do === "name" ? ask.name.slice(0, dot) : ask.name} required maxLength={ask.do === "name" ? 145 : 80} autoFocus onFocus={(e) => e.currentTarget.select()} />}
           {error}
         </div>
       )}

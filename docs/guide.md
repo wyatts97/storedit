@@ -20,6 +20,15 @@
 
 - **Right-click a picture** for everything you can do with it. With several selected, the menu acts on all of them. On a
   phone, hold a picture to select it and press More.
+- **Search** for any words, in any order: a file is found when each word is in its name, folder, description or tags.
+  Dates work too, also beside words: `2021`, `march 2021`, `12 march 2021`, `2021-03` or `2021-03-12`. Put words in quotes, such
+  as `"new york"`, to find them only together.
+- **Albums** in the menu on the left, or **All albums** under Albums on a phone, shows every album with its newest picture. **New album** makes an
+  empty one there. You can also select files first and press **Album**.
+- **Keyboard shortcuts** are listed when you press `?`, and under **Settings > Look**.
+- **Turn photos and videos** without opening the editor: select them and pick **Turn right** or **Turn left** in the menu, or press
+  `R` or `Shift+R`. Undo is in the message that follows. The files themselves do not change, as with any [edit](#edit).
+- **Days with only a few pictures** share a row, each under its own date.
 - **Select a whole day** with the circle beside its date. On a phone the circles show once you are selecting. **Select all**
   is in the bar under the pictures, and `Ctrl+A` does the same. It takes what is shown, so filter or search first to get
   only those.
@@ -34,8 +43,8 @@
 - **Rest the mouse on a picture** to see its size, resolution, codec, bitrate, camera, folder and tags. Move the mouse onto these
   details to copy the name or press a tag, which shows everything that has it. On a phone, hold a picture: its name and size
   show above the buttons, and **ⓘ** opens the rest.
-- **On a phone**, swipe an opened file sideways to go to the next one, or down to close it. On an iPhone, tap the
-  clock to go back to the top.
+- **On a phone**, swipe an opened file sideways to go to the next one, or down to close it. Share, Edit, Favourite, Download
+  and Trash are at the bottom, and **ⓘ** has the rest. On an iPhone, tap the clock to go back to the top.
 - **Look at a detail** of an opened photo or video, up to 16 times as large: pinch with two fingers, or tap a photo twice.
   On a computer, use the wheel, the magnifying glasses under the picture or `-` and `+`, or click a photo. Drag to look
   around, and press `0` to see all of it again. The editor has the same, so that a crop can be placed exactly.
@@ -151,6 +160,8 @@ and every saved version stays in the file's details, with the original.
   as many other photos as you select.
 - **Videos:** cut the ends or the middle, light and colour, filters, crop, turn, change speed, remove the sound, or save a
   frame as a photo. Select several videos to join them.
+- **Without WebGL**, such as in a browser with graphics acceleration turned off, the editor works too, but follows more slowly
+  while you change something. The studio and designs do need it.
 - **Light, colour and filters** are the same for photos and videos. You see them while a video plays, and holding "Before"
   shows it without them. While you edit an
   HDR video, its brightness on your screen can differ a little from the saved one.

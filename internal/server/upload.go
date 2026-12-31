@@ -294,7 +294,7 @@ func (s *Server) same(ctx context.Context, p string, size int64, among string) (
 	for _, i := range l {
 		if equal(p, s.path(i)) {
 			_, err := s.Store.W.ExecContext(ctx, `UPDATE files SET trashed = 0, until = 0, hidden = 0 WHERE id = ? AND locked = 0 AND (trashed > 0 OR `+erased+`)`, i.ID)
-			s.changed()
+			s.changed(i.ID)
 			return i.ID, err
 		}
 	}
@@ -378,8 +378,12 @@ func (s *Server) keepIn(ctx context.Context, base string, root int, tmp, dir, na
 		return 0, err
 	}
 	id, err := scan.Add(ctx, s.Store, root, dir, try, fi.Size(), fi.ModTime().UnixNano(), info)
-	s.changed()
-	return id, err
+	if err != nil {
+		s.changed()
+		return id, err
+	}
+	s.changed(id)
+	return id, nil
 }
 
 // claim makes an empty file with this name, or with a number behind it if it is taken.

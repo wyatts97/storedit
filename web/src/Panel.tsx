@@ -32,6 +32,8 @@ export interface PanelProps {
   copied: Recipe | null;
   onCopyLook: (r: Recipe) => void;
   onPaste: () => void;
+  /** Quarter turns clockwise. */
+  onTurn: (turn: 1 | 3) => void;
   /** Shows another version of this file, 0 for the original. */
   onVersion: (edit: number) => void;
   /** Asks whether to make the edit the only file. */

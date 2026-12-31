@@ -260,7 +260,7 @@ func TestOrganising(t *testing.T) {
 	must("POST", "studio/picture?name=cut.png", string(picture(t, 4, 4)), 200) // file 2, Storedit's own
 	must("POST", "albums", `{"name":"  Summer   trip ","ids":[1,2,99]}`, 200)
 	must("POST", "albums", `{"name":"summer TRIP","ids":[1]}`, 200) // the same album
-	if b := must("GET", "albums", "", 200); b != `[{"id":1,"name":"Summer trip","count":2,"mine":true}]` {
+	if b := must("GET", "albums", "", 200); !strings.HasPrefix(b, `[{"id":1,"name":"Summer trip","count":2,"mine":true,"cover":`) || strings.Count(b, `"id"`) != 1 {
 		t.Fatalf("albums: %s", b)
 	}
 	must("POST", "tags", `{"name":"beach","ids":[1]}`, 200)

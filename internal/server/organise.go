@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -90,11 +91,18 @@ func pack(ids []int64) string {
 	return string(b)
 }
 
+func unpack(l string) (ids []int64) {
+	json.Unmarshal([]byte(l), &ids)
+	return ids
+}
+
 type group struct {
 	ID    int64  `json:"id"`
 	Name  string `json:"name"`
 	Count int    `json:"count"`
-	Mine  bool   `json:"mine"` // whether this person can delete it
+	Mine  bool   `json:"mine"`            // whether this person can delete it
+	Cover int64  `json:"cover,omitempty"` // the newest file of an album, for its picture
+	Ver   int64  `json:"v,omitempty"`     // as in Library
 }
 
 func scanGroup(rows *sql.Rows) (g group, err error) {
@@ -111,11 +119,24 @@ func label(name string) (string, error) {
 	return name, nil
 }
 
+// scanAlbum also takes the newest file. The query has max(f.taken), and then SQLite gives
+// the other columns of f from the same row.
+func scanAlbum(rows *sql.Rows) (g group, err error) {
+	var cover, taken, mtime, edit sql.NullInt64
+	err = rows.Scan(&g.ID, &g.Name, &g.Count, &g.Mine, &taken, &cover, &mtime, &edit)
+	if g.Cover = cover.Int64; g.Cover > 0 {
+		g.Ver = stamp(mtime.Int64, edit.Int64)
+	}
+	return
+}
+
+const newest = `max(f.taken), f.id, f.mtime, f.edit`
+
 const shown = `f.gone = 0 AND f.trashed = 0 AND f.kind < 3 AND f.hidden = 0`
 
 func (s *Server) albums(w http.ResponseWriter, r *http.Request) {
 	u := who(r)
-	list(w, r, s.Store.R, func(rows *sql.Rows) (g group, err error) { err = rows.Scan(&g.ID, &g.Name, &g.Count, &g.Mine); return }, `SELECT a.id, a.name, count(f.id), ? OR a.owner = ? FROM albums a LEFT JOIN album_files x ON x.album = a.id
+	list(w, r, s.Store.R, scanAlbum, `SELECT a.id, a.name, count(f.id), ? OR a.owner = ?, `+newest+` FROM albums a LEFT JOIN album_files x ON x.album = a.id
 		LEFT JOIN files f ON f.id = x.file AND `+shown+` GROUP BY a.id ORDER BY a.name COLLATE NOCASE`, u.Admin, u.ID)
 }
 
@@ -268,7 +289,7 @@ func (s *Server) trash(on bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if l, ok := s.ids(w, r); ok {
 			s.exec(w, r, q, l)
-			s.changed()
+			s.changed(unpack(l)...)
 		}
 	}
 }
@@ -319,7 +340,7 @@ func (s *Server) eraseAll(ctx context.Context, found []Item) (done, removed []in
 		return nil, nil, err
 	}
 	s.dropEdited(done)
-	s.changed()
+	s.changed(slices.Concat(done, removed)...)
 	return done, removed, nil
 }
 

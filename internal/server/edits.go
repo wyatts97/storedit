@@ -180,7 +180,11 @@ func (s *Server) show(ctx context.Context, l []choice) error {
 	if err != nil {
 		return err
 	}
-	s.changed()
+	ids := make([]int64, len(l))
+	for n, c := range l {
+		ids[n] = c.File
+	}
+	s.changed(ids...)
 	s.dropStopped(ctx)
 	s.learn(ctx)
 	for _, c := range again {
@@ -371,6 +375,87 @@ func (s *Server) pasteEdits(w http.ResponseWriter, r *http.Request) {
 	}
 	s.changed()
 	reply(w, map[string]any{"before": before})
+}
+
+// turnFiles turns many photos and videos by quarter turns clockwise, on top of their
+// other edits. Videos are made by the queue. The answer says what was shown before, for
+// undoing it, and how many videos have to be made.
+func (s *Server) turnFiles(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		IDs  []int64
+		Turn int
+	}
+	if !read(w, r, &in) {
+		return
+	}
+	if in.Turn < 1 || in.Turn > 3 {
+		refuse(w, problem("Files turn by one, two or three quarters."))
+		return
+	}
+	s.turning.Lock() // two quick turns add up
+	defer s.turning.Unlock()
+	ctx := context.WithoutCancel(r.Context())
+	l, err := collect(ctx, s.Store.R, scanItem, items+` WHERE f.kind IN (1, 2) AND f.gone = 0 AND f.id IN (SELECT value FROM json_each(?))`, pack(s.only(r, in.IDs, true)))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	before, videos := []choice{}, []choice{}
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		for _, i := range l {
+			if !s.canEdit(i) {
+				continue
+			}
+			e := s.recipe(i)
+			if i.Kind == meta.Video { // the last edit may still be waiting to be made
+				var body string
+				err := tx.QueryRow(`SELECT e.body FROM jobs j JOIN edits e ON e.id = j.edit WHERE j.kind = 'edit' AND j.file = ? AND j.error = '' ORDER BY j.id DESC`, i.ID).Scan(&body)
+				if err == nil {
+					e = edit.Recipe{}
+					err = json.Unmarshal([]byte(body), &e)
+				}
+				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return err
+				}
+			}
+			e = e.Turned(in.Turn)
+			id := int64(0)
+			if !e.Empty() {
+				if err := tx.QueryRow(insertEdit, i.ID, e.String(), who(r).Name).Scan(&id); err != nil {
+					return err
+				}
+			}
+			before = append(before, choice{i.ID, i.Edit})
+			if i.Kind == meta.Video {
+				videos = append(videos, choice{i.ID, id})
+				continue
+			}
+			if id > 0 {
+				ew, eh := e.Size(i.W, i.H)
+				if _, err := tx.Exec(`UPDATE edits SET w = ?, h = ? WHERE id = ?`, ew, eh, id); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.Exec(`UPDATE files SET edit = ? WHERE id = ?`, id, i.ID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err == nil { // this also puts the videos in the queue
+		err = s.show(ctx, videos)
+	}
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	making := 0
+	for _, v := range videos {
+		if v.Edit > 0 {
+			making++
+		}
+	}
+	reply(w, map[string]any{"before": before, "making": making})
 }
 
 // recipe is the edit that is shown.

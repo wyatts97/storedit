@@ -22,7 +22,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"storedit/internal/clip"
 	"storedit/internal/meta"
@@ -48,13 +47,15 @@ type Server struct {
 
 	going   sync.WaitGroup // requests, and what goes on after them
 	mu      sync.RWMutex
-	library pressed // rebuilt after each scan
+	library *listed // rebuilt after each scan
+	steps   []step  // how it became what it is, oldest first
 	last    scan.Result
 	checked time.Time // when that was
 	scanMu  sync.Mutex
 	busy    atomic.Bool
 	found   atomic.Int64 // files seen by the scan now running
 	stale   atomic.Bool  // the library changed since it was last put together. Set by changed
+	news    news         // which files that was about
 	making  sync.Mutex
 	filling atomic.Bool
 
@@ -69,6 +70,7 @@ type Server struct {
 	twins      duplicates
 	working    working
 	trying     sync.Mutex // one trial of compression at a time
+	turning    sync.Mutex // quarter turns are added one at a time
 	finishing  sync.Mutex // one edit is finalized at a time
 	learning   learning
 	copying    copying
@@ -83,19 +85,6 @@ type Server struct {
 	allTrash   kept[pressed]
 	allTags    kept[[]tagged] // the automatic ones
 	allShares  kept[[]share]
-}
-
-// Library is column-shaped: one array per field. For 50,000 files that is
-// several times smaller and faster to parse than an array of objects.
-type Library struct {
-	ID    []int64  `json:"id"`
-	Taken []int64  `json:"t"` // unix seconds, newest first
-	Ratio []int    `json:"r"` // width / height * 1000
-	Kind  []uint8  `json:"k"` // 1 photo, 2 video
-	Dur   []int64  `json:"d"` // tenths of a second
-	Dir   []int    `json:"f"` // index into Dirs
-	Ver   []int64  `json:"v"` // changes when the file does
-	Dirs  []string `json:"dirs"`
 }
 
 func (s *Server) Rescan(ctx context.Context) error {
@@ -168,76 +157,6 @@ func (s *Server) Prepare(ctx context.Context) {
 		log.Printf("made %d thumbnails in %v", n, time.Since(start).Round(time.Second))
 	}
 	s.seek(ctx, true) // from the thumbnails
-}
-
-func (s *Server) tag() string {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.library.etag
-}
-
-// Reload puts the library together again for the next visitor.
-func (s *Server) Reload(ctx context.Context) error {
-	s.making.Lock()
-	defer s.making.Unlock()
-	s.stale.Store(false)
-	b, err := s.build(ctx, shown)
-	if err != nil {
-		s.stale.Store(true)
-		return err
-	}
-	s.mu.Lock()
-	s.library = b
-	s.mu.Unlock()
-	return nil
-}
-
-func (s *Server) build(ctx context.Context, which string) (out pressed, err error) {
-	rows, err := s.Store.R.QueryContext(ctx, `SELECT f.id, f.root, f.taken, coalesce(e.w, f.w), coalesce(e.h, f.h), f.kind,
-		coalesce(nullif(e.dur, 0), f.dur), CASE WHEN f.locked > 0 THEN '' ELSE f.dir END, f.mtime, f.edit, f.locked FROM files f LEFT JOIN edits e ON e.id = f.edit WHERE `+which+` ORDER BY f.taken DESC, f.id DESC`)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	l := Library{ID: []int64{}, Taken: []int64{}, Ratio: []int{}, Kind: []uint8{}, Dur: []int64{}, Dir: []int{}, Ver: []int64{}, Dirs: []string{}}
-	seen := map[string]int{}
-	for rows.Next() {
-		var id, taken, dur, mtime, edit, locked int64
-		var w, h, root int
-		var kind uint8
-		var dir string
-		if err := rows.Scan(&id, &root, &taken, &w, &h, &kind, &dur, &dir, &mtime, &edit, &locked); err != nil {
-			return out, err
-		}
-		if locked == 0 {
-			dir = shownDir(root, dir)
-		}
-		ratio := 1500
-		if w > 0 && h > 0 {
-			ratio = min(max(w*1000/h, 300), 4000)
-		}
-		d, ok := seen[dir]
-		if !ok {
-			d = len(l.Dirs)
-			seen[dir] = d
-			l.Dirs = append(l.Dirs, dir)
-		}
-		l.ID, l.Taken, l.Ratio = append(l.ID, id), append(l.Taken, taken), append(l.Ratio, ratio)
-		l.Kind, l.Dur, l.Dir = append(l.Kind, kind), append(l.Dur, dur/100), append(l.Dir, d)
-		l.Ver = append(l.Ver, stamp(mtime, edit))
-	}
-	if err := rows.Err(); err != nil {
-		return out, err
-	}
-	// uint8 slices would become base64, so widen Kind on the way out.
-	kinds := make([]int, len(l.Kind))
-	for i, k := range l.Kind {
-		kinds[i] = int(k)
-	}
-	return press(struct {
-		Library
-		Kind []int `json:"k"`
-	}{l, kinds})
 }
 
 // shownDir puts uploads under a folder of their own.
@@ -340,6 +259,7 @@ func (s *Server) routes() map[string]http.HandlerFunc {
 		"GET /api/items/{id}/sheet":  m(s.sheet),
 		"POST /api/edits":            m(s.chooseEdits),
 		"POST /api/edits/paste":      m(s.pasteEdits),
+		"POST /api/edits/turn":       m(s.turnFiles),
 		"POST /api/join":             m(s.join),
 		"PATCH /api/items/{id}":      m(s.renameFile),
 		"PUT /api/items/{id}/note":   m(s.putNote),
@@ -568,19 +488,6 @@ func (s *Server) getTrash(w http.ResponseWriter, r *http.Request) {
 	b.send(w, r)
 }
 
-func (s *Server) getLibrary(w http.ResponseWriter, r *http.Request) {
-	if s.stale.Load() {
-		if err := s.Reload(context.WithoutCancel(r.Context())); err != nil {
-			fail(w, err)
-			return
-		}
-	}
-	s.mu.RLock()
-	b := s.library
-	s.mu.RUnlock()
-	b.send(w, r)
-}
-
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	layout, saveTo := "month", "data"
 	s.Store.R.QueryRowContext(r.Context(), `SELECT value FROM settings WHERE name = 'layout'`).Scan(&layout)
@@ -597,58 +504,6 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		"unreadable": s.last.Unreadable, "ms": s.last.Took.Milliseconds(), "scanning": s.busy.Load(), "found": s.found.Load(),
 		"convert": s.Clips.Ready(), "encoder": s.Clips.Engine().String(), "cards": s.Clips.Engine().Makes(), "paced": s.Clips.Engine().Paced(), "public": len(s.URLs) > 0,
 		"mode": map[bool]string{false: "sandboxed", true: "live"}[s.Live], "readOnly": s.ReadOnly, "saveTo": saveTo})
-}
-
-func (s *Server) search(w http.ResponseWriter, r *http.Request) {
-	ids, err := s.matching(r, `SELECT id, name || char(10) || label || char(10) || dir || char(10) || note FROM files
-		WHERE locked = 0 AND (name LIKE ?1 ESCAPE '\' OR label LIKE ?1 ESCAPE '\' OR dir LIKE ?1 ESCAPE '\' OR note LIKE ?1 ESCAPE '\')
-		UNION ALL SELECT x.file, t.name FROM tags t JOIN tag_files x ON x.tag = t.id WHERE t.name LIKE ?1 ESCAPE '\' AND x.file NOT IN `+inLocked)
-	if err != nil {
-		fail(w, err)
-		return
-	}
-	auto, err := s.withAutomatic(r.Context(), strings.TrimSpace(r.FormValue("q")))
-	if err != nil {
-		fail(w, err)
-		return
-	}
-	reply(w, append(ids, auto...))
-}
-
-// matching gives the files with q in the text that a query has for them. The query has ?1 for it.
-func (s *Server) matching(r *http.Request, query string) ([]int64, error) {
-	// The database knows å and Å only as two different letters. It takes any letter in
-	// the place of one like that, and what it finds is looked at again below.
-	want, plain := strings.ToLower(strings.TrimSpace(r.FormValue("q"))), true
-	like := []byte("%")
-	for _, c := range want {
-		switch {
-		case c >= utf8.RuneSelf:
-			like, plain = append(like, '_'), false
-		case c == '\\' || c == '%' || c == '_':
-			like = append(like, '\\', byte(c))
-		default:
-			like = append(like, byte(c))
-		}
-	}
-	rows, err := s.Store.R.QueryContext(r.Context(), query, string(append(like, '%')))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	ids, seen := []int64{}, map[int64]bool{}
-	for rows.Next() {
-		var id int64
-		var text sql.RawBytes
-		if err := rows.Scan(&id, &text); err != nil {
-			return nil, err
-		}
-		if !seen[id] && (plain || strings.Contains(strings.ToLower(string(text)), want)) {
-			seen[id] = true
-			ids = append(ids, id)
-		}
-	}
-	return ids, rows.Err()
 }
 
 type Item struct {

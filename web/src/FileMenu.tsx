@@ -1,10 +1,10 @@
 import { Menu } from "@ark-ui/react/menu";
 import { Portal } from "@ark-ui/react/portal";
-import { ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, ArrowsInSimpleIcon, ArrowsMergeIcon, CalendarBlankIcon, ClipboardTextIcon, CopySimpleIcon, DownloadSimpleIcon, EyeIcon, EyeSlashIcon, FilmStripIcon, FolderMinusIcon, FolderStarIcon, HeartStraightIcon, LinkIcon, ListChecksIcon, LockIcon, LockOpenIcon, PaintBrushIcon, PencilSimpleIcon, SlidersHorizontalIcon, TagIcon, TrashIcon } from "./icons.tsx";
+import { ArrowClockwiseIcon, ArrowCounterClockwiseIcon, ArrowsClockwiseIcon, ArrowsInSimpleIcon, ArrowsMergeIcon, CalendarBlankIcon, ClipboardTextIcon, CopySimpleIcon, DownloadSimpleIcon, EyeIcon, EyeSlashIcon, FilmStripIcon, FolderMinusIcon, FolderStarIcon, HeartStraightIcon, LinkIcon, ListChecksIcon, LockIcon, LockOpenIcon, PaintBrushIcon, PencilSimpleIcon, SlidersHorizontalIcon, TagIcon, TrashIcon } from "./icons.tsx";
 import { useEffect, useState, type ReactNode } from "react";
 import { files } from "./api.ts";
 
-export type Act = "open" | "edit" | "share" | "convert" | "compress" | "name" | "date" | "zip" | "favourite" | "album" | "tag" | "select" | "join" | "paste" | "take" | "trash" | "restore" | "erase" | "twins" | "lock" | "hide" | "unlock";
+export type Act = "open" | "edit" | "share" | "convert" | "compress" | "name" | "date" | "zip" | "favourite" | "album" | "tag" | "select" | "join" | "paste" | "left" | "right" | "take" | "trash" | "restore" | "erase" | "twins" | "lock" | "hide" | "unlock";
 
 export interface MenuFor {
   /** Goes up with every menu, so a new one never takes over the place of the last. */
@@ -50,6 +50,7 @@ export default function FileMenu({ n, ids, at, from, kinds, liked, trashed, apar
   const link = (value: string, icon: ReactNode, text: string, href: string, p: { download?: boolean; target?: string }) => (
     <Menu.Item key={value} value={value} className="item" asChild><a href={href} {...p}>{icon}<span>{text}</span></a></Menu.Item>
   );
+  const turns = clips || kinds.includes(1);
   const download = one ? link("download", <DownloadSimpleIcon />, "Download", `/api/file/${ids[0]}?download=1`, { download: true }) : item("zip", <DownloadSimpleIcon />, "Download");
   const groups: ReactNode[][] = trashed ? [
     [one && item("open", <EyeIcon />, "Open"), download],
@@ -61,6 +62,7 @@ export default function FileMenu({ n, ids, at, from, kinds, liked, trashed, apar
       studio && kinds.some((k) => k === 1) && link("design", <PaintBrushIcon />, "Use in a design", `#/design/new?media=${ids.filter((_, k) => kinds[k] === 1).join()}`, {}),
       pastes && item("paste", <ClipboardTextIcon />, "Paste edits")],
     [!apart && item("favourite", <HeartStraightIcon />, liked ? "Unfavourite" : "Favourite", "F"), !apart && item("album", <FolderStarIcon />, "Add to album"), !apart && item("tag", <TagIcon />, "Add tag"), item("date", <CalendarBlankIcon />, "Change date"),
+      turns && item("right", <ArrowClockwiseIcon />, "Turn right", "R"), turns && item("left", <ArrowCounterClockwiseIcon />, "Turn left", "Shift+R"),
       one && from.matches(".tile") && item("select", <ListChecksIcon />, "Select"), one && twin && item("twins", <CopySimpleIcon />, "Compare duplicates"), group && item("take", <FolderMinusIcon />, `Take out of ${group}`)],
     apart ? [item("unlock", <LockOpenIcon />, `Take out of ${apart}`), item("hide", <EyeSlashIcon />, apart === "locked album" ? "Move to private album" : "Move to another private album"), item("erase", <TrashIcon />, "Delete forever", "Del")]
       : [item("hide", <EyeSlashIcon />, "Move to private album"), item("lock", <LockIcon />, "Move to locked album"), item("trash", <TrashIcon />, "Move to trash", "Del")],

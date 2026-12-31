@@ -1,4 +1,20 @@
-import { back, look, type Box, type Recipe } from "./recipe.ts";
+import { apply, back, look, LOOK, place, type Box, type Recipe } from "./recipe.ts";
+
+/** Draws an edited photo, or a moment of a video. */
+export interface Painter {
+  /** Takes another picture of the same size, such as the next one of a video that plays. */
+  load(picture: Picture, still?: boolean): void;
+  /** view is the part of the turned picture to show; width and height are in real pixels. */
+  draw(r: Recipe, view: Box | undefined, width: number, height: number, plain: boolean): void;
+  close(): void;
+}
+type Picture = TexImageSource & CanvasImageSource;
+
+/** With the graphics card where the browser lets it, and otherwise without. w and h are the size of the picture, upright. */
+export function painter(canvas: HTMLCanvasElement, first: Picture, w: number, h: number): Painter {
+  const gl = canvas.getContext("webgl2", { antialias: false });
+  return gl ? new Paint(canvas, gl, first, w, h) : new Slow(canvas, first, w, h);
+}
 
 const vertex = `#version 300 es
 in vec2 at; out vec2 spot;
@@ -23,16 +39,48 @@ void main() {
   result = vec4(v.rgb * v.a, v.a);
 }`;
 
-/** Draws an edited photo, or a moment of a video, with the graphics card, fast enough to follow a slider. */
-export class Paint {
-  private gl: WebGL2RenderingContext;
+/** Without a graphics card. Enough for a photo, and slower with light and colour on a large screen. */
+class Slow implements Painter {
+  private pen: CanvasRenderingContext2D;
+  private picture!: CanvasImageSource;
+  constructor(private canvas: HTMLCanvasElement, first: Picture, private w: number, private h: number) {
+    const pen = canvas.getContext("2d", { willReadFrequently: true });
+    if (!pen) throw new Error("This browser could not draw the picture.");
+    this.pen = pen;
+    this.load(first);
+  }
+
+  load(picture: Picture) {
+    this.picture = picture;
+    if (!(picture instanceof HTMLCanvasElement)) return;
+    const c = document.createElement("canvas"); // whoever made that one empties it
+    c.width = picture.width;
+    c.height = picture.height;
+    c.getContext("2d")!.drawImage(picture, 0, 0);
+    this.picture = c;
+  }
+
+  draw(r: Recipe, view: Box | undefined, width: number, height: number, plain: boolean) {
+    const { canvas, pen, w, h } = this;
+    canvas.width = width; // this empties it too
+    canvas.height = height;
+    pen.imageSmoothingQuality = "high";
+    pen.setTransform(...place(r, w, h, view ?? r.crop ?? [0, 0, 1, 1], width, height));
+    pen.drawImage(this.picture, 0, 0, w, h);
+    if (plain || !width || !height || !LOOK.some((k) => r[k])) return;
+    const p = pen.getImageData(0, 0, width, height);
+    apply(look(r), p.data);
+    pen.putImageData(p, 0, 0);
+  }
+
+  close() { this.canvas.width = 0; }
+}
+
+/** With the graphics card, fast enough to follow a slider. */
+class Paint implements Painter {
   private set: (name: string) => WebGLUniformLocation | null;
   private of = "";
-  /** w and h are the size of the picture, upright. */
-  constructor(private canvas: HTMLCanvasElement, first: TexImageSource, private w: number, private h: number) {
-    const gl = canvas.getContext("webgl2", { antialias: false });
-    if (!gl) throw new Error("This browser has WebGL switched off, which light and colour need.");
-    this.gl = gl;
+  constructor(private canvas: HTMLCanvasElement, private gl: WebGL2RenderingContext, first: Picture, private w: number, private h: number) {
     const program = gl.createProgram();
     for (const [kind, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
       const s = gl.createShader(kind)!;
@@ -61,8 +109,7 @@ export class Paint {
     gl.uniform1i(this.set("table"), 1);
   }
 
-  /** Takes another picture of the same size, such as the next one of a video that plays. */
-  load(picture: TexImageSource, still = true) {
+  load(picture: Picture, still = true) {
     const { gl } = this;
     gl.activeTexture(gl.TEXTURE0);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, picture);
@@ -70,7 +117,6 @@ export class Paint {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, still ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
   }
 
-  /** view is the part of the turned picture to show; width and height are in real pixels. */
   draw(r: Recipe, view: Box | undefined, width: number, height: number, plain: boolean) {
     const { gl, canvas } = this;
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; gl.viewport(0, 0, width, height); }

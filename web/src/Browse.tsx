@@ -16,7 +16,7 @@ export default function Browse({ section, onClose, ...lists }: ListsProps & { se
         <Popover.Positioner>
           <Popover.Content className="float">
             <Popover.Title>{names[section]}</Popover.Title>
-            <List section={section} {...lists} onGo={(v) => { setOpen(false); lists.onGo(v); }} onLink={(x) => { setOpen(false); lists.onLink(x); }} onInlet={(x) => { setOpen(false); lists.onInlet(x); }} onPrivate={() => { setOpen(false); lists.onPrivate(); }} />
+            <List section={section} {...lists} onGo={(v) => { setOpen(false); lists.onGo(v); }} onLink={(x) => { setOpen(false); lists.onLink(x); }} onInlet={(x) => { setOpen(false); lists.onInlet(x); }} onPrivate={() => { setOpen(false); lists.onPrivate(); }} onAlbum={() => { setOpen(false); lists.onAlbum(); }} />
           </Popover.Content>
         </Popover.Positioner>
       </Portal>

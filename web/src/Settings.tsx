@@ -24,6 +24,7 @@ interface Props {
   user: User; status: Status | null; twins: Twins;
   onScanned: (s: Status) => void;
   onBackup: () => void;
+  onKeys: () => void;
   onReview: () => void;
   onTrashed: (ids: number[], left?: number) => void;
   onLook: () => void;
@@ -37,7 +38,7 @@ const looks: Record<Theme, string> = { dark: "Dark", light: "Light", device: "Sa
 let last: Page = "files"; // open again the next time
 
 /** A menu with the page it opens beside it. On a phone the page takes the menu's place. */
-export default function Settings({ user, status: was, twins, onScanned, onBackup, onReview, onTrashed, onLook, onAutomatic }: Props) {
+export default function Settings({ user, status: was, twins, onScanned, onBackup, onKeys, onReview, onTrashed, onLook, onAutomatic }: Props) {
   const [status, setStatus] = useState(was);
   const [page, setPage] = useState<Page | null>(null); // none: the menu on a phone, the last one elsewhere
   const [look, setLook] = useState<Theme>(theme);
@@ -90,7 +91,7 @@ export default function Settings({ user, status: was, twins, onScanned, onBackup
         </header>
         <div className="body settings" key={at}>
           {at === "account" ? <Account user={user} />
-            : at === "look" ? <Looks value={look} onChange={(v) => { setLook(v); setTheme(v); }} />
+            : at === "look" ? <><Looks value={look} onChange={(v) => { setLook(v); setTheme(v); }} />{matchMedia("(hover: hover)").matches && <Card><Row name="Keyboard shortcuts" hint="Press ? in the library to see them"><Button look="soft small" onClick={onKeys}>Show</Button></Row></Card>}</>
             : at === "backup" ? <BackupPage onBackup={onBackup} />
             : at === "files" ? <Files status={status} setStatus={setStatus} admin={admin} onScanned={onScanned} />
             : at === "tags" ? <AutomaticTags onChange={onAutomatic} />

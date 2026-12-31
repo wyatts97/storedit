@@ -24,7 +24,7 @@ func (s *Server) privateOf(ctx context.Context, id, owner int64) (int64, error) 
 }
 
 func (s *Server) privateAlbums(w http.ResponseWriter, r *http.Request) {
-	list(w, r, s.Store.R, scanGroup, `SELECT p.id, p.name, count(f.id) FROM private p LEFT JOIN files f ON f.locked = p.owner AND f.private = p.id
+	list(w, r, s.Store.R, scanAlbum, `SELECT p.id, p.name, count(f.id), 1, `+newest+` FROM private p LEFT JOIN files f ON f.locked = p.owner AND f.private = p.id
 		AND f.gone = 0 AND f.trashed = 0 AND f.hidden = ? AND f.kind < 3 WHERE p.owner = ? GROUP BY p.id ORDER BY p.name COLLATE NOCASE`, apartFrom, who(r).ID)
 }
 

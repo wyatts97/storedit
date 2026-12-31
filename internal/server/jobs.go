@@ -372,7 +372,7 @@ func (s *Server) perform(ctx context.Context, j job, on *lane) error {
 				if _, err := s.Store.W.ExecContext(ctx, `UPDATE files SET w = ?, h = ?, orient = 1, dur = ? WHERE id = ?`, c.W, c.H, int64(math.Round(c.Length*1000)), i.ID); err != nil {
 					return err
 				}
-				s.changed()
+				s.changed(i.ID)
 			}
 		}
 		return os.Rename(out, to)
@@ -431,14 +431,17 @@ func (s *Server) perform(ctx context.Context, j job, on *lane) error {
 	if err := os.Rename(out, to); err != nil {
 		return err
 	}
-	return s.tx(ctx, func(tx *sql.Tx) error { // what is shown must have its size on record
+	if err := s.tx(ctx, func(tx *sql.Tx) error { // what is shown must have its size on record
 		if _, err := tx.Exec(`UPDATE edits SET w = ?, h = ?, dur = ?, ext = ? WHERE id = ?`, c.W, c.H, int64(math.Round(c.Length*1000)), ext, j.Edit); err != nil {
 			return err
 		}
 		_, err := tx.Exec(`UPDATE files SET edit = ? WHERE id = ?`, j.Edit, j.File)
-		s.changed()
 		return err
-	})
+	}); err != nil {
+		return err
+	}
+	s.changed(j.File)
+	return nil
 }
 
 func (s *Server) keepVideo(ctx context.Context, tmp, dir, name string, from Item) error {

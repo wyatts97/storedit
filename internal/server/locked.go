@@ -325,7 +325,7 @@ func (s *Server) lockedSearch(w http.ResponseWriter, r *http.Request) {
 	var ids []int64
 	in, err := s.inside(w, r)
 	if err == nil {
-		ids, err = s.matching(r, `SELECT id, name || char(10) || label || char(10) || note FROM files f WHERE `+in+` AND (name LIKE ?1 ESCAPE '\' OR label LIKE ?1 ESCAPE '\' OR note LIKE ?1 ESCAPE '\')`)
+		ids, err = s.finding(r.Context(), r.FormValue("q"), `SELECT id, name || char(10) || label || char(10) || note FROM files f WHERE `+in+` AND (name LIKE ?1 ESCAPE '\' OR label LIKE ?1 ESCAPE '\' OR note LIKE ?1 ESCAPE '\')`, in, false)
 	}
 	if err != nil {
 		fail(w, err)
@@ -623,7 +623,7 @@ func (s *Server) settleOne(ctx context.Context, i Item) error {
 	if i.Root == store.Locked {
 		os.Remove(filepath.Dir(from)) // empty now
 	}
-	s.changed()
+	s.changed(i.ID)
 	return nil
 }
 

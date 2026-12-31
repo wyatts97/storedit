@@ -18,7 +18,7 @@ export default function PhoneBrowse({ what, more, onClose, ...lists }: ListsProp
       {what === "lists" ? (
         <>
           <Switch label="List" value={section} onChange={(v) => setSection(v as Section)} items={[["albums", "Albums"], ["folders", "Folders"], ["tags", "Tags"]]} />
-          <List section={section} {...lists} onGo={(v) => { setOpen(false); lists.onGo(v); }} onPrivate={then(lists.onPrivate)} />
+          <List section={section} {...lists} onGo={(v) => { setOpen(false); lists.onGo(v); }} onPrivate={then(lists.onPrivate)} onAlbum={then(lists.onAlbum)} />
         </>
       ) : what === "links" ? <><h2>Links</h2><List section="links" {...lists} onLink={(x) => { setOpen(false); lists.onLink(x); }} onInlet={(x) => { setOpen(false); lists.onInlet(x); }} /></> : (
         <div className="list">

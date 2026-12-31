@@ -5,7 +5,7 @@ import { listOf, toHash, toView } from "./place.ts";
 import { everything, newest } from "./sorting.ts";
 
 test("every view comes back from its address", () => {
-  const all: View[] = [{ at: "all" }, { at: "favourites" }, { at: "trash" }, { at: "locked" }, { at: "folder", folder: "Trips/100% sun #2/Åre?" }, { at: "automatic", name: "4K" }];
+  const all: View[] = [{ at: "all" }, { at: "shelf" }, { at: "favourites" }, { at: "trash" }, { at: "locked" }, { at: "folder", folder: "Trips/100% sun #2/Åre?" }, { at: "automatic", name: "4K" }];
   for (const v of all) assert.deepEqual(toView(toHash(v)), v);
   assert.deepEqual(toView(toHash({ at: "albums", id: 12, name: "Beach" })), { at: "albums", id: 12, name: "" });
   assert.deepEqual(toView(toHash({ at: "private", id: 3, name: "Gifts" })), { at: "private", id: 3, name: "" });

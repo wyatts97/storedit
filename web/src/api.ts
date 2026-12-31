@@ -1,3 +1,4 @@
+import { withChanges, type Changes } from "./changes.ts";
 import type { Recipe } from "./edit/recipe.ts";
 import type { Settings } from "./squeeze.ts";
 import type { Project as Timeline } from "./studio/project.ts";
@@ -37,7 +38,7 @@ export interface Details {
 }
 
 /** Mine says whether this person may delete it. */
-export interface Group { id: number; name: string; count: number; mine: boolean }
+export interface Group { id: number; name: string; count: number; mine: boolean; /** The newest file of an album, for its picture, and what belongs in v of its address. */ cover?: number; v?: number }
 /** Tags the server works out by itself. Left is how many videos it still has to read for them. */
 export interface Automatic { on: boolean; left: number; tags: { name: string; count: number }[] }
 export interface Version { id: number; by: string; made: number; recipe: Recipe }
@@ -177,12 +178,14 @@ export const api = {
   saveTo: (saveTo: SaveTo) => run("PUT", "/api/save-to", { saveTo }),
 
   library: async () => {
-    // index.html asks for this early. An answer from before signing in is thrown away.
-    const early = await fetch("/api/library").catch(() => null);
-    if (!early?.ok) return get<Library>("/api/library");
-    const tag = early.headers.get("ETag") ?? "";
-    if (held && tag && held.tag === tag) { void early.body?.cancel(); return held.lib; } // the same object, so nothing is drawn again
-    const lib = (await early.json()) as Library;
+    const had = held;
+    // index.html asks for the whole of it early. An answer from before signing in is thrown away.
+    let r = had ? null : await fetch("/api/library").catch(() => null);
+    if (!r?.ok) r = await call("GET", had ? `/api/library?since=${encodeURIComponent(had.tag)}` : "/api/library");
+    const got = (await r.json()) as Library | Changes, whole = "gone" in got ? null : got;
+    const tag = whole ? r.headers.get("ETag") ?? "" : (got as Changes).tag;
+    if (held && held.tag === tag) return held.lib; // the same object, so nothing is drawn again
+    const lib = whole ?? withChanges(had!.lib, got as Changes);
     held = tag ? { tag, lib } : null;
     return lib;
   },
@@ -226,6 +229,8 @@ export const api = {
   /** Makes the edited video the only file. The answer is the new file. */
   finalize: (id: number) => post<{ file: number }>(`/api/items/${id}/final`),
   choose: (set: Choice[]) => run("POST", "/api/edits", { set }),
+  /** Quarter turns clockwise. Making is how many videos the server has to make for it. */
+  turn: (ids: number[], turn: 1 | 2 | 3) => post<{ before: Choice[]; making: number }>("/api/edits/turn", { ids, turn }),
   paste: (ids: number[], look: Recipe) => post<{ before: Choice[] }>("/api/edits/paste", { ids, look }),
   join: (ids: number[]) => post<{ job: number }>("/api/join", { ids }),
   convert: (ids: number[], c: Conversion) => post<{ jobs: number }>("/api/convert", { ids, ...c }),
@@ -324,6 +329,12 @@ const near = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric",
 const thisYear = new Date().getFullYear();
 export const year = (t: number) => new Date(t * 1000).getUTCFullYear();
 export const dayHead = (t: number) => (year(t) === thisYear ? near : day).format(t * 1000);
+// On a phone the whole day does not fit beside how many there are.
+const [nearShort, dayShorter] = [undefined, "numeric" as const].map((year) => new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "long", year, timeZone: "UTC" }));
+export const dayHeadShort = (t: number) => (year(t) === thisYear ? nearShort : dayShorter).format(t * 1000);
+// Beside other days there is only room for the date.
+const [nearBeside, besides] = [undefined, "numeric" as const].map((year) => new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", year, timeZone: "UTC" }));
+export const dayBeside = (t: number) => (year(t) === thisYear ? nearBeside : besides).format(t * 1000);
 const brief = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 export const dayMark = (t: number) => (year(t) === thisYear ? brief : short).format(t * 1000);
 const month = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" });
