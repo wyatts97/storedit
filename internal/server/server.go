@@ -418,7 +418,7 @@ func (s *Server) site() http.Handler {
 }
 
 var texts = map[string]string{".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".html": "text/html; charset=utf-8",
-	".svg": "image/svg+xml", ".webmanifest": "application/manifest+json", ".wasm": "application/wasm"}
+	".svg": "image/svg+xml", ".webmanifest": "application/manifest+json", ".wasm": "application/wasm", ".txt": "text/plain; charset=utf-8"}
 
 // smaller sends a file of the app the way the build compressed it, if it did and the browser can read that.
 func (s *Server) smaller(w http.ResponseWriter, r *http.Request) bool {

@@ -94,6 +94,10 @@ func TestEdits(t *testing.T) {
 		{"faster", edit.Recipe{Speed: 2, Mute: true}, 5, 640, 360, 2, 4, same, false, true},
 		{"slower", edit.Recipe{Speed: 0.25, Parts: [][2]float64{{2, 4}}}, 8, 640, 360, 4, 3, same, false, false},
 	} {
+		near := 0.12
+		if x.name == "slower" && Old(tool.FFmpeg) {
+			near = 0.15 // it leaves out the last bit of sound
+		}
 		t.Run(x.name, func(t *testing.T) {
 			t.Parallel()
 			if Copies(x.r, src) != x.copied {
@@ -107,7 +111,7 @@ func TestEdits(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if math.Abs(c.Length-x.length) > 0.12 || c.W != x.w || c.H != x.h || c.Audio == x.mute || last < 0.9 {
+			if math.Abs(c.Length-x.length) > near || c.W != x.w || c.H != x.h || c.Audio == x.mute || last < 0.9 {
 				t.Errorf("got %.2f s, %d by %d, sound %v, progress %v", c.Length, c.W, c.H, c.Audio, last)
 			}
 			a, b := frame(t, tool, out, x.at), frame(t, tool, src, x.from)
@@ -295,4 +299,13 @@ func pqOf(v float64) float64 {
 	}
 	p := math.Pow(math.Pow(e, 1.2)/10, 0.1593017578125)
 	return math.Pow((0.8359375+18.8515625*p)/(1+18.6875*p), 78.84375)
+}
+
+func TestOld(t *testing.T) {
+	for says, want := range map[string]bool{"ffmpeg version 7.1.6-0+deb13u1 Copyright": true, "ffmpeg version 8.0.1 Copyright": true, "ffmpeg version 8.1.4 Copyright": false,
+		"ffmpeg version 9.1 Copyright": false, "ffmpeg version n8.0 Copyright": true, "ffmpeg version 10.0": false, "ffmpeg version N-118000-gabc": false, "": false} {
+		if older(says) != want {
+			t.Errorf("%q: old = %v", says, !want)
+		}
+	}
 }

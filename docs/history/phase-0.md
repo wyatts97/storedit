@@ -44,7 +44,7 @@ What made the difference: reading only the start of each file, saving 100 rows p
 
 1. **The studio needs https.** Browsers turn off video decoding, encoding and WebGPU on plain http, except on the same
    computer. The library works without it. People bring their own proxy for https; Storedit only needs to be told its public
-   address (see [Install](install.md#open-it-from-another-computer)).
+   address (see [Install](../install.md#open-it-from-another-computer)).
 2. **OpenReel reaches out to other sites**, for example to download ffmpeg on import. The server now forbids this for
    the studio, and ffmpeg is served from Storedit. AI and stock-media features that rely on outside sites will not work.
 3. **Files are downloaded whole before editing.** Reading them in pieces was tried: OpenReel got through the index, then

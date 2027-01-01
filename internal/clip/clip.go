@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,6 +37,25 @@ func Find() Tool {
 	t.FFprobe, _ = exec.LookPath("ffprobe")
 	return t
 }
+
+// Old says whether this ffmpeg is from before 8.1, which cannot join the tiles of a phone's HEIC photo and
+// misplaces the sound of some videos that do not start at 0. One that does not say its number is taken as new.
+func Old(ffmpeg string) bool {
+	b, err := exec.Command(ffmpeg, "-version").Output()
+	return err == nil && older(string(b))
+}
+
+func older(says string) bool {
+	m := numbered.FindStringSubmatch(says)
+	if m == nil {
+		return false
+	}
+	major, _ := strconv.Atoi(m[1])
+	minor, _ := strconv.Atoi(m[2])
+	return major < 8 || major == 8 && minor < 1
+}
+
+var numbered = regexp.MustCompile(`^ffmpeg version n?(\d+)\.(\d+)`)
 
 func (t Tool) Ready() bool { return t.FFmpeg != "" && t.FFprobe != "" }
 

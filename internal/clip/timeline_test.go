@@ -145,7 +145,11 @@ func finished(t *testing.T, tool Tool, p *Timeline, out string) {
 		t.Fatal(err)
 	}
 	c, err := tool.Probe(context.Background(), out)
-	if err != nil || c.W != 320 || c.H != 180 || !c.Audio || math.Abs(c.Length-4.5) > 0.02 {
+	off := 0.02
+	if Old(tool.FFmpeg) {
+		off = 0.07 // it leaves the last two frames out of the length it writes down. They are there, as is checked below
+	}
+	if err != nil || c.W != 320 || c.H != 180 || !c.Audio || math.Abs(c.Length-4.5) > off {
 		t.Fatalf("made %+v, %v", c, err)
 	}
 	raw, err := exec.Command(tool.FFmpeg, "-v", "error", "-i", "file:"+out, "-vf", "scale=in_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,format=rgb24", "-f", "rawvideo", "-").Output()

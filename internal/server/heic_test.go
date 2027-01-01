@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"storedit/internal/clip"
 	"storedit/internal/heiftest"
 	"storedit/internal/thumb"
 )
@@ -22,6 +23,9 @@ func TestHEIC(t *testing.T) {
 	ff, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("no ffmpeg")
+	}
+	if clip.Old(ff) {
+		t.Skip("needs ffmpeg 8.1: photos made of tiles are refused before that")
 	}
 	h, s, _ := start(t)
 	b, err := heiftest.Make(ff, t.TempDir(), heiftest.Picture{W: 64, H: 48, Turn: 1, Taken: "2021:02:03 04:05:06", Grid: true})

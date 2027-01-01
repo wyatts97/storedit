@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"storedit/internal/clip"
@@ -19,6 +20,8 @@ import (
 
 // heicFFmpeg draws HEIC photos: Go has no HEVC decoder of its own.
 var heicFFmpeg string
+
+var oldFFmpeg = sync.OnceValue(func() bool { return clip.Old(heicFFmpeg) })
 
 // decodeHEIC has ffmpeg draw a HEIC photo the way up it is shown, at w by h or within it.
 // ffmpeg joins the tiles that phones store a photo in, and turns it.
@@ -29,6 +32,9 @@ func decodeHEIC(path string, h meta.HEIF, w, ht int) (*image.RGBA, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	sw, sh, orient := h.Shown()
+	if (h.Grid != 0 || orient > 1) && oldFFmpeg() { // it would give a single tile, or the photo the wrong way round
+		return nil, errors.New("HEIC photos from phones need ffmpeg 8.1 or newer")
+	}
 	args := []string{"-v", "error", "-nostdin", "-i", "file:" + path, "-frames:v", "1"}
 	scale := "null"
 	if w < sw || ht < sh {
@@ -49,15 +55,7 @@ func decodeHEIC(path string, h meta.HEIF, w, ht int) (*image.RGBA, error) {
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("ffmpeg: %w: %s", err, bytes.TrimSpace(errb.Bytes()))
 	}
-	m, err := readPAM(&out)
-	if err != nil {
-		return nil, err
-	}
-	// An ffmpeg that does not turn HEIC photos gives one the wrong way round.
-	if orient > 1 && sw != sh && (m.Rect.Dx() > m.Rect.Dy()) != (sw > sh) {
-		m = turn(m, orient)
-	}
-	return m, nil
+	return readPAM(&out)
 }
 
 // readPAM reads the raw picture ffmpeg writes: a short text header, then the pixels.

@@ -31,7 +31,7 @@
 {{- end}}
 </head>
 <body{{if $one}} class="one"{{end}}>
-<header>{{template "mark"}}<b>Storedit</b>
+<header>{{template "mark"}}<b>Storedit</b>{{template "source"}}
 {{- if and $one .Originals}}{{range .Files}}<a class="btn" href="{{.Path}}/original" download>{{template "down"}}Download</a>{{end}}{{else if .Size}}<a class="btn" href="{{.Path}}/all/zip" download>{{template "down"}}<span>Download all<small>{{.Size}}</small></span></a>{{end}}</header>
 {{- if $one}}{{range .Files}}
 <main class="stage" style="--r:{{.W}}/{{.H}};--w:{{if .Video}}9999{{else}}{{.W}}{{end}}">

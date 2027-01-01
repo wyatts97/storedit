@@ -77,6 +77,9 @@ func TestPress(t *testing.T) {
 		{"see.png", see.Bytes(), Press{Format: "webp", Quality: 80}, w, false, false, 0},
 		{"see.png", see.Bytes(), Press{Format: "jpeg", Quality: 80}, w, false, false, 1},
 	} {
+		if x.name == "a.heic" && oldFFmpeg() {
+			continue // refused, as it is stored on its side
+		}
 		path := filepath.Join(dir, x.name)
 		os.WriteFile(path, x.in, 0o600)
 		out, err := m.Press(context.Background(), Source{Path: path, Kind: meta.Photo}, x.want)

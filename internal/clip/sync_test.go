@@ -104,6 +104,9 @@ func TestInStep(t *testing.T) {
 		{"does not start at 0", "a.mkv", "", h264("-output_ts_offset", "1.4"), "h264", 0.03},
 	} {
 		t.Run(src.name, func(t *testing.T) {
+			if src.name == "does not start at 0" && Old(tool.FFmpeg) {
+				t.Skip("needs ffmpeg 8.1: such an edit is refused before that")
+			}
 			t.Parallel()
 			p := clapper(t, tool, src.file, src.video, src.args...)
 			check := func(what, f string, flashes int) {

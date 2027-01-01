@@ -74,8 +74,10 @@ Every option below can be set under `environment` as `STOREDIT_` and its name, s
 
 ## Run it without Docker
 
-You need Go 1.27, Node 26 and ffmpeg, which includes ffprobe. Without ffmpeg the library runs, but videos have no
-thumbnails and cannot be edited, converted or shared.
+You need Go 1.27, Node 26 and ffmpeg 8.1 or newer, which includes ffprobe. Without ffmpeg the library runs, but videos have no
+thumbnails and cannot be edited, converted or shared. Many systems still come with an older one, such as Debian 13 with 7.1:
+`ffmpeg -version` shows yours. Storedit works with it, except that HEIC photos from phones are not shown and a few videos
+cannot be edited. The Docker image brings its own.
 
 ```
 cd web && npm ci && npm run build && cd ..

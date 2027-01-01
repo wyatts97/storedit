@@ -147,6 +147,8 @@ func run(ctx context.Context, media, data, uploads, backup, addr, urls, gpu, res
 	clips := clip.Find()
 	if !clips.Ready() {
 		log.Print("ffmpeg and ffprobe were not both found, so videos cannot be edited and may have no thumbnails")
+	} else if clip.Old(clips.FFmpeg) {
+		log.Print("This ffmpeg is older than 8.1: HEIC photos from phones are not shown, and some videos cannot be edited. The Docker image has a newer one")
 	}
 	s := &server.Server{Store: st, Thumbs: thumb.New(filepath.Join(data, "thumbs"), clips.FFmpeg), Clips: clips, Root: media,
 		Uploads: uploads, Backup: backup, Web: web.Files(), URLs: public, Life: ctx}

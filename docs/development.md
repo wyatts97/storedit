@@ -49,6 +49,17 @@ go test ./...
 cd web && npm test
 ```
 
+Some checks of HEIC photos and video sound need ffmpeg 8.1, and are skipped with an older one. To run them anyway, use the
+one in the Docker image, here for `internal/clip`; `internal/thumb` goes the same way:
+
+```
+CGO_ENABLED=0 go test -c -o /tmp/clip.test ./internal/clip
+docker run --rm -v /tmp/clip.test:/clip.test:ro -v "$PWD":/src:ro -w /src/internal/clip --entrypoint /clip.test storedit
+```
+
+The app lists the licences of everything in it at `/licences.txt`. The npm packages are collected by the build. After
+changing `go.mod`, run `go run ./cmd/licences > web/licences/go.txt`; a test fails until you do.
+
 A phone backing up and the server must agree on a file's sample, the SHA-256 of its first and last 64 KB:
 `web/src/sample.test.ts` and `TestSampleMatchesThePage` in `internal/server/backup_test.go` check the same files.
 

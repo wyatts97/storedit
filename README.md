@@ -1,24 +1,17 @@
+<h1 align="center">
+  <img src="docs/images/hero.webp" alt="Storedit: self-hosted photo and video library with editing built in. The library on a computer, and the photo editor on a phone. Built with Go, SQLite, FFmpeg, React, TypeScript, Vite, WebGL and Docker.">
+</h1>
+
 <div align="center">
 
-<img src="web/public/favicon.svg" width="112" height="112" alt="Storedit icon">
-
-# Storedit
-
-**Self-hosted photo and video library with editing built in.**
-
-Store your photos and videos, edit them, convert them, share them, and make videos and designs from them, all on your
-own server. One small container, with no separate database or machine learning service.
-
-![Go](https://img.shields.io/badge/Go-00ADD8?logo=go&logoColor=white)
-![React](https://img.shields.io/badge/React-149ECA?logo=react&logoColor=white)
-![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)
-![Docker](https://img.shields.io/badge/Docker-one%20container-2496ED?logo=docker&logoColor=white)
-[![Licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-d97757)](LICENSE)
-
-[Quick start](#quick-start) · [Features](#features) · [Compared](#compared-with-immich) ·
-[Tech stack](#tech-stack) · [Docs](docs)
+[Quick start](#quick-start) · [Features](#features) · [Good to know](#good-to-know) · [Compared](#compared-with-immich) ·
+[Docs](docs) · [Licence](#licence)
 
 </div>
+
+Storedit keeps your photos and videos on your own server, and lets you edit, convert and share them in the same place. It
+uses the folders you already have and never changes an original when you edit. It is one small container: no separate
+database, no machine learning service, and [16 MB of memory](docs/benchmarks.md) when idle in our test.
 
 ## Quick start
 
@@ -45,9 +38,25 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 
 ## Features
 
+- **A fast library.** Your folders as one timeline, with albums, tags, search, duplicates and phone backup.
+- **Editing that keeps the original.** Light, colour, filters, crops and turns for photos and videos. Cut a video in seconds
+  without losing quality.
+- **Converting and compressing** on your own graphics card or processor, and you see the saving before you start.
+- **Sharing by link,** with a password and an end date. Others can send you files by link too, without an account.
+- **A video studio and a design tool,** for videos with several tracks, and for posters, thumbnails and banners.
+- **Private where you want it.** Several accounts, passkeys, private albums, and a locked album behind a PIN.
+
+| Editing a photo | Looking at one |
+| --- | --- |
+| ![The photo editor, with sliders for light and colour beside the photo](docs/images/editor.webp) | ![An opened photo, with its details, albums and actions beside it](docs/images/viewer.webp) |
+
+<details>
+<summary><b>Everything it does</b></summary>
+
 **Library**
 - Uses your existing folders in place and picks up new files on its own
-- Fast grid, full-screen viewer, albums, tags, favourites, descriptions, search and trash
+- Fast grid, full-screen viewer, albums, tags, favourites, descriptions and trash
+- Search by any words in names, folders, descriptions and tags, and by dates such as `march 2021`
 - Sort by date, size, length, type or name, and filter by date, size, length and type, to find your biggest files at once
 - Automatic tags, if you turn them on: 4K, 1080p, HDR, Edited, Finalized, Compressed
 - Finds duplicates by itself, identical or only looking the same, and compares them side by side
@@ -88,6 +97,17 @@ For access from outside your network, put it behind your own https proxy (Caddy,
 **Moving from Immich**
 - Copies every photo and video with albums, tags, descriptions, favourites, archive and trash. See
   [Coming from Immich](docs/guide.md#coming-from-immich)
+
+</details>
+
+## Good to know
+
+- **Storedit is new.** Keep a copy of your photos somewhere else, as you should with any library. It can
+  [make one itself](docs/guide.md#back-up-the-library).
+- **Use https outside your home.** Storedit speaks plain http and expects your own proxy in front of it.
+- **The locked album hides files, it does not encrypt them.** Whoever runs the server can still read them.
+- **NVIDIA cards have not been tried** on real hardware yet. AMD and Intel graphics, and plain processors, have.
+- **There is no phone app.** The web app installs on the home screen, and backs up while it is open.
 
 ## Compared with Immich
 
@@ -133,14 +153,19 @@ Pick Storedit for a fast library you also edit, convert and share from.
 - [Benchmarks](docs/benchmarks.md): how the comparison above was measured
 - [Development](docs/development.md): the code, the interface and the tests
 
+## Security
+
+Found a way to get at photos you should not see? Please [report it privately](SECURITY.md), not in an issue.
+
 ## Licence
 
 [AGPL-3.0](LICENSE). You can use, change and share Storedit. If you run a changed version for other people over a
 network, you must offer them its source code.
 
-`internal/jpegscale` is adapted from Go's JPEG decoder and keeps its BSD licence. The icons in `web/src/icons.tsx` are
+Every library, font and icon in Storedit is listed with its licence at `/licences.txt` in the app. `internal/jpegscale` is adapted from Go's JPEG decoder and keeps its BSD licence. The icons in `web/src/icons.tsx` are
 from [Phosphor](https://phosphoricons.com), under the MIT licence.
 The player is [Video.js](https://videojs.org) (Apache-2.0), and [Mediabunny](https://mediabunny.dev) (MPL-2.0) repacks files for it.
 Backgrounds are removed by [BiRefNet lite](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX) (MIT), which the server
 downloads when it is first used, with [Transformers.js](https://github.com/huggingface/transformers.js) (Apache-2.0) and
 [ONNX Runtime](https://onnxruntime.ai) (MIT).
+The photos in the screenshots are in the public domain: [where they come from](docs/images/CREDITS.md).

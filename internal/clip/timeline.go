@@ -465,8 +465,8 @@ func (t *Timeline) shot(a, b int, known map[string]Clip, dir string) (s shot, er
 // read opens a clip from a frame on, with one picture for every frame of the timeline.
 func (t *Timeline) read(c span, from, frames int, known map[string]Clip) (in []string, stream string, v []string) {
 	fps := float64(t.FPS)
-	if c.Kind != "video" { // read and changed once, then held by tpad
-		return []string{"-i", "file:" + c.Path}, "v:0", []string{"setpts=0", fmt.Sprintf("fps=%d", t.FPS), "trim=end_frame=1"}
+	if c.Kind != "video" { // read and changed once, then held by tpad. Before ffmpeg 9, fps gives nothing for one that lasts no time
+		return []string{"-i", "file:" + c.Path}, "v:0", []string{fmt.Sprintf("fps=%d", t.FPS), "trim=end_frame=1", "setpts=0"}
 	}
 	k := known[c.Path]
 	at := c.From + float64(from-c.At)/fps*c.Speed

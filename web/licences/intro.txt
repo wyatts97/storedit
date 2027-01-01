@@ -1,0 +1,12 @@
+Storedit is free software under the GNU Affero General Public License, version 3.
+Its source code is at https://github.com/wyatts97/storedit
+
+It contains the work of others, whose licences follow. Each is used as its authors published it,
+unless the text says it was adapted.
+
+The Docker image also holds separate programs, which are not part of Storedit and are not changed:
+ffmpeg, which is under the GNU General Public License as it is built there, the libraries it uses, and
+drivers for graphics cards. They come from Alpine Linux, or from Debian in the image for NVIDIA cards.
+Their source code and licences are at https://gitlab.alpinelinux.org/alpine/aports and
+https://sources.debian.org
+

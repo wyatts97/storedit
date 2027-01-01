@@ -9,7 +9,7 @@ import { Rules } from "./Convert.tsx";
 import { DuplicateSettings } from "./Duplicates.tsx";
 import { PasswordField, TextField } from "./fields.tsx";
 import { Fold, useAction } from "./forms.tsx";
-import { ArrowsClockwiseIcon, CaretLeftIcon, CaretRightIcon, CheckIcon, CopyIcon, DownloadSimpleIcon, HardDrivesIcon, ImagesIcon, LockIcon, MoonIcon, PencilSimpleIcon, TagIcon, UploadSimpleIcon, UserIcon, UsersIcon } from "./icons.tsx";
+import { InfoIcon, ArrowsClockwiseIcon, CaretLeftIcon, CaretRightIcon, CheckIcon, CopyIcon, DownloadSimpleIcon, HardDrivesIcon, ImagesIcon, LockIcon, MoonIcon, PencilSimpleIcon, TagIcon, UploadSimpleIcon, UserIcon, UsersIcon } from "./icons.tsx";
 import { LibraryBackup, moment } from "./LibraryBackup.tsx";
 import { Pin } from "./Locked.tsx";
 import { look as lookLocked, useVault } from "./locked.ts";
@@ -17,6 +17,7 @@ import { addPasskey, passkeysWork } from "./passkeys.ts";
 import { lastRun, type Run } from "./saved.ts";
 import { Card, Row } from "./Rows.tsx";
 import { StorageBars } from "./Storage.tsx";
+import { SOURCE } from "./source.ts";
 import { Switch } from "./Switch.tsx";
 import { Button, Lost, say, setTheme, theme, Tip, type Theme } from "./ui.tsx";
 
@@ -31,9 +32,9 @@ interface Props {
   onAutomatic: () => void;
 }
 
-type Page = "account" | "look" | "backup" | "files" | "tags" | "twins" | "convert" | "people" | "mirror" | "import";
-const names: Record<Page, string> = { account: "Account", look: "Look", backup: "Back up", files: "Files and folders", tags: "Automatic tags", twins: "Duplicates", convert: "Converting", people: "People", mirror: "Library backup", import: "Import from Immich" };
-const icons: Record<Page, FC<SVGProps<SVGSVGElement>>> = { account: UserIcon, look: MoonIcon, backup: UploadSimpleIcon, files: ImagesIcon, tags: TagIcon, twins: CopyIcon, convert: ArrowsClockwiseIcon, people: UsersIcon, mirror: HardDrivesIcon, import: DownloadSimpleIcon };
+type Page = "account" | "look" | "backup" | "files" | "tags" | "twins" | "convert" | "people" | "mirror" | "import" | "about";
+const names: Record<Page, string> = { account: "Account", look: "Look", backup: "Back up", files: "Files and folders", tags: "Automatic tags", twins: "Duplicates", convert: "Converting", people: "People", mirror: "Library backup", import: "Import from Immich", about: "About" };
+const icons: Record<Page, FC<SVGProps<SVGSVGElement>>> = { account: UserIcon, look: MoonIcon, backup: UploadSimpleIcon, files: ImagesIcon, tags: TagIcon, twins: CopyIcon, convert: ArrowsClockwiseIcon, people: UsersIcon, mirror: HardDrivesIcon, import: DownloadSimpleIcon, about: InfoIcon };
 const looks: Record<Theme, string> = { dark: "Dark", light: "Light", device: "Same as device" };
 let last: Page = "files"; // open again the next time
 
@@ -78,7 +79,7 @@ export default function Settings({ user, status: was, twins, onScanned, onBackup
         <Dialog.Title>Settings</Dialog.Title>
         <h3>You</h3>
         <div>{item("account")}</div>
-        <div>{item("look", looks[look])}{item("backup")}</div>
+        <div>{item("look", looks[look])}{item("backup")}{item("about")}</div>
         <h3>Library</h3>
         <div>{item("files", status ? status.files.toLocaleString("en") : "")}{admin && item("tags", more.tags)}{item("twins", twins.groups.length ? twins.groups.length.toLocaleString("en") : "", true)}</div>
         {admin && <><h3>Server</h3><div>{item("convert", more.convert)}{item("people", more.people)}{item("mirror", more.mirror)}{item("import")}</div></>}
@@ -98,6 +99,7 @@ export default function Settings({ user, status: was, twins, onScanned, onBackup
             : at === "twins" ? <DuplicateSettings twins={twins} onReview={onReview} onTrashed={onTrashed} onLook={onLook} />
             : at === "convert" ? <Converting status={status} />
             : at === "people" ? <People user={user} />
+            : at === "about" ? <About />
             : at === "mirror" ? <LibraryBackup />
             : <FromImmich onDone={() => void api.status().then((s) => { setStatus(s); onScanned(s); }, () => {})} />}
         </div>
@@ -275,6 +277,13 @@ function Looks({ value, onChange }: { value: Theme; onChange: (t: Theme) => void
     </div>
   );
 }
+
+const About = () => (
+  <Card>
+    <Row name="Source code" hint="Storedit is free software, under the AGPL-3.0 licence"><Button asChild look="soft small"><a href={SOURCE} target="_blank" rel="noreferrer">Open</a></Button></Row>
+    <Row name="Made with the work of others" hint="Everything Storedit uses, with its licences"><Button asChild look="soft small"><a href="/licences.txt" target="_blank">Read</a></Button></Row>
+  </Card>
+);
 
 function BackupPage({ onBackup }: { onBackup: () => void }) {
   const [was, setWas] = useState<Run>();

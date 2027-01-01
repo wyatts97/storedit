@@ -18,6 +18,9 @@ import (
 // A JPEG made of an HDR HEIC says where it is brighter, at the same places as the photo.
 func TestHDRPhotos(t *testing.T) {
 	m, dir := heicMaker(t)
+	if oldFFmpeg() {
+		t.Skip("needs ffmpeg 8.1: such photos are refused before that")
+	}
 	id := int64(0)
 	for _, kind := range []string{"apple", "iso", ""} {
 		for turn := range 2 {

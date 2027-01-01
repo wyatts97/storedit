@@ -5,6 +5,7 @@
 !web
 !go.mod
 !go.sum
+!LICENSE
 web/node_modules
 web/dist
 **/*.exe

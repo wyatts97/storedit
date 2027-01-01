@@ -57,7 +57,7 @@ case. Thumbnail decoding is faster because photos are now read at an eighth, a q
 - HEIC photos from iPhones are not supported. iPhones usually turn them into JPEG when uploading from the browser.
 - Finished studio videos are still sent in one request, so Cloudflare's 100 MB limit applies to them, but not to uploads.
 - Not tried on a real phone, a real NAS, Firefox or Safari. Phone screens were checked at phone size in a desktop browser.
-- The sample proxy settings, now in [Install](install.md#open-it-from-another-computer), have not been run in Caddy, nginx or cloudflared.
+- The sample proxy settings, now in [Install](../install.md#open-it-from-another-computer), have not been run in Caddy, nginx or cloudflared.
 
 ## The new look, 20 December 2026
 

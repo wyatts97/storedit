@@ -4,7 +4,7 @@ Built and checked on 22 December 2026 on Windows 11, in the Claude app's browser
 on a real phone: see [Not tested](#not-tested).
 
 The goal was "lock a few photos with a PIN, and no other account can tell they are there". How to use it is in the
-[guide](guide.md#locked-album).
+[guide](../guide.md#locked-album).
 
 ## The choices
 

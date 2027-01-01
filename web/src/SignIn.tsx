@@ -3,6 +3,7 @@ import { api, type User } from "./api.ts";
 import { PasswordField, TextField } from "./fields.tsx";
 import { KeyIcon } from "./icons.tsx";
 import { passkeysWork, signInWithPasskey } from "./passkeys.ts";
+import { SOURCE } from "./source.ts";
 import { Button, Mark } from "./ui.tsx";
 
 /** Signing in, or making the first account. */
@@ -42,6 +43,7 @@ export default function SignIn({ setup, passkeys, onDone }: { setup: boolean; /*
           <Button type="submit" look="solid" busy={busy}>{setup ? "Create account" : "Sign in"}</Button>
           {!setup && passkeys && passkeysWork() && <Button look="soft" disabled={busy} onClick={() => void withPasskey()}><KeyIcon />Sign in with a passkey</Button>}
         </div>
+        <a className="source" href={SOURCE} target="_blank" rel="noreferrer">Source code</a>
       </form>
     </main>
   );

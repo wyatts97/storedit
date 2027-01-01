@@ -32,6 +32,9 @@ func heicMaker(t *testing.T) (*Maker, string) {
 // out the way up a JPEG with the same EXIF orientation does.
 func TestHEIC(t *testing.T) {
 	m, dir := heicMaker(t)
+	if oldFFmpeg() {
+		t.Skip("needs ffmpeg 8.1: such photos are refused before that")
+	}
 	for q := range 4 {
 		for mirror := range 3 {
 			p := heiftest.Picture{W: 64, H: 48, Turn: q, Mirror: mirror, Taken: "2024:05:06 07:08:09", Grid: (q+mirror)%2 == 1}

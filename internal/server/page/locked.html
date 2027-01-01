@@ -14,6 +14,7 @@
 <label>Password<input type="password" name="password" required autofocus autocomplete="off"{{if .Wrong}} aria-invalid="true" aria-describedby="wrong"{{end}}></label>
 {{if .Wrong}}<p id="wrong" class="wrong" role="alert">{{.Wrong}}</p>{{end}}
 <button class="btn solid">Open</button>
+{{template "source"}}
 </form>
 </body>
 </html>

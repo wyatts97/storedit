@@ -23,6 +23,9 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /storedit ./cmd/storedi
 FROM debian:trixie-slim AS nvidia
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates tzdata wget && rm -rf /var/lib/apt/lists/*
 COPY --from=app /storedit /usr/local/bin/storedit
+COPY LICENSE /usr/share/licenses/storedit/
+COPY --from=web /src/web/dist/licences.txt /usr/share/licenses/storedit/
+LABEL org.opencontainers.image.source=https://github.com/wyatts97/storedit org.opencontainers.image.licenses=AGPL-3.0-only
 ENV STOREDIT_ADDR=0.0.0.0:8420 STOREDIT_MEDIA=/media STOREDIT_DATA=/data STOREDIT_USER=1000:1000
 ENV NVIDIA_VISIBLE_DEVICES=all NVIDIA_DRIVER_CAPABILITIES=compute,video,utility
 EXPOSE 8420
@@ -42,6 +45,9 @@ RUN set -e; add=ffmpeg; \
   esac; done; \
   apk add --no-cache $add
 COPY --from=app /storedit /usr/local/bin/storedit
+COPY LICENSE /usr/share/licenses/storedit/
+COPY --from=web /src/web/dist/licences.txt /usr/share/licenses/storedit/
+LABEL org.opencontainers.image.source=https://github.com/wyatts97/storedit org.opencontainers.image.licenses=AGPL-3.0-only
 ENV STOREDIT_ADDR=0.0.0.0:8420 STOREDIT_MEDIA=/media STOREDIT_DATA=/data STOREDIT_USER=1000:1000
 EXPOSE 8420
 VOLUME /data
