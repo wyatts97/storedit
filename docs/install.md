@@ -31,10 +31,11 @@ never overwrite an original in either mode.
 
 ## Run it with Docker
 
-You need Docker with Compose, and this folder. Copy the example settings:
+You need Docker with Compose, on a 64-bit Intel, AMD or ARM computer. Make a folder for Storedit and get its settings:
 
 ```
-cp compose.example.yaml compose.yaml
+mkdir storedit && cd storedit
+curl -fLO https://github.com/wyatts97/storedit/releases/latest/download/compose.yaml
 ```
 
 Open `compose.yaml`, put in your media folder, then:
@@ -44,33 +45,44 @@ docker compose up -d
 docker compose logs storedit
 ```
 
-The log has a link for creating your account. Put your server's address in place of `ADDRESS-OF-THIS-SERVER`. To update,
-get the new version of this folder and run `docker compose up -d --build`. Your `compose.yaml` is left as it is; new
-settings are in `compose.example.yaml`.
+The log has a link for creating your account. Put your server's address in place of `ADDRESS-OF-THIS-SERVER`.
 
-If you installed Storedit when `compose.yaml` was still part of it, keep yours aside for the first update:
+To update:
 
 ```
-cp compose.yaml my-compose.yaml
-git checkout compose.yaml
-git pull
-mv my-compose.yaml compose.yaml
+docker compose pull
+docker compose up -d
 ```
 
-It is one container. The image is about 162 MB compressed and 427 MB on disk, or 65 MB compressed without graphics
-drivers. The choices are in `compose.yaml`:
+The [changelog](../CHANGELOG.md) says what is new. `:1` in `compose.yaml` follows every version that starts with 1. Write a
+whole one, such as `:1.0.0`, to stay on it. **Settings > About** shows which one runs.
+
+It is one container. The image is about 162 MB compressed and 427 MB on disk. The choices are in `compose.yaml`:
 
 - **Graphics card.** Storedit tries an AMD or Intel card when it starts, and uses the processor if it does not work.
-  **Settings > Converting** shows which one it is. `GPU: amd` or `GPU: intel` leaves out the other driver, and `none` leaves out both.
-  Remove the `devices` lines if the computer has no `/dev/dri`.
+  **Settings > Converting** shows which one it is. Remove the `devices` lines if the computer has no `/dev/dri`.
 - **NVIDIA card.** Install the NVIDIA driver, 530.41.03 or newer, and the [NVIDIA Container
   Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) on the computer. In
-  `compose.yaml`, take the `#` off `target: nvidia` and `gpus: all`, and remove the `devices` lines. This image is built on
-  Debian. It has not been tried on a real card yet, so look at **Settings > Converting** after the first start.
+  `compose.yaml`, use the image that ends in `-nvidia`, take the `#` off `gpus: all`, and remove the `devices` lines. This
+  image is built on Debian. It has not been tried on a real card yet, so look at **Settings > Converting** after the first
+  start.
 - **Who owns the files.** The container gives up root as soon as it starts, and runs as `STOREDIT_USER`. That user needs to
   be able to read your media folder, and to write to it in live mode.
 
 Every option below can be set under `environment` as `STOREDIT_` and its name, such as `STOREDIT_EVERY: 15m`.
+
+### Build the image yourself
+
+Get the source code, and use the example settings in it:
+
+```
+git clone https://github.com/wyatts97/storedit && cd storedit
+cp compose.example.yaml compose.yaml
+```
+
+In `compose.yaml`, put a `#` before `image` and take it off the lines under `build`. `GPU: amd` or `GPU: intel` leaves out the
+other driver, and `none` leaves out both, for an image of 65 MB compressed. Start it with `docker compose up -d --build`, and
+update with `git pull` and the same command.
 
 ## Run it without Docker
 

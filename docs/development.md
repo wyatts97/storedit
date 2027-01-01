@@ -60,6 +60,20 @@ docker run --rm -v /tmp/clip.test:/clip.test:ro -v "$PWD":/src:ro -w /src/intern
 The app lists the licences of everything in it at `/licences.txt`. The npm packages are collected by the build. After
 changing `go.mod`, run `go run ./cmd/licences > web/licences/go.txt`; a test fails until you do.
 
+GitHub runs all of this for every push and pull request (`.github/workflows/test.yml`), with the ffmpeg of the image.
+
+## Make a release
+
+1. In `CHANGELOG.md`, give what is under "Not released yet" a heading with the version and the day, such as
+   `## 1.2.3 (5 March 2027)`, and start a new empty "Not released yet" above it.
+2. Commit and push that, then `git tag v1.2.3 && git push origin v1.2.3`.
+
+`.github/workflows/release.yml` runs the tests, publishes the images to `ghcr.io/wyatts97/storedit` and makes the release from the
+changelog. Nothing is published if a test fails. A new first number means that people have to do something when they update, and
+they get it only after changing it in `compose.yaml`.
+
+## What has to agree
+
 A phone backing up and the server must agree on a file's sample, the SHA-256 of its first and last 64 KB:
 `web/src/sample.test.ts` and `TestSampleMatchesThePage` in `internal/server/backup_test.go` check the same files.
 

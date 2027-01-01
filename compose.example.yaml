@@ -1,14 +1,15 @@
-# Storedit. Copy this file to compose.yaml:      cp compose.example.yaml compose.yaml
-# Set your media folder in the copy, then:       docker compose up -d
+# Storedit. Save this file as compose.yaml, and set your media folder in it.
+# Then start it with:                            docker compose up -d
 # The link for creating your account is in:      docker compose logs storedit
 services:
   storedit:
-    image: storedit
-    build:
-      context: .
-      args:
-        GPU: amd intel # drivers to include: amd, intel, both, or none
-      # target: nvidia # for an NVIDIA card, together with "gpus: all" below
+    image: ghcr.io/wyatts97/storedit:1 # for an NVIDIA card: ghcr.io/wyatts97/storedit:1-nvidia, and "gpus: all" below
+    # To build it yourself from the source code, take the # off these and put one before "image" above:
+    # build:
+    #   context: .
+    #   args:
+    #     GPU: amd intel # drivers to include: amd, intel, both, or none
+    #   target: storedit # or nvidia
     restart: unless-stopped
     ports:
       - "8420:8420"

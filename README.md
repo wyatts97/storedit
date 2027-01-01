@@ -15,11 +15,11 @@ database, no machine learning service, and [16 MB of memory](docs/benchmarks.md)
 
 ## Quick start
 
-You need Docker with Compose.
+You need Docker with Compose, on a 64-bit Intel, AMD or ARM computer.
 
 ```sh
-git clone https://github.com/wyatts97/storedit && cd storedit
-cp compose.example.yaml compose.yaml
+mkdir storedit && cd storedit
+curl -fLO https://github.com/wyatts97/storedit/releases/latest/download/compose.yaml
 # edit compose.yaml: replace /path/to/your/media with your photos folder
 docker compose up -d
 docker compose logs storedit   # shows the link to create your account
@@ -140,7 +140,6 @@ Pick Storedit for a fast library you also edit, convert and share from.
 ## Roadmap
 
 - On this day, and a slideshow
-- A ready-made Docker image, so that nobody has to build it
 - Design templates, brand colours, fonts and logos, and one design resized to many formats
 - Phone app with automatic backup
 - Optional local AI for captions

@@ -99,7 +99,7 @@ export default function Settings({ user, status: was, twins, onScanned, onBackup
             : at === "twins" ? <DuplicateSettings twins={twins} onReview={onReview} onTrashed={onTrashed} onLook={onLook} />
             : at === "convert" ? <Converting status={status} />
             : at === "people" ? <People user={user} />
-            : at === "about" ? <About />
+            : at === "about" ? <About status={status} />
             : at === "mirror" ? <LibraryBackup />
             : <FromImmich onDone={() => void api.status().then((s) => { setStatus(s); onScanned(s); }, () => {})} />}
         </div>
@@ -278,8 +278,9 @@ function Looks({ value, onChange }: { value: Theme; onChange: (t: Theme) => void
   );
 }
 
-const About = () => (
+const About = ({ status }: { status?: Status | null }) => (
   <Card>
+    <Row name={`Version ${status?.version ?? ""}`.trim()} hint={status?.version === "" ? "Built from the source code, not from a release" : "What changed in each version"}><Button asChild look="soft small"><a href={`${SOURCE}/blob/main/CHANGELOG.md`} target="_blank" rel="noreferrer">Open</a></Button></Row>
     <Row name="Source code" hint="Storedit is free software, under the AGPL-3.0 licence"><Button asChild look="soft small"><a href={SOURCE} target="_blank" rel="noreferrer">Open</a></Button></Row>
     <Row name="Made with the work of others" hint="Everything Storedit uses, with its licences"><Button asChild look="soft small"><a href="/licences.txt" target="_blank">Read</a></Button></Row>
   </Card>

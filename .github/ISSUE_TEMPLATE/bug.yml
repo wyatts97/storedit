@@ -28,7 +28,7 @@ body:
     id: version
     attributes:
       label: Which version?
-      description: The version, or what `git log -1 --format=%h` shows in your storedit folder.
+      description: Settings > About shows it. If you built it yourself, what `git log -1 --format=%h` shows.
     validations:
       required: true
   - type: dropdown

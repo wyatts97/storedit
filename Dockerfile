@@ -1,14 +1,14 @@
 # Storedit in one small container: the app, ffmpeg and the drivers for your graphics card.
 # The choices are in compose.example.yaml.
 
-FROM node:26-alpine AS web
+FROM --platform=$BUILDPLATFORM node:26-alpine AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web ./
 RUN npm run build
 
-FROM golang:1.27-alpine AS app
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS app
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -16,7 +16,8 @@ COPY cmd cmd
 COPY internal internal
 COPY web/*.go web/
 COPY --from=web /src/web/dist web/dist
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /storedit ./cmd/storedit
+ARG TARGETOS TARGETARCH VERSION=""
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w -X main.version=$VERSION" -o /storedit ./cmd/storedit
 
 # For NVIDIA cards, with "target: nvidia". Their drivers come from the computer it runs on,
 # and only work on a system like Debian. Debian 13 (trixie) has ffmpeg 7.1, which cannot read the
@@ -35,7 +36,7 @@ HEALTHCHECK --interval=1m --timeout=5s --start-period=30s --start-interval=2s CM
 ENTRYPOINT ["storedit"]
 
 # For all others. This one is made when no target is asked for.
-FROM alpine:3.25
+FROM alpine:3.25 AS storedit
 ARG GPU="amd intel"
 RUN set -e; add=ffmpeg; \
   for g in $GPU; do case "$g" in \

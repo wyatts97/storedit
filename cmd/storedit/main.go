@@ -24,6 +24,9 @@ import (
 	"storedit/web"
 )
 
+// version is set when a release is built, and empty otherwise.
+var version string
+
 func main() {
 	media := flag.String("media", "", "folder with your photos and videos")
 	mode := flag.String("mode", "sandboxed", "sandboxed: the media folder is never changed; live: deleting and renaming change the files there too, and new files are put there")
@@ -151,7 +154,7 @@ func run(ctx context.Context, media, data, uploads, backup, addr, urls, gpu, res
 		log.Print("This ffmpeg is older than 8.1: HEIC photos from phones are not shown, and some videos cannot be edited. The Docker image has a newer one")
 	}
 	s := &server.Server{Store: st, Thumbs: thumb.New(filepath.Join(data, "thumbs"), clips.FFmpeg), Clips: clips, Root: media,
-		Uploads: uploads, Backup: backup, Web: web.Files(), URLs: public, Life: ctx}
+		Uploads: uploads, Backup: backup, Web: web.Files(), URLs: public, Life: ctx, Version: version}
 	if mode == "live" {
 		if f, err := os.CreateTemp(media, ".storedit-try-*"); err != nil {
 			s.ReadOnly = true
@@ -215,7 +218,7 @@ func run(ctx context.Context, media, data, uploads, backup, addr, urls, gpu, res
 	if host, port, err := net.SplitHostPort(addr); err == nil && (host == "" || net.ParseIP(host).IsUnspecified()) {
 		at = "http://ADDRESS-OF-THIS-SERVER:" + port
 	}
-	log.Printf("Storedit is at %s", at)
+	log.Printf("%s is at %s", strings.TrimSpace("Storedit "+version), at)
 	for _, u := range public {
 		log.Printf("Public address: %s", u)
 	}

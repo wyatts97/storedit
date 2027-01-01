@@ -44,6 +44,7 @@ type Server struct {
 	Clips    clip.Tool
 	URLs     []string        // public addresses from ParseURLs
 	Life     context.Context // ends when Storedit does; nil in tests
+	Version  string          // such as 1.2.3, or empty when it was not built for a release
 
 	going   sync.WaitGroup // requests, and what goes on after them
 	mu      sync.RWMutex
@@ -503,7 +504,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	reply(w, map[string]any{"layout": layout, "zone": s.zoneName(r.Context()), "checked": checked, "files": s.last.Files, "added": s.last.Added, "changed": s.last.Changed, "removed": s.last.Removed,
 		"unreadable": s.last.Unreadable, "ms": s.last.Took.Milliseconds(), "scanning": s.busy.Load(), "found": s.found.Load(),
 		"convert": s.Clips.Ready(), "encoder": s.Clips.Engine().String(), "cards": s.Clips.Engine().Makes(), "paced": s.Clips.Engine().Paced(), "public": len(s.URLs) > 0,
-		"mode": map[bool]string{false: "sandboxed", true: "live"}[s.Live], "readOnly": s.ReadOnly, "saveTo": saveTo})
+		"mode": map[bool]string{false: "sandboxed", true: "live"}[s.Live], "readOnly": s.ReadOnly, "saveTo": saveTo, "version": s.Version})
 }
 
 type Item struct {

@@ -1,9 +1,27 @@
 # Changelog
 
-What changed in Storedit, newest first. There are no numbered versions yet, so changes are listed by the day they arrived.
-[Install](docs/install.md) says how to update. Storedit copies its database before an update changes it.
+What changed in Storedit, newest first. [Install](docs/install.md#run-it-with-docker) says how to update. Storedit copies its
+database before an update changes it.
 
 ## Not released yet
+
+Nothing yet.
+
+## 1.0.0 (1 January 2027)
+
+The first release: a self-hosted photo and video library with editing built in. The
+[README](https://github.com/wyatts97/storedit#features) lists what it does, and
+[Install](https://github.com/wyatts97/storedit/blob/main/docs/install.md) how to start.
+
+- Ready-made Docker images, for Intel, AMD and ARM computers, and one for NVIDIA cards, which has not been tried on a real card yet
+- **Settings > About** shows the version
+
+If you built Storedit yourself before, you can keep doing that, or use `image: ghcr.io/wyatts97/storedit:1` in place of the `build`
+lines in your `compose.yaml`. Your data stays as it is.
+
+## Before 1.0.0
+
+These have no numbers, so they are listed by the day they arrived.
 
 ### 31 December 2026
 
@@ -36,8 +54,7 @@ What changed in Storedit, newest first. There are no numbered versions yet, so c
 - Downloads on an iPhone use the share sheet, a swipe down closes a photo, and a tap on the clock goes back to the top
 
 **When updating**
-- `compose.yaml` is now your own file, made from `compose.example.yaml`.
-  [Keep yours aside for the first update](docs/install.md)
+- `compose.yaml` is now your own file, made from `compose.example.yaml`. Keep a copy of yours before `git pull`
 
 ### 22 December 2026
 
