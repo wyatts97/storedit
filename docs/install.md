@@ -63,11 +63,10 @@ drivers. The choices are in `compose.yaml`:
 - **Graphics card.** Storedit tries an AMD or Intel card when it starts, and uses the processor if it does not work.
   **Settings > Converting** shows which one it is. `GPU: amd` or `GPU: intel` leaves out the other driver, and `none` leaves out both.
   Remove the `devices` lines if the computer has no `/dev/dri`.
-- **NVIDIA card.** Install the NVIDIA driver and the [NVIDIA Container
+- **NVIDIA card.** Install the NVIDIA driver, 530.41.03 or newer, and the [NVIDIA Container
   Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) on the computer. In
   `compose.yaml`, take the `#` off `target: nvidia` and `gpus: all`, and remove the `devices` lines. This image is built on
-  Debian and has its ffmpeg 7.1, so HEIC photos from phones are not shown and a few videos cannot be edited. It has not been
-  tried on a real card yet, so look at **Settings > Converting** after the first start.
+  Debian. It has not been tried on a real card yet, so look at **Settings > Converting** after the first start.
 - **Who owns the files.** The container gives up root as soon as it starts, and runs as `STOREDIT_USER`. That user needs to
   be able to read your media folder, and to write to it in live mode.
 
@@ -78,7 +77,7 @@ Every option below can be set under `environment` as `STOREDIT_` and its name, s
 You need Go 1.27, Node 26 and ffmpeg 8.1 or newer, which includes ffprobe. Without ffmpeg the library runs, but videos have no
 thumbnails and cannot be edited, converted or shared. Many systems still come with an older one, such as Debian 13 with 7.1:
 `ffmpeg -version` shows yours. Storedit works with it, except that HEIC photos from phones are not shown and a few videos
-cannot be edited. The Docker image brings its own, which is new enough except in the one for NVIDIA cards.
+cannot be edited. The Docker image brings its own.
 
 ```
 cd web && npm ci && npm run build && cd ..

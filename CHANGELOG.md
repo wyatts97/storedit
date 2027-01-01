@@ -22,8 +22,8 @@ What changed in Storedit, newest first. There are no numbered versions yet, so c
 **Fixed**
 - Photos went missing from studio videos with ffmpeg before 9
 - An edited video could keep showing its old version
-- HEIC photos from phones came out wrong with ffmpeg before 8.1. They are now refused with a message. This also goes for the
-  Docker image for NVIDIA cards, which has ffmpeg 7.1
+- HEIC photos from phones came out wrong with ffmpeg before 8.1. They are now refused with a message
+- The Docker image for NVIDIA cards has ffmpeg 9.1 instead of 7.1, and shows those photos too
 
 ### 23 December 2026
 

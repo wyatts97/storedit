@@ -19,8 +19,9 @@ COPY --from=web /src/web/dist web/dist
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /storedit ./cmd/storedit
 
 # For NVIDIA cards, with "target: nvidia". Their drivers come from the computer it runs on,
-# and only work on a system like Debian.
-FROM debian:trixie-slim AS nvidia
+# and only work on a system like Debian. Debian 13 (trixie) has ffmpeg 7.1, which cannot read the
+# HEIC photos of phones, so this is the one after it.
+FROM debian:forky-slim AS nvidia
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates tzdata wget && rm -rf /var/lib/apt/lists/*
 COPY --from=app /storedit /usr/local/bin/storedit
 COPY LICENSE /usr/share/licenses/storedit/
