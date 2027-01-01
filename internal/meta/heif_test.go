@@ -10,7 +10,7 @@ import (
 
 func TestHEIF(t *testing.T) {
 	for _, c := range []struct {
-		turn, mirror     int
+		turn, mirror int
 		w, h, orient int
 	}{
 		{0, 0, 64, 48, 1}, {1, 0, 48, 64, 8}, {2, 0, 64, 48, 3}, {3, 0, 48, 64, 6},
