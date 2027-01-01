@@ -152,6 +152,9 @@ Pick Storedit for a fast library you also edit, convert and share from.
 - [Using Storedit](docs/guide.md): every part of the app, with keyboard shortcuts
 - [Benchmarks](docs/benchmarks.md): how the comparison above was measured
 - [Development](docs/development.md): the code, the interface and the tests
+- [Changelog](CHANGELOG.md): what is new
+
+Found a bug, have an idea or want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Security
 

@@ -1,0 +1,19 @@
+name: An idea
+description: Something Storedit could do, or do better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: why
+    attributes:
+      label: What are you trying to do?
+      description: What is hard or missing now?
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How could it work?
+      description: If you know an app that does it well, name it.
+  - type: markdown
+    attributes:
+      value: The [roadmap](https://github.com/wyatts97/storedit#roadmap) lists what is planned already.

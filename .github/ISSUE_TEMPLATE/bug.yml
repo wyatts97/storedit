@@ -1,0 +1,64 @@
+name: Something does not work
+description: A bug, an error or a wrong picture
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Please leave out private photos, addresses and share links.
+        If it is about security, [report it privately](https://github.com/wyatts97/storedit/security/policy) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens?
+      description: And what did you expect? Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be repeated?
+      placeholder: |
+        1. Open a video
+        2. Choose Edit
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Which version?
+      description: The version, or what `git log -1 --format=%h` shows in your storedit folder.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How does it run?
+      options:
+        - Docker
+        - Docker, with the NVIDIA image
+        - Without Docker
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      placeholder: iPhone 16 with Safari, or Windows 11 with Firefox 140
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics card
+      description: For trouble with videos. What does Settings > Converting show?
+  - type: textarea
+    id: file
+    attributes:
+      label: About the file
+      description: If it only happens with some files, what kind are they? For a video, the output of `ffprobe` helps.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: The last lines of `docker compose logs storedit`. Take out file names you want to keep private, and the link that creates the first account.
+      render: text

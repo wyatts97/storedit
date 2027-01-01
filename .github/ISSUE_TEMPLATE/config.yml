@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security problem
+    url: https://github.com/wyatts97/storedit/security/policy
+    about: Please report these privately, not in an issue.
+  - name: How do I...?
+    url: https://github.com/wyatts97/storedit/blob/main/docs/guide.md
+    about: The guide explains every part of the app. Installing and every option are in docs/install.md.
